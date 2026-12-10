@@ -183,7 +183,7 @@ class Accounts {
     return this.qqLogins[normalizeUin(qq)];
   }
 
-  commit(items, passwords = this.passwords, qqLogins = this.qqLogins, groups = this.groups, pendingClears = this.pendingClears) {
+  commit(items, passwords = this.passwords, qqLogins = this.qqLogins, groups = this.groups, pendingClears = this.pendingClears, sessionHistory = this.sessionHistory) {
     const owners = new Set(items.map(card => card.qq));
     const loginOwners = new Set([...owners].map(normalizeUin));
     const retainedPasswords = Object.fromEntries(Object.entries(passwords).filter(([qq]) => owners.has(qq)));
@@ -191,7 +191,7 @@ class Accounts {
     const normalizedPending = [...new Set((pendingClears || []).map(normalizeUin).filter(Boolean))];
     const payload = { format: 4, accounts: items, passwords: retainedPasswords, qqLogins: retainedLogins, groups };
     if (normalizedPending.length) payload.pendingClears = normalizedPending;
-    const history = new Map(this.sessionHistory);
+    const history = new Map(sessionHistory);
     for (const [qq, ticket] of Object.entries(this.qqLogins)) {
       if (!retainedLogins[qq]) this.recordSession(history, qq, ticket, true);
     }
@@ -302,13 +302,23 @@ class Accounts {
     const account = this.find(key);
     if (!account || (zone && account.zoneId !== String(zone))) return false;
     const qq = normalizeUin(account.qq);
-    const existing = qq && this.qqLogins[qq];
-    if (qq && (existing || !this.pendingClears.includes(qq))) {
+    if (!qq) return true;
+    const history = new Map(this.sessionHistory);
+    const sessions = new Map(history.get(qq));
+    let newlyRevoked = false;
+    for (const [fingerprint, entry] of sessions) {
+      if (!entry.revoked) {
+        sessions.set(fingerprint, { ...entry, revoked: true });
+        newlyRevoked = true;
+      }
+    }
+    if (newlyRevoked) history.set(qq, sessions);
+    if (newlyRevoked || this.qqLogins[qq] || !this.pendingClears.includes(qq)) {
       const qqLogins = { ...this.qqLogins };
       delete qqLogins[qq];
-      this.commit(this.items, this.passwords, qqLogins, this.groups, this.withPendingClears([qq]));
+      this.commit(this.items, this.passwords, qqLogins, this.groups, this.withPendingClears([qq]), history);
     }
-    return qq || true;
+    return qq;
   }
 
   rejectLogin(key, revision) {

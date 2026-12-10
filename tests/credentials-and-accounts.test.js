@@ -323,3 +323,31 @@ test('unrelated QQ subdomains do not shorten the game session', () => {
   accounts.rememberLogin(qq, '1', '', ticket);
   assert.equal(accounts.nextLoginExpiry(), now + 5 * DAY);
 });
+
+test('manual clear revokes all known sessions for only that QQ, including after restart', () => {
+  const now = 1_800_000_000;
+  const qq = '123456789';
+  const other = '987654321';
+  const vault = createMemoryVault();
+  const open = () => new Accounts(vault, undefined, { now: () => now });
+  const partition = zone => 'persist:qq-' + qq + '-zone-' + zone;
+  const save = (accounts, zone, ticket) => accounts.rememberLogin(qq, zone, '', ticket, partition(zone));
+  const accounts = open();
+  const a = buildOfficial7DayTicket(qq, '1', now, 'A');
+  const b = buildOfficial7DayTicket(qq, '2', now, 'B');
+  save(accounts, '1', a);
+  save(accounts, '2', b);
+  accounts.rememberLogin(other, '1', '', buildOfficial7DayTicket(other, '1', now, 'OTHER'));
+  accounts.clearLogin(accounts.findZone(qq, '2').id, '2');
+  for (const instance of [accounts, open()]) {
+    assert.equal(save(instance, '1', a), false);
+    assert.equal(save(instance, '2', b), false);
+    assert.equal(instance.loginFor(qq), undefined);
+    assert.equal(instance.shouldClearPartition(qq, partition('1')), true);
+    assert.ok(instance.loginFor(other));
+  }
+  const restarted = open();
+  assert.equal(save(restarted, '2', buildOfficial7DayTicket(qq, '2', now, 'NEW')), true);
+  assert.equal(restarted.shouldClearPartition(qq, partition('1')), true);
+  assert.equal(restarted.shouldClearPartition(qq, partition('2')), false);
+});
