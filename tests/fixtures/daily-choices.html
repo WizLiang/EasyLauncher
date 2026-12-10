@@ -9,7 +9,7 @@
     const panel = window.EasyDailyPanel;
     const result = document.getElementById('result');
     const state = {configurationId: 'default', configurations: [{id:'default', name:'测试'}],
-      planRevision: 1, items: ['escort', 'wanted'].map(type => ({type, enabled: true,
+      planRevision: 1, items: ['escort', 'wanted', 'survival', 'team-dungeon'].map(type => ({type, enabled: true,
         options: window.EasyDailyTasks.normalize(type)})), results: {}, activity: []};
     let saves = 0;
     async function invoke(channel, action, id, payload) {
@@ -56,6 +56,15 @@
       get('[data-field="soloTeam"][data-choice="1"]').click();
       await tick();
       check(state.items[1].options.soloTeam === true, 'preserve boolean option type');
+      for (const [type, label] of [['survival', '极限'], ['team-dungeon', '困难']]) {
+        await open(type);
+        const difficulty = () => get('[data-focus="' + type + '-difficulty"]');
+        difficulty().click();
+        get('[data-field="difficulty"][data-choice="2"]').click();
+        await tick();
+        await open(type);
+        check(difficulty().textContent === label && state.items.find(item => item.type === type).options.difficulty === 3, 'reopen difficulty for ' + type);
+      }
       state.active = true;
       await open('wanted');
       check(!get('.daily-choice') && !!get('.daily-choice-disabled:disabled'), 'running queue locks fields');

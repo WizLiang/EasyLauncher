@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const {EventEmitter} = require('node:events');
 const {setFlashLocale, toggleGameMaximize} = require('../app/src/main/wine-compat');
 
 test('only Wine supplies a default Flash language, preserving an explicit choice', () => {
@@ -33,15 +34,31 @@ test('Wine fits the current work area and restores the most recent user bounds',
     assert.deepEqual(current, bounds);
     return {workArea};
   }};
-  const win = {getBounds: () => ({...bounds}), setBounds: next => { bounds = {...next}; }, isMaximized: () => false};
+  const win = Object.assign(new EventEmitter(), {getBounds: () => ({...bounds}), setBounds: next => { bounds = {...next}; }, isMaximized: () => false});
   toggleGameMaximize(win, screen, true);
   assert.deepEqual(bounds, workArea);
   toggleGameMaximize(win, screen, true);
   assert.deepEqual(bounds, normal);
   toggleGameMaximize(win, screen, true);
+  win.emit('will-move');
   bounds = moved;
   toggleGameMaximize(win, screen, true);
   assert.deepEqual(bounds, workArea);
   toggleGameMaximize(win, screen, true);
   assert.deepEqual(bounds, moved);
+});
+
+test('Wine restores the original window even if the manager clamps the fitted size asynchronously', () => {
+  const normal = {x:32, y:48, width:860, height:610};
+  const workArea = {x:0, y:0, width:600, height:360};
+  let bounds = normal;
+  const win = Object.assign(new EventEmitter(), {
+    getBounds: () => ({...bounds}), setBounds: next => { bounds = {...next}; }, isMaximized: () => false
+  });
+  const screen = {getDisplayMatching: () => ({workArea})};
+  toggleGameMaximize(win, screen, true);
+  bounds = {...workArea, width:640, height:404};
+  win.emit('resize');
+  toggleGameMaximize(win, screen, true);
+  assert.deepEqual(bounds, normal);
 });

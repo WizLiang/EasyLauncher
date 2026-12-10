@@ -8,10 +8,6 @@ function setFlashLocale(commandLine, wine = runningInWine) {
   if (wine && !commandLine.hasSwitch('lang')) commandLine.appendSwitch('lang', 'zh-CN');
 }
 
-function sameBounds(a, b) {
-  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
-}
-
 function toggleGameMaximize(win, screen, wine = runningInWine) {
   if (!wine) {
     if (win.isMaximized()) win.unmaximize();
@@ -20,21 +16,26 @@ function toggleGameMaximize(win, screen, wine = runningInWine) {
   }
 
   // Wine and Mutter can immediately undo a native maximize on a frameless window.
-  const current = win.getBounds();
+  if (!fittedWindows.has(win)) {
+    const forgetManualBounds = () => fittedWindows.set(win, null);
+    win.on('will-move', forgetManualBounds);
+    win.on('will-resize', forgetManualBounds);
+    fittedWindows.set(win, null);
+  }
   const saved = fittedWindows.get(win);
-  fittedWindows.delete(win);
-  if (saved && (sameBounds(current, saved.fitted) || win.isMaximized())) {
+  if (saved) {
+    fittedWindows.set(win, null);
     if (win.isMaximized()) win.unmaximize();
-    win.setBounds(saved.normal);
+    win.setBounds(saved);
     return;
   }
   if (win.isMaximized()) {
     win.unmaximize();
     return;
   }
-  const fitted = screen.getDisplayMatching(current).workArea;
-  fittedWindows.set(win, { normal: current, fitted });
-  win.setBounds(fitted);
+  const normal = win.getBounds();
+  fittedWindows.set(win, normal);
+  win.setBounds(screen.getDisplayMatching(normal).workArea);
 }
 
 module.exports = { runningInWine, setFlashLocale, toggleGameMaximize };

@@ -10,7 +10,7 @@ class SpeedControl {
     this.wine = wine;
     this.app = app; this.log = log; this.rate = 1; this.stopped = false;
     this.executable = resource('native', 'easy-clockctl.exe'); this.dll = resource('native', 'easy-clock.dll'); this.temp = temp;
-    this.contents = new Set(); this.injected = new Set(); this.pending = new Set(); this.applied = new Map();
+    this.contents = new Set(); this.injected = new Map(); this.pending = new Set(); this.applied = new Map();
     this.rescans = new Set(); this.timer = null; this.queue = Promise.resolve(); this.scanTask = null;
     this.mode = 'global'; this.entries = new Map(); this.onUpdate = () => {};
   }
@@ -57,6 +57,14 @@ class SpeedControl {
     const entry = this.entries.get(id);
     if (!entry || entry.contents.isDestroyed()) throw new Error('请先选择一个已打开的游戏标签');
     if (this.scanTask) await this.scanTask;
+    if (this.wine && rate === 1 && entry.pid && this.injected.has(entry.pid)) {
+      if ([...this.entries.values()].some(other => other !== entry && other.pid === entry.pid && other.rate !== 1)) {
+        throw new Error('这些标签共用同一个 Flash 进程，无法单独还原倍率');
+      }
+      if (!await this.restoreKnownRate(entry.pid)) throw new Error('未能确认并还原当前标签的原倍率，请稍后重试');
+      entry.rate = 1;
+      this.updateTimer(); this.onUpdate(); return 1;
+    }
     await this.resolveBindings();
     if (!entry.pid) throw new Error('当前标签的 Flash 尚未就绪，请进入游戏后重试');
     const previous = entry.rate; entry.rate = rate;
@@ -136,10 +144,20 @@ class SpeedControl {
       this.log('标签变速关联：WebContents=' + entry.contents.id + ' Flash PID=' + entry.pid);
     }
   }
-  targets() {
+  pluginInstances() {
     // Only Flash plugin processes. Never scale a Chromium page, UI, GPU or network process.
-    return new Set(this.app.getAppMetrics().filter(m => m.pid > 0 && m.pid !== process.pid &&
-      /^(ppapi plugin|pepper plugin)$/i.test(m.type)).map(m => m.pid));
+    return new Map(this.app.getAppMetrics().filter(m => m.pid > 0 && m.pid !== process.pid &&
+      /^(ppapi plugin|pepper plugin)$/i.test(m.type)).map(m => [m.pid, m.creationTime]));
+  }
+  targets() { return new Set(this.pluginInstances().keys()); }
+  async restoreKnownRate(pid) {
+    const created = this.injected.get(pid);
+    if (this.stopped || !Number.isFinite(created) || created <= 0 || this.pluginInstances().get(pid) !== created) return false;
+    if (this.applied.get(pid) === 1) return true;
+    const state = await this.run(['rate', String(pid), String(process.pid), '1']);
+    if (!state || state.rate !== 1) return false;
+    this.applied.set(pid, 1);
+    return true;
   }
   async applyRate(rate) {
     if (this.stopped) return this.rate;
@@ -213,10 +231,22 @@ class SpeedControl {
   }
   async scanTargets() {
     if (this.stopped) return true;
-    const pids = this.targets();
-    for (const pid of this.injected) if (!pids.has(pid)) { this.injected.delete(pid); this.applied.delete(pid); }
+    const instances = this.pluginInstances(), pids = new Set(instances.keys());
+    for (const pid of this.injected.keys()) if (!pids.has(pid)) { this.injected.delete(pid); this.applied.delete(pid); }
     if (!this.available()) return this.rate === 1;
-    if(this.mode==='tab' && [...this.entries.values()].some(e=>e.rate!==1 && (!e.pid || !pids.has(e.pid)))) await this.resolveBindings();
+    if(this.mode==='tab' && [...this.entries.values()].some(e=>e.rate!==1 && (!e.pid || !pids.has(e.pid)))) {
+      try { await this.resolveBindings(); }
+      catch (error) {
+        if (this.wine) {
+          for (const [pid, rate] of this.applied) {
+            if (rate !== 1 && ![...this.entries.values()].some(entry => entry.pid === pid && entry.rate !== 1)) {
+              await this.restoreKnownRate(pid);
+            }
+          }
+        }
+        throw error;
+      }
+    }
     const rates = new Map([...pids].map(pid=>[pid,this.mode==='global'?this.rate:1]));
     if (this.mode==='tab') {
       const assigned = new Map();
@@ -235,7 +265,7 @@ class SpeedControl {
         try {
           const state = await this.run(['inject', String(pid), String(process.pid), this.dll]);
           if (!state) { if (this.targets().has(pid)) ok = false; continue; }
-          this.injected.add(pid); this.applied.set(pid, state.rate);
+          this.injected.set(pid, instances.get(pid)); this.applied.set(pid, state.rate);
         } finally { this.pending.delete(pid); }
       }
       const target = this.stopped ? 1 : rates.get(pid);
