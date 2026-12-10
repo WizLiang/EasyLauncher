@@ -1,0 +1,11 @@
+'use strict';
+window.trayAPI.onTheme(theme => {
+  const root = document.documentElement; root.dataset.theme=theme.mode; root.style.colorScheme=theme.mode;
+  for (const [key,value] of Object.entries({panel:theme.panel||theme.bg1,text:theme.text,line:theme.border,hover:theme.btnHover,accent:theme.accent})) root.style.setProperty('--'+key,value);
+});
+document.querySelectorAll('[data-action]').forEach(button => { button.onclick=()=>window.trayAPI.action(button.dataset.action); });
+document.addEventListener('keydown',event=>{
+  if (event.key==='Escape') { window.trayAPI.action('hide'); return; }
+  const buttons=[...document.querySelectorAll('button')], at=buttons.indexOf(document.activeElement);
+  if (event.key==='ArrowDown'||event.key==='ArrowUp') { event.preventDefault(); buttons[(at+(event.key==='ArrowDown'?1:buttons.length-1))%buttons.length].focus(); }
+});

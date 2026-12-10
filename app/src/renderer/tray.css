@@ -1,0 +1,9 @@
+:root { --panel:#fff; --text:#242424; --line:#e5e5e5; --hover:#ededed; --accent:#525252; }
+* { box-sizing:border-box; }
+html, body { margin:0; background:transparent; }
+body { padding:4px; font:13px 'Microsoft YaHei',sans-serif; color:var(--text); }
+nav { padding:5px; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
+button { display:block; width:100%; height:33px; padding:0 12px; border:0; border-radius:7px; background:transparent; color:inherit; text-align:left; font:inherit; cursor:pointer; }
+button:hover, button:focus { background:var(--hover); }
+.separator { height:1px; background:var(--line); margin:5px 8px; }
+.keyboard-nav button:focus { outline-offset:-2px; }

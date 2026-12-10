@@ -1,0 +1,96 @@
+'use strict';
+(function () {
+  const descriptions = {
+    speedMode: ['变速设置', '默认按标签页单独控制。倍率菜单和空格切换只调整当前标签，新标签默认 1 倍。选择统一控制后，倍率调整会应用到全部游戏标签。切换控制方式时，所有标签先还原为 1 倍，所选方式会保存。'],
+    followSystem: ['主题跟随系统', '默认开启。系统使用深色模式时切换暗色，系统使用浅色模式时切换浅色。开启后不能手动选择主题；关闭后可自行选择。'],
+    theme: ['外观模式', '仅提供浅色（白）与暗色。先关闭“主题跟随系统”才能手动选择，立即应用于首页和游戏工具栏。'],
+    gameEntry: ['游戏入口', '选择 QQ 游戏或游戏官网入口。新建标签和从账号卡片进入都使用当前设置。'],
+    tabDisplayMode: ['标签栏位置', '在顶栏和侧栏间切换，立即同步到游戏窗口，不重新加载游戏。'],
+    flashChoice: ['Flash 内核', '默认使用内置 32，可在这里切换为内置 34。修改后需要重启软件。'],
+    flashRenderMode: ['Flash 渲染模式', '默认跟随游戏网页，沿用网页提供的 Flash 渲染参数。选择 GPU 会请求 Flash 使用 GPU 渲染路径，实际效果取决于 Flash 内核、显卡和游戏内容。新开或刷新游戏标签后生效。'],
+    gameFrameRate: ['游戏帧率（实验）', '默认使用原版帧率。选择 60 FPS 后，首次启用需要刷新游戏标签。稳定直线跑图时，角色和镜头会一起补帧。战斗中，支持补间的分层动作会显示中间姿势。移动、命中和战斗任务仍按原来的节奏运行。实际帧率取决于设备和场景。'],
+    flashQuality: ['游戏画质', '默认低。每次打开或刷新游戏，Flash 就绪后设置一次并停止检查。之后用游戏右键菜单改画质会保留你的选择。在这里修改画质会对当前影片应用一次，并保存为下次加载的画质。'],
+    renderWidth: ['渲染分辨率', '选择「默认」时，游戏根据窗口自行布局。也可选择 1920×1080 或 1600×900 作为逻辑分辨率上限。修改后立即生效。'],
+    gameRenderDensity: ['游戏渲染密度', '默认不锁定。默认分辨率跟随系统缩放，固定分辨率会按画面放大比例调整密度。也可选择锁定为 1×，或输入大于等于 0.4 且小于 1 的自定义倍率。倍率越低，渲染的像素越少，画面也可能越模糊。设置对所有游戏标签立即生效。'],
+    isolateMapPlayers: ['屏蔽其他玩家', '默认开启，其他玩家默认显示。开启时可用工具栏的眼睛按钮统一切换所有角色的显示状态，下次启动会沿用。关闭时隐藏眼睛按钮。重新开启后，已打开的游戏标签可能需要刷新。屏蔽仅在普通世界地图生效，队友和 NPC 照常显示。'],
+    skillTooltipScroll: ['技能说明滚动', '默认开启。忍者的技能附加说明超出画面时，悬停在「查看技能」上，用滚轮上下阅读。关闭后恢复原来的显示，修改即时生效。'],
+    combatChangeDetails: ['战力变动详情', '默认开启。在游戏左上角「变强」旁显示战力变动详情按钮，点击查看游戏记录。开关即时生效。'],
+    battleStatusDisplay: ['不良状态显示', '默认开启。战斗中点击单位可查看战斗状态和说明。关闭后，游戏下次加载战斗模块时会跳过面板及状态说明资源。修改后请刷新已打开的游戏标签。'],
+    assistLevels: ['忍者培养、协助、密卷辅助功能', '默认开启。忍者培养页面可按收集属性修行，忍者协助卡片显示协助等级和节点进度。秘卷卡片标注除先攻以外的进阶属性，点击「总属性加成」可查看已解锁秘卷的进阶和残篇加成。修改开关后，刷新已打开的游戏标签生效。'],
+    fashionFilters: ['时装筛选', '默认开启。在时装的合成、强化、幻化页面添加标签和加成属性筛选，可与名称搜索叠加使用。控件仅在打开对应页面时初始化，没有新增定时轮询。开关修改后，已打开的游戏需刷新后生效。'],
+    autoEightGates: ['八门遁甲自动修炼', '在八门页面显示练到黄、练到红选项。自动修炼会消耗铜币，并按包裹情况出售、合成。达到目标或关闭面板时停止。开关修改后刷新游戏生效。'],
+    autoDamo: ['一键达摩', '打开达摩挑战或元旦祭达摩活动，点击开始游戏后自动跳过首次教学、定位完美判定区域并敲击。开关修改后刷新游戏生效。'],
+    weaponTrainingAssist: ['忍具特训辅助', '默认开启。「忍具特训」活动开放且有剩余次数时，点「一键投掷」可自动完成当天剩余投掷。开关修改后刷新游戏生效。'],
+    autoNinjaJigsaw: ['忍者拼图一键完成', '默认关闭。开启并刷新游戏后，在周末活动的忍者拼图面板点击「一键完成」，依次完成简单、普通和困难并领取可领的奖励。'],
+    missionCardsAssist: ['任务总动员辅助', '默认开启。刷新游戏后打开任务总动员的「任务卡」页。可在「筛选逻辑」勾选要保留的卡，点「恢复默认」后保存即可使用默认勾选。每删除一张按游戏规则消耗 5000 铜币。连续领取时，再点一次「一键领取筛选」可停止。'],
+    operationRecording: ['鼠标记忆', '默认开启。开启后在游戏工具栏的刷新按钮左侧显示入口。录制当前标签的鼠标操作，切走时暂停。脚本可以在不同标签使用，回放绑定启动它的标签。关闭后停止所有录制和回放。'],
+    easyPlusPlusMode: ['Easy++ 模式（已停用，请关闭）', '原配合Easy++工具进行自动日常任务，现已停用废弃。'],
+    autoFairyActivity: ['自动报名进入仙界战场/竞技场', '默认关闭。按北京时间，周二、周日19:30–20:05参加仙界战场，周六15:30–16:05参加仙界竞技场；前10分钟自动报名，报名成功后开启游戏自动进入。开场后未进入时低频补试，已进入或不允许参加就停止本场检查。报名截止后不再补报，不中断战斗、扫荡或退出队伍。需保持角色在线；首次更新后已打开的游戏需刷新。'],
+    meowQuizAssist: ['喵问答辅助', '默认开启。在游戏窗口的更多菜单中打开。手动报名并进入场地后，可启动当前标签页的喵问答。关闭开关会停止所有标签页的喵问答。'],
+    mailAssist: ['邮箱辅助', '默认开启。在游戏的附件仓库添加「提取不含日印附件」。含有日之印的整封邮件会跳过。改动后刷新游戏标签生效。'],
+    dailyTasks: ['自动日常', '默认开启。开启后可通过工具栏任务手册图标使用封印忍者、组队副本、丰饶之间刷铜币、忍者测验、生存演习、排位战、强者降临、通缉任务和押镖。关闭后立即隐藏入口、关闭面板并停止所有标签页的自动日常任务；不会强制退出已经开始的战斗。'],
+    fragmentDetails: ['碎片明细', '默认开启。在礼包说明的忍者碎片奖励后显示拥有情况：已获得名称为蓝色，黄色用(3*)标当前星级，绿色(a/b)为已有碎片/下一次升星所需；五星只显示绿色(a)。未获得名称为白色，不显示星级，绿色(a/b)为已有碎片/招募所需。保留原奖励数量。时装碎片的原提示框底部显示“已经拥有”或“未获得(a/b)”，a为已有时装碎片，b为合成所需数量。忍者碎片未获得时，在原“收集n个碎片可招募此忍者”提示后追加绿色(a/n)，已获得的五星和升星提示保持原样。通灵兽未获得时，在原“收集n个碎片可召唤”提示后追加绿色(a/n)，已获得时保持原样。数据未准备好时保留原说明；按需读取时装信息，不定时轮询。首次更新后请刷新已打开的游戏。'],
+    autoOnlineGifts: ['领取在线礼包', '默认关闭。开启后，游戏确认在线满60分钟时，依次领取尚未领取的10、30、60分钟礼包。无需打开福利大厅，已领取的跳过，完成后停止检查。关闭立即取消后续操作；首次更新此功能后，已打开的游戏需要刷新。'],
+    autoFestivalGifts: ['自动领取节日礼包', '默认开启。每次登录角色成功 5 秒后，检查一次节日使者的节日和忍者生日礼包，自动领取可领取的礼包。检查结束后停止。关闭可停止待执行的检查和后续领取。'],
+    autoMerchantPotions: ['商人体力药水自动购买', '默认关闭。开启并刷新游戏后，可在黑市面板为当前角色勾选自动购买，勾选状态按 QQ 号和区服保存。已勾选的角色进游戏 3 秒后会检查一次黑市和行脚商人，之后分别按自然刷新时间检查。点券余额不足时跳过。购买成功后，记录保存在 data 里的黑市行脚自动购买记录文件夹。关闭后刷新已开启的游戏标签即可停止自动购买。'],
+    shopAutoPurchase: ['杂货屋自动购买', '默认开启。打开杂货屋后可按角色保存购买配置，点击「一键购买」执行。关闭后隐藏入口并停止后续购买，已提交的订单由游戏处理。'],
+    recordPotionGains: ['记录体力药水', '默认关闭。开启后，铜币下方显示背包药水可恢复的总体力，新增的药水按 QQ 号和区服记入 data 里的体力药水日志文件夹。关闭后隐藏显示并停止记录。'],
+    h264Cache: ['奥义视频优化', '已收录的奥义使用本地 H.264 视频，所有账号共享；未收录、版本不匹配或文件不可用时使用原片。开关对后续播放请求生效，不打断当前影片。'],
+    forceGpu: ['强制启用 GPU', '一般情况下推荐开启，以便使用显卡处理支持加速的渲染任务。若遇到显卡驱动兼容问题，可尝试关闭。修改后需要重启软件；开启不保证所有 Flash 视频都会硬件解码。'],
+    softwareRender: ['软件渲染（兼容模式）', '一般情况下应保持关闭。只在黑屏、显示异常或显卡兼容问题时尝试开启，可能增加 CPU 负担；开启时软件渲染优先。修改后需要重启软件。'],
+    speedToggleRate: ['切换倍率', '默认 10，可设置 0.5～20 之间的数值，支持小数。倍速切换键在 1 倍与此倍率之间切换；当前为其他倍率时先回到 1 倍。'],
+    local: ['本地设置', '账号、设置、Cookie、视频缓存和日志保存在程序旁的 data 文件夹。关闭软件后可备份整个文件夹。清理浏览器缓存会清空网页缓存，并删除旧临时标签分区及其中的 Cookie 和网页本地数据。角色卡登录态、自动日常配置和奥义视频会保留。'],
+    shortcuts: ['快捷键设置', '点击按键框后按下新的组合键，自动保存并即时生效；× 可停用。重复组合会被拒绝。除老板键外，快捷键仅在本软件的游戏窗口内生效。老板键注册为系统全局快捷键，以便隐藏窗口后仍可恢复。']
+  };
+  const extra = {
+    'boss-key': '默认 Ctrl+Alt+H，全局隐藏本软件当前显示的首页和游戏窗口，再按恢复。不会退出游戏或清除会话。可以改键或清除停用；组合被其他程序占用时会拒绝保存。只有老板键会注册为系统全局快捷键。',
+    'toggle-speed': '默认空格，在 1 倍与这一行选择的倍率之间切换。',
+    escape: '先关闭本软件的弹层、菜单和侧栏；全部关闭后，将真正的 Esc 转发给游戏关闭内部窗口。',
+    'toggle-tabs': '打开或关闭标签侧栏，不改变已保存的顶栏/侧栏布局。',
+    'refresh': '刷新当前游戏标签，保留会话；服务器可能仍要求重新登录。',
+    'refresh-alternate': '刷新当前标签的第二个快捷键，与刷新动作相同。'
+  };
+  let queue = Promise.resolve();
+  function show(options) {
+    const task = () => new Promise(resolve => {
+      const dialog = document.getElementById('settingsDialog');
+      document.getElementById('dialogTitle').textContent = options.title;
+      document.getElementById('dialogMessage').textContent = options.message;
+      document.getElementById('dialogCancel').hidden = !options.confirm;
+      document.getElementById('dialogAccept').textContent = options.accept || (options.confirm ? '继续' : '知道了');
+      dialog.addEventListener('close', () => resolve(dialog.returnValue === 'accept'), { once: true });
+      dialog.returnValue = ''; dialog.showModal();
+    });
+    queue = queue.catch(() => {}).then(task); return queue;
+  }
+  function info(key, title) {
+    const description = descriptions[key];
+    const fallback = (extra[key] || title || '执行此操作。') + '\n\n' + descriptions.shortcuts[1];
+    return show({ title: description ? description[0] : title, message: description ? description[1] : fallback });
+  }
+  function button(key, title) {
+    const element = document.createElement('button'); element.type = 'button'; element.className = 'info-button'; element.textContent = '说明';
+    element.setAttribute('aria-label', (title || descriptions[key] && descriptions[key][0] || '') + '说明');
+    element.onclick = event => { event.preventDefault(); event.stopPropagation(); info(key, title); }; return element;
+  }
+  window.EasyHelp = { show, info, button };
+  document.addEventListener('DOMContentLoaded', () => {
+    const dialog = document.getElementById('settingsDialog');
+    document.getElementById('dialogAccept').onclick = () => dialog.close('accept');
+    document.getElementById('dialogCancel').onclick = () => dialog.close('cancel');
+    document.getElementById('dialogClose').onclick = () => dialog.close('cancel');
+    dialog.addEventListener('click', event => { if (event.target === dialog) { const r = dialog.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close('cancel'); } });
+    for (const [key] of Object.entries(descriptions)) {
+      const input = document.getElementById(key); if (!input || key === 'speedToggleRate') continue;
+      const label = input.closest('label'); if (!label) continue;
+      const controls = document.createElement('span'); controls.className = 'setting-controls';
+      controls.append(button(key), input);
+      if (key === 'speedToggleRate') {
+        controls.classList.add('shortcut-control');
+        const spacer = document.createElement('span'); spacer.className = 'shortcut-clear-spacer'; spacer.setAttribute('aria-hidden', 'true'); controls.append(spacer);
+      }
+      label.append(controls);
+    }
+    document.getElementById('localInfo').append(button('local'));
+  });
+})();

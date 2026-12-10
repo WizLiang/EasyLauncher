@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>EasyLauncher</title>
+  <link rel="stylesheet" href="game.css">
+  <link rel="stylesheet" href="replay-panel.css">
+  <link rel="stylesheet" href="scrollbars.css">
+  <link rel="stylesheet" href="ui-common.css">
+</head>
+<body>
+  <div class="toolbar">
+    <div class="tb-left">
+      <button class="tbtn" id="btn-tab-sidebar" title="标签栏">&#9776;</button>
+      <span class="ttl" id="windowTitle">EasyLauncher</span>
+      <div class="tabs-container" id="tabs-container">
+        <div class="tabs-list" id="tabs-list">
+          <button type="button" class="tab-add tab-add-inline" id="tab-add-inline" title="新建标签" aria-label="新建标签" disabled>+</button>
+          <div class="tabs-drag-fill" aria-hidden="true"></div>
+        </div>
+      </div>
+    </div>
+    <div class="tb-right">
+      <button type="button" class="tbtn toolbar-action" id="btn-map-players" hidden title="屏蔽其他玩家" aria-label="屏蔽其他玩家" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/><path class="map-players-slash" d="m4 4 16 16"/></svg></button>
+      <button type="button" class="tbtn toolbar-action" id="btn-daily" hidden title="自动日常" aria-label="自动日常" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18M11 8h5M11 12h5M11 16h3"/></svg></button>
+      <button type="button" class="tbtn toolbar-action" id="btn-operation-recording" title="鼠标记忆" aria-label="鼠标记忆" aria-expanded="false" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 2v7" stroke-linecap="round"/><path d="M6 10h12"/></svg></button>
+      <button type="button" class="tbtn toolbar-action" id="btn-refresh" title="刷新（保留登录状态）" aria-label="刷新当前标签，保留登录状态" disabled><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></button>
+      <button type="button" class="tbtn toolbar-action" id="btn-mute" title="静音" aria-label="静音" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-5 4H3v6h3l5 4V5Z"/><g class="speaker-waves"><path d="M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></g><path class="speaker-cross" d="m16 9 6 6m0-6-6 6"/></svg></button>
+      <input type="range" id="audio-volume" min="0" max="100" step="1" value="100" aria-label="游戏音量" title="音量 100%">
+      <button type="button" class="tab-add" id="tab-add-h" title="新建标签" aria-label="新建标签">+</button>
+      <div class="speed-control">
+        <button type="button" id="speed-select" value="1" aria-haspopup="menu" aria-expanded="false" aria-controls="speedMenu"><span id="speedLabel">1x 还原</span><span class="speed-chevron" aria-hidden="true"></span></button>
+        <div class="menu-backdrop" id="speedBackdrop"></div>
+        <div class="menu-popover speed-menu" id="speedMenu" role="menu" aria-label="游戏倍速"></div>
+      </div>
+      <button class="tbtn" id="btn-accounts" title="账号管理"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></button>
+      <button class="tbtn" id="btn-more" title="更多">&#8943;</button>
+      <div class="menu-backdrop" id="moreBackdrop"></div>
+      <div class="menu-popover" id="moreMenu">
+        <div class="mi" data-act="tabmode" id="miTabMode">标签栏：顶栏</div>
+        <div class="mi" data-act="replays">战斗录像</div>
+        <div class="mi" data-act="fps" id="miFps">显示帧率</div>
+        <div class="mi" data-act="meow-quiz" id="miMeowQuiz" hidden>喵问答辅助</div>
+        <div class="mi" data-act="udon-wiki">乌冬wiki</div>
+        <div class="mi-sep"></div>
+        <div class="mi" data-act="fullscreen">全屏</div>
+      </div>
+      <div class="win-ctrls">
+        <button class="cbtn" id="btn-min" title="最小化">&#8211;</button>
+        <button class="cbtn" id="btn-max" title="最大化">&#9744;</button>
+        <button class="cbtn close" id="btn-close" title="关闭">&#10005;</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="webview-wrap" id="container"><div class="empty-game" id="empty-game"><button type="button" id="empty-game-add" aria-label="新建游戏标签" title="新建游戏标签" disabled><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button></div>
+    <p id="game-load-error" class="game-load-error" role="status" hidden></p>
+    <span id="game-fps" title="Flash 舞台每秒执行的帧数" hidden>— FPS</span>
+  </div>
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+  <div class="tab-sidebar" id="tab-sidebar">
+    <div class="tab-sidebar-header">
+      <span class="tab-sidebar-title">标签页</span>
+      <button class="tab-sidebar-add" id="tab-sidebar-add" title="新建标签">+</button>
+    </div>
+    <div class="tab-sidebar-list" id="tab-sidebar-list"></div>
+  </div>
+
+  <div class="account-sidebar" id="account-sidebar">
+    <div class="account-sidebar-header">
+      <h3>账号列表</h3>
+      <button class="account-sidebar-btn account-sidebar-launch-all" id="accountLaunchAll" title="启动已保存凭证的账号" disabled>一键启动</button>
+    </div>
+    <div class="account-sidebar-list" id="account-sidebar-list"></div>
+  </div>
+
+  <script src="scrollbars.js"></script>
+  <script src="ui-common.js"></script>
+  <script src="account-cards.js"></script>
+  <script src="shortcut-keys.js"></script>
+  <script src="viewport-layout.js"></script>
+  <script src="../shared/daily-tasks.js"></script>
+  <script src="../shared/shop-items.js"></script>
+  <script src="daily-panel.js"></script>
+  <script src="meow-quiz-panel.js"></script>
+  <script src="replay-panel.js"></script>
+  <script src="shop-panel.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

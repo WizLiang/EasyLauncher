@@ -1,0 +1,12 @@
+{
+  "name": "easylauncher",
+  "version": "1.4.1",
+  "description": "EasyLauncher desktop game launcher",
+  "main": "main.js",
+  "license": "ISC",
+  "dependencies": {
+    "lzma-purejs": "0.9.3",
+    "yauzl": "2.10.0"
+  },
+  "author": "EasyLauncher"
+}

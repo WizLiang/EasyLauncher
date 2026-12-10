@@ -1,0 +1,174 @@
+'use strict';
+const catalog=require('../shared/daily-tasks');
+const {randomBytes}=require('crypto');
+const { CUSTOM_COMPLETED: ARENA_CUSTOM_COMPLETED, FIRST_WIN_COMPLETED } = require('./arena');
+const { COMPLETED: ESCORT_COMPLETED, CLOSED: ESCORT_CLOSED } = require('./escort');
+const { COMPLETED: PURSUIT_COMPLETED, ALREADY_HOME: PURSUIT_ALREADY_HOME, CLOSED: PURSUIT_CLOSED } = require('./weekend-pursuit');
+const { CLOSED: TEAM_DUNGEON_CLOSED } = require('./team-dungeon');
+const { COMPLETED: RANKED_COMPLETED, CUSTOM_COMPLETED: RANKED_CUSTOM_COMPLETED } = require('./ranked-battle');
+const KEYS={'sealed-ninja':'sealedNinja','team-dungeon':'teamDungeon',abundance:'abundance','ninja-quiz':'ninjaQuiz',survival:'survival','ranked-battle':'rankedBattle',befall:'befall',wanted:'wanted','weekend-pursuit':'weekendPursuit',escort:'escort','arena-ranked':'arena','arena-casual':'arena','arena-first-win':'arena','double-arena':'arena'};
+function normalizeItems(items){
+ if(!Array.isArray(items) || items.length>catalog.tasks.length)throw Error('无效的任务队列');
+ const seen=new Set();
+ return items.map(item=>{
+  if(item?.type==='arena')item={...item,type:item.options?.mode==='ranked'?'arena-ranked':'arena-casual',options:{}};
+  if(!item || !KEYS[item.type] || seen.has(item.type) || typeof item.enabled!=='boolean')throw Error('队列任务无效或重复');
+  seen.add(item.type);return {type:item.type,enabled:item.enabled,options:catalog.normalize(item.type,item.options)};
+ });
+}
+class DailyQueue {
+ constructor(services,clock={now:Date.now,setTimeout,clearTimeout}){
+  this.services=services;this.clock=clock;this.items=[];this.activity=[];this.results={};this.active=false;
+  this.stopping=false;this.summary='未运行';this.revision=0;this.epoch=0;this.serial=0;this.current=null;
+  this.trustAfter=false;
+ }
+ state(){
+  this.syncProfile();
+  const configurations=this.profileData?.configurations.map(({id,name})=>({id,name})) || [];
+  return JSON.parse(JSON.stringify({configurations,configurationId:this.profileData?.activeId || null,items:this.items,trustAfter:this.trustAfter,activity:this.activity,results:this.results,active:this.active,stopping:this.stopping,summary:this.summary,current:this.current?.type || null,revision:this.revision}));
+ }
+ add(message,kind='info',type=null){
+  const last=this.activity[this.activity.length-1];
+  if(last?.message===message && last.type===type){if(last.kind!==kind){last.kind=kind;this.revision++;}return;}
+  this.activity.push({id:++this.serial,time:this.clock.now(),message,kind,type});if(this.activity.length>200)this.activity.shift();this.revision++;
+ }
+ record(type,message){if(this.active && this.current?.type===type)this.add(message,'info',type);}
+ async bindProfile(store,key){
+  if(this.profile?.key===key)return;
+  if(this.active)await this.stop('角色已切换，任务队列已停止');
+  if(this.stopping)throw Error('任务正在停止，请稍后重试');
+  const data=store.readProfile(key);
+  this.loadProfile(data);
+  this.profile={store,key};this.activity=[];this.summary='未运行';
+ }
+ loadProfile(data){
+  const selected=data.configurations.find(config=>config.id===data.activeId);
+  const items=normalizeItems(selected.items);
+  if(data.activeId!==this.profileData?.activeId)this.summary='未运行';
+  this.profileData=data;
+  this.setPlan(items,selected.options?.trustAfter===true);
+ }
+ syncProfile(){
+  if(!this.profile || this.active || this.stopping)return;
+  const data=this.profile.store.readProfile(this.profile.key);
+  if(data!==this.profileData)this.loadProfile(data);
+ }
+ checkSelection(expectedId){
+  this.syncProfile();
+  if(expectedId!==undefined && expectedId!==this.profileData?.activeId)throw Error('当前配置已切换，请重试');
+ }
+ setPlan(items,trustAfter){
+  this.trustAfter=trustAfter;
+  this.items=items;this.results={};this.current=null;this.revision++;
+ }
+ save(items,trustAfter=this.trustAfter,expectedId){
+  if(typeof trustAfter!=='boolean')throw Error('无效的完成后托管设置');
+  if(this.active || this.stopping)throw Error('请先停止队列再修改任务');
+  this.checkSelection(expectedId);
+  const next=normalizeItems(items);
+  if(this.profile){
+   const {activeId,configurations}=this.profileData;
+   const data={activeId,configurations:configurations.map(config=>config.id===activeId?{...config,items:next,options:{...config.options,trustAfter}}:config)};
+   this.profile.store.writeProfile(this.profile.key,data);
+   this.profileData=data;
+  }
+  this.setPlan(next,trustAfter);
+  return this.state();
+ }
+ configure(action,{id,name,expectedId}={}){
+  if(!this.profile)throw Error('请先进入角色');
+  if(this.active || this.stopping)throw Error('请先停止队列再管理配置');
+  this.checkSelection(expectedId);
+  let {activeId,configurations}=this.profileData;
+  if(action==='create'){
+   let number=configurations.length+1;
+   while(configurations.some(config=>config.name==='配置 '+number))number++;
+   activeId=randomBytes(12).toString('hex');
+   configurations=[...configurations,{id:activeId,name:'配置 '+number,items:[],options:{}}];
+  }else{
+   const index=configurations.findIndex(config=>config.id===id);
+   if(index<0)throw Error('配置已不存在');
+   if(action==='select'){
+    if(id===activeId)return this.state();
+    activeId=id;
+   }else if(action==='rename'){
+    if(typeof name!=='string' || !name.trim() || name.trim().length>40)throw Error('配置名称须为 1～40 个字符');
+    configurations=configurations.map(config=>config.id===id?{...config,name:name.trim()}:config);
+   }else if(action==='delete'){
+    if(configurations.length===1)throw Error('请至少保留一套配置');
+    configurations=configurations.filter(config=>config.id!==id);
+    if(id===activeId)activeId=configurations[Math.min(index,configurations.length-1)].id;
+   }else throw Error('不支持的配置操作');
+  }
+  const data={activeId,configurations};
+  if(activeId!==this.profileData.activeId)normalizeItems(configurations.find(config=>config.id===activeId).items);
+  this.profile.store.writeProfile(this.profile.key,data);
+  if(activeId===this.profileData.activeId){this.profileData=data;this.revision++;}
+  else this.loadProfile(data);
+  return this.state();
+ }
+ clearActivity(){this.activity=[];this.revision++;return this.state();}
+ start(expectedId){
+  if(this.active || this.stopping)throw Error('队列正在运行或停止');
+  this.checkSelection(expectedId);
+  if(!this.items.some(item=>item.enabled))throw Error('请先添加并勾选至少一个任务');
+  if(Object.values(this.services).some(service=>service.active || service.state().stopping))throw Error('请先停止当前标签页正在执行的日常任务');
+  this.runItems=JSON.parse(JSON.stringify(this.items.filter(item=>item.enabled)));this.index=-1;this.results={};this.current=null;
+  const configuration=this.profileData?.configurations.find(config=>config.id===this.profileData.activeId);
+  this.active=true;this.summary='准备开始';const epoch=++this.epoch;
+  this.add(configuration?'开始运行任务队列（'+configuration.name+'）':'开始运行任务队列','running');
+  this.schedule(()=>this.next(epoch),0);return this.state();
+ }
+ schedule(fn,delay=1000){if(this.active)this.timer=this.clock.setTimeout(()=>{this.timer=null;fn();},delay);}
+ async next(epoch){
+  if(!this.active || epoch!==this.epoch)return;
+  this.current=this.runItems[++this.index];
+  if(!this.current){
+   if(this.trustAfter){
+    this.summary='正在进入游戏托管';this.add(this.summary,'running');
+    try{await this.services.trusteeship.start();if(!this.active || epoch!==this.epoch)return;this.waitForTrust(epoch);}
+    catch(error){if(this.active && epoch===this.epoch){this.active=false;this.summary='任务已结束，进入游戏托管失败';this.add(this.summary+'：'+error.message,'error');}}return;
+   }
+   this.active=false;this.summary='队列已完成';this.add('所有已勾选任务执行结束','success');return;
+  }
+  const {type,options}=this.current, task=catalog.get(type), service=this.services[KEYS[type]];
+  this.results[type]='running';this.summary='正在运行：'+task.label;this.lastProgress='';this.add('开始：'+task.label,'running',type);
+  try {
+   await service.start(options,type);
+   if(!this.active || epoch!==this.epoch)return;
+   this.observe(epoch);
+  }catch(e){if(this.active && epoch===this.epoch){this.results[type]='error';this.active=false;this.summary=task.label+'启动失败';this.add(this.summary+'：'+e.message,'error',type);}}
+ }
+ waitForTrust(epoch){
+  if(!this.active || epoch!==this.epoch)return;const s=this.services.trusteeship.state();
+  if(s.active || s.stopping){this.schedule(()=>this.waitForTrust(epoch));return;}
+  this.active=false;const ok=s.summary==='已进入游戏托管';this.summary=ok?'队列已完成，已进入游戏托管':'任务已结束，进入游戏托管失败';this.add(s.summary,ok?'success':'error');
+ }
+ observe(epoch){
+  if(!this.active || epoch!==this.epoch || !this.current)return;
+  const type=this.current.type, service=this.services[KEYS[type]], state=service.state(), task=catalog.get(type);
+  if(state.stopping){this.schedule(()=>this.observe(epoch));return;}
+  if(state.active){
+   let message=state.summary || '正在执行';
+   if(Number.isInteger(state.completed))message+=' · 已完成 '+state.completed+(type==='sealed-ninja'?'/2 场':' 次');
+   if(Number.isInteger(state.remaining))message+=' · 剩余 '+state.remaining+' 次';
+   if(message!==this.lastProgress){this.lastProgress=message;this.add(task.label+'：'+message,'running',type);}
+   this.schedule(()=>this.observe(epoch));return;
+  }
+  const reason=state.summary || '任务已停止';
+  const success=reason===FIRST_WIN_COMPLETED || reason===ARENA_CUSTOM_COMPLETED || reason===ESCORT_COMPLETED || reason===PURSUIT_COMPLETED || reason===PURSUIT_ALREADY_HOME || reason===RANKED_COMPLETED || reason===RANKED_CUSTOM_COMPLETED || reason==='羁绊对决已完成' || reason==='竞技场日常已结束' || reason==='竞技场战令已用完' || reason==='通缉任务已完成，已返回木叶村' || reason==='生存演习已完成' || reason==='忍者测验已完成' || reason==='奖励次数已用完' || /^已完成两场封印忍者战斗|^指定地图巡查完成/.test(reason);
+  const skipped=reason===ESCORT_CLOSED || reason===PURSUIT_CLOSED || reason===TEAM_DUNGEON_CLOSED || /^强者降临当前未开放|^体力不足|^所选生存演习难度尚未开放|^所选副本或难度尚未开放/.test(reason);
+  this.results[type]=success?'success':skipped?'skipped':'error';this.add(task.label+'：'+reason,this.results[type],type);
+  if(!success && !skipped){this.active=false;this.summary='队列已中止：'+task.label;this.add('后续任务未执行，请检查后重新运行','error');return;}
+  this.schedule(()=>this.next(epoch),0);
+ }
+ async stop(reason='已停止任务队列'){
+  if(!this.active || this.stopping)return this.state();
+  this.active=false;this.stopping=true;this.epoch++;this.clock.clearTimeout(this.timer);this.timer=null;
+  const current=this.current;this.summary='正在停止';this.revision++;
+  try{if(current){this.results[current.type]='stopped';await this.services[KEYS[current.type]].stop();}else if(this.services.trusteeship)await this.services.trusteeship.stop();}
+  finally{this.stopping=false;this.summary=reason;this.add(reason,'stopped');}
+  return this.state();
+ }
+}
+module.exports={DailyQueue};

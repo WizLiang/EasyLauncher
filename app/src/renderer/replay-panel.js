@@ -1,0 +1,21 @@
+'use strict';
+window.EasyReplayPanel=(()=>{
+ let closeCurrent, refreshCurrent;
+ const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ function open({guestId,invoke,restoreFocus}){
+  if(closeCurrent)closeCurrent();const overlay=document.createElement('div');overlay.className='daily-overlay';
+  overlay.innerHTML=`<section class="daily-page replay-page" role="dialog" aria-modal="true" aria-labelledby="replayTitle"><header class="daily-header"><div><h2 id="replayTitle">战斗录像</h2><p>保存战斗，在独立窗口中回放。</p></div><button class="daily-close" aria-label="关闭战斗录像">×</button></header><div class="replay-toolbar"><label><input type="checkbox" id="replayAutomatic"> 自动保存战斗录像</label><div><button data-action="save">保存上一场</button><button data-action="import">导入录像</button><button data-action="folder">打开文件夹</button></div></div><p class="replay-message" role="status"></p><div class="replay-list"></div><footer class="daily-footer">录像保存在本机 data/replays 文件夹，可通过 .nbr 文件分享。播放需要加载游戏资源；游戏版本更新后，旧录像可能暂时无法播放。</footer></section>`;
+  document.body.appendChild(overlay);const list=overlay.querySelector('.replay-list'),message=overlay.querySelector('.replay-message'),automatic=overlay.querySelector('input');let closed=false,busy=false,signature='',refreshing=false,refreshQueued=false,autoRevision=0,changingAuto=false;
+  const close=()=>{closed=true;overlay.remove();document.removeEventListener('keydown',keys,true);window.removeEventListener('focus',refresh);closeCurrent=null;refreshCurrent=null;if(restoreFocus)restoreFocus.focus();};closeCurrent=close;
+  function keys(e){if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close();}if(e.key==='Tab'){const items=[...overlay.querySelectorAll('button,input')].filter(n=>!n.disabled);if(e.shiftKey && document.activeElement===items[0]){e.preventDefault();items[items.length-1].focus();}else if(!e.shiftKey && document.activeElement===items[items.length-1]){e.preventDefault();items[0].focus();}}}
+  document.addEventListener('keydown',keys,true);overlay.querySelector('.daily-close').onclick=close;
+  async function refresh(){if(closed)return;if(refreshing){refreshQueued=true;return;}refreshing=true;refreshQueued=false;const revision=autoRevision;try{const data=await invoke('battle-replays','list');if(closed)return;if(revision===autoRevision && !changingAuto)automatic.checked=data.automatic;const next=JSON.stringify(data.items);if(next===signature)return;signature=next;
+   list.innerHTML=data.items.length?data.items.map(item=>`<article class="replay-item"><div><strong>${escape(new Date(item.createdAt).toLocaleString('zh-CN'))}</strong><p>${escape(item.version)} · ${(item.size/1024).toFixed(1)} KB</p></div><button data-play="${escape(item.id)}">播放</button></article>`).join(''):'<div class="replay-empty">暂无录像<br><span>开启自动保存后，新完成的战斗会出现在这里。也可以确认结算后点击“保存上一场”。</span></div>';
+  }catch(e){if(!closed)message.textContent=e.message;}finally{refreshing=false;if(refreshQueued)void refresh();}}
+  async function action(name,id){if(busy)return;busy=true;message.textContent=name==='play'?'正在打开回放窗口…':name==='save'?'正在保存…':'';try{const r=await invoke('battle-replays',name,id);if(closed)return;if(name==='save' || name==='import')message.textContent=r?'录像已保存。':'已取消导入。';else if(name==='play')message.textContent='回放窗口已打开。';await refresh();}catch(e){if(!closed)message.textContent=e.message;}finally{busy=false;}}
+  overlay.addEventListener('click',e=>{const play=e.target.closest('[data-play]'),button=e.target.closest('[data-action]');if(play)action('play',play.dataset.play);if(button)action(button.dataset.action,guestId);});
+  automatic.onchange=async()=>{autoRevision++;changingAuto=true;automatic.disabled=true;try{await invoke('set-setting','battleReplayCapture',automatic.checked);message.textContent=automatic.checked?'自动保存已开启，从下一场战斗开始记录。':'自动保存已关闭。';}catch(e){message.textContent=e.message;await refresh();}finally{changingAuto=false;automatic.disabled=false;}};
+  refreshCurrent=refresh;window.addEventListener('focus',refresh);refresh();overlay.querySelector('.daily-close').focus();
+ }
+ return {open,close:()=>closeCurrent && closeCurrent(),refresh:()=>refreshCurrent && refreshCurrent()};
+})();

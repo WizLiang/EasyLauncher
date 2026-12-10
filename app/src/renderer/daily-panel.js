@@ -1,0 +1,281 @@
+'use strict';
+window.EasyDailyPanel=(()=>{
+ const catalog=window.EasyDailyTasks;
+ const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const resultLabels={running:'运行中',success:'已完成',skipped:'已跳过',error:'已中止',stopped:'已停止'};
+ const timeFormat=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+ let closeCurrent=null;
+ function open({guestId,invoke,restoreFocus}){
+  if(closeCurrent)closeCurrent();
+  const overlay=document.createElement('div');overlay.className='daily-overlay';
+  overlay.innerHTML=`<section class="daily-page" role="dialog" aria-modal="true" aria-labelledby="dailyTitle">
+   <header class="daily-header"><div><h2 id="dailyTitle">自动日常</h2><p>当前标签页的任务队列，按顺序执行</p></div><button type="button" class="daily-close" aria-label="关闭自动日常">×</button></header>
+   <div class="daily-workspace">
+    <section class="daily-plan" aria-label="执行计划">
+     <div class="daily-configurations">
+      <div class="daily-config-tabs" role="group" aria-label="角色配置"></div>
+      <div class="daily-config-actions">
+       <button type="button" class="daily-config-create" aria-label="新建配置" title="新建配置">＋</button>
+       <button type="button" class="daily-config-rename">重命名</button>
+       <button type="button" class="daily-config-delete">删除</button>
+      </div>
+     </div>
+     <div class="daily-plan-heading"><h3>执行计划 <span class="daily-plan-count">0 项</span></h3><button type="button" class="daily-add-toggle" aria-expanded="false">＋ 添加任务</button></div>
+     <label class="daily-trust-option" title="使用游戏内已配置的托管项目；当日首次托管可能消耗1张已有托管卡，不自动购买。"><input type="checkbox" class="daily-trust"> 完成后进入游戏托管</label>
+     <div class="daily-shelf" hidden><h4>可用任务</h4><div class="daily-shelf-cards"></div></div>
+     <div class="daily-list"></div><p class="daily-error" role="alert" hidden></p>
+    </section>
+    <aside class="daily-monitor" aria-label="运行监控">
+     <div class="daily-run-controls"><p class="daily-run-status" role="status">正在读取队列…</p><div class="daily-run-buttons"><button type="button" class="daily-run" disabled>▷ 开始运行</button><button type="button" class="daily-stop" disabled>停止</button></div></div>
+     <div class="daily-feed-heading"><h3>运行动态</h3><button type="button" class="daily-clear">清空</button></div>
+     <div class="daily-feed" role="log" aria-live="polite" aria-label="运行动态"></div>
+    </aside>
+   </div>
+   <footer class="daily-footer">仅操作打开页面时选中的标签页。关闭页面不会停止队列。运行期间无法切换或编辑配置。</footer>
+  </section>`;
+  const query=s=>overlay.querySelector(s),list=query('.daily-list'),shelf=query('.daily-shelf');
+  const shelfCards=query('.daily-shelf-cards'),error=query('.daily-error'),feed=query('.daily-feed');
+  let closed=false,pending=false,state=null,timer=null,request=0,shelfOpen=false,initialized=false,dragType=null,info=null;
+  let queueKey='',feedKey='',shelfKey='',configurationKey='';const expanded=new Set();
+  const locked=()=>pending || !!state?.active || !!state?.stopping;
+  function showError(message){error.textContent=message;error.hidden=!message;}
+  function render(){
+   const items=state?.items || [],disabled=locked();
+   const canEdit=!!state?.configurationId && !disabled;
+   renderConfigurations(disabled);
+   query('.daily-trust').checked=!!state?.trustAfter;query('.daily-trust').disabled=!canEdit;
+   query('.daily-plan-count').textContent=items.length+' 项';
+   const add=query('.daily-add-toggle');add.disabled=!canEdit;
+   add.textContent=shelfOpen?'⌃ 完成添加':'＋ 添加任务';add.setAttribute('aria-expanded',String(shelfOpen));shelf.hidden=!shelfOpen;
+   const nextShelfKey=JSON.stringify([items.map(item=>item.type),canEdit]);
+   if(shelfKey!==nextShelfKey){shelfKey=nextShelfKey;shelfCards.innerHTML=catalog.tasks.map(task=>`<button type="button" class="daily-available" data-add="${task.type}" ${canEdit?'':'disabled'}>${task.label}<span>${items.some(item=>item.type===task.type)?'已添加':'＋'}</span></button>`).join('');}
+   query('.daily-run').disabled=!canEdit || !guestId || !items.some(item=>item.enabled);
+   query('.daily-stop').disabled=pending || !state?.active;
+   query('.daily-clear').disabled=pending || !state?.activity.length;
+   query('.daily-run-status').textContent=state?.configurationId?state.summary:state?'请先进入角色':guestId?'正在读取队列…':'请先选择游戏标签页';
+   const nextKey=JSON.stringify([items,state?.results,state?.current,disabled,[...expanded]]);
+   if(queueKey!==nextKey){queueKey=nextKey;renderQueue(items,disabled);}
+   renderFeed();
+  }
+  function renderConfigurations(disabled){
+   const configurations=state?.configurations || [],selected=state?.configurationId;
+   const key=JSON.stringify([configurations,selected,disabled]);
+   if(configurationKey===key)return;
+   configurationKey=key;
+   const tabs=query('.daily-config-tabs');
+   tabs.innerHTML=configurations.map(({id,name})=>`<button type="button" data-configuration="${escape(id)}" aria-pressed="${id===selected}" title="${escape(name)}" ${disabled?'disabled':''}>${escape(name)}</button>`).join('');
+   query('.daily-config-create').disabled=disabled || !selected;
+   query('.daily-config-rename').disabled=disabled || !selected;
+   query('.daily-config-delete').disabled=disabled || configurations.length<2;
+   tabs.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+  function renderQueue(items,disabled){
+   const focus=document.activeElement?.getAttribute('data-focus');
+   if(!items.length){list.innerHTML='<div class="daily-empty-plan"><span>＋</span><h4>还没有添加任务</h4><p>点击“添加任务”，将需要执行的任务加入队列。</p></div>';return;}
+   list.innerHTML=items.map(item=>{
+    const task=catalog.get(item.type),status=state.results[item.type],opened=expanded.has(item.type);
+    const fields=catalog.visibleFields(task,item.options).map(field=>{
+     const selected=item.options[field.key];
+     const key=`${item.type}-${field.key}`;
+     const attributes=`data-type="${item.type}" data-field="${field.key}" ${disabled?'disabled':''}`;
+     if(field.integer){
+      return `<label class="daily-field"><span>${field.label}</span><input type="number" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" required ${attributes} data-focus="${key}" value="${escape(selected)}"></label>`;
+     }
+     if(field.multiple){
+      const priority=selected??[];
+      const selectedRows=priority.map((name,index)=>`<li><span>${escape(name)}</span>${[-1,1].map(step=>`
+       <button type="button" data-priority-step="${step}" data-priority-index="${index}"
+        data-priority-type="${item.type}" data-priority-field="${field.key}"
+        ${disabled || index+step<0 || index+step>=priority.length?'disabled':''}
+        aria-label="${step<0?'上移':'下移'} ${escape(name)}">${step<0?'↑':'↓'}</button>`).join('')}</li>`).join('');
+      return `<fieldset class="daily-checkbox-field"><legend>${field.label}</legend>${field.choices.map((choice,index)=>`
+       <label><input type="checkbox" ${attributes} data-focus="${key}-${index}" value="${escape(choice.value)}" ${priority.includes(choice.value)?'checked':''}> ${escape(choice.label)}</label>`).join('')}</fieldset>
+       ${selectedRows?`<fieldset class="daily-priority-field"><legend>避让优先级（越靠前越优先避开）</legend><ol>${selectedRows}</ol></fieldset>`:''}`;
+     }
+     return `<label class="daily-field"><span>${field.label}</span><select ${attributes} data-focus="${key}" aria-label="${task.label} ${field.label}">${field.choices.map(choice=>`<option value="${escape(choice.value)}" ${choice.value===selected?'selected':''}>${choice.label}</option>`).join('')}</select></label>`;
+    }).join('');
+    return `<article class="daily-row ${status==='running'?'is-running':''}" data-type="${item.type}">
+     <div class="daily-row-heading">
+      <button type="button" class="daily-drag" draggable="${!disabled}" data-drag="${item.type}" data-focus="drag-${item.type}" ${disabled?'disabled':''} aria-label="拖动排序：${task.label}" title="拖动排序；也可按 Alt + 上下方向键">⠿</button>
+      <input type="checkbox" class="daily-enabled" data-enable="${item.type}" ${item.enabled?'checked':''} ${disabled?'disabled':''} aria-label="执行 ${task.label}">
+      <button type="button" class="daily-row-main" data-expand="${item.type}" data-focus="expand-${item.type}" aria-expanded="${opened}"><strong>${task.label}</strong><span class="daily-item-summary">${escape(catalog.summary(item))}</span></button>
+      ${status?`<span class="daily-result ${status}">${resultLabels[status]}</span>`:''}
+      <button type="button" class="daily-info-button" data-info="${item.type}" aria-label="查看${task.label}任务说明" title="查看任务说明">ⓘ</button>
+      <button type="button" class="daily-remove" data-remove="${item.type}" ${disabled?'disabled':''} aria-label="移除${task.label}" title="从队列移除">×</button>
+     </div>
+     ${opened?`<div class="daily-configuration">${fields || '<p>无需额外配置，使用当前编队。可点击右侧 ⓘ 查看巡查路线和任务说明。</p>'}</div>`:''}
+    </article>`;
+   }).join('');
+   if(focus)list.querySelector(`[data-focus="${focus}"]`)?.focus({preventScroll:true});
+  }
+  function renderFeed(){
+   const activity=state?.activity || [],key=activity.map(item=>item.id+':'+item.kind).join(',');
+   if(feedKey===key && feed.childElementCount)return;feedKey=key;
+   const bottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<40;
+   if(!activity.length){feed.innerHTML='<div class="daily-feed-empty"><span>☷</span><h4>暂无运行动态</h4><p>任务开始后，将在此处显示状态更新。</p></div>';return;}
+   feed.innerHTML=activity.map(item=>{
+    const time=timeFormat.format(item.time);
+    return `<div class="daily-event ${escape(item.kind)}"><time>${time}</time><p>${escape(item.message)}</p></div>`;
+   }).join('');
+   if(bottom)feed.scrollTop=feed.scrollHeight;
+  }
+  function apply(next){
+   if(!initialized || state?.configurationId!==next.configurationId){
+    initialized=true;shelfOpen=!!next.configurationId && !next.items.length;
+    expanded.clear();list.scrollTop=0;
+   }
+   state=next;render();
+  }
+  async function refresh(){
+   if(closed)return;clearTimeout(timer);
+   if(!pending && guestId){const version=++request;try{
+    const next=await invoke('daily-queue','state',guestId);if(closed || version!==request)return;apply(next);
+   }catch(e){if(!closed && version===request)showError('当前标签页不可用：'+(e.message || '请关闭页面后重新打开'));}}
+   if(!closed)timer=setTimeout(refresh,1000);
+  }
+  async function command(action,payload){
+   if(closed || pending || !guestId)return;
+   const focusKey=document.activeElement?.getAttribute('data-focus');
+   request++;pending=true;showError('');render();
+   try{const next=await invoke('daily-queue',action,guestId,payload);if(!closed)apply(next);}
+   catch(e){if(!closed)showError(e.message || '操作失败，请重试');}
+   finally{
+    if(!closed){
+     pending=false;render();
+     if(focusKey && !info)list.querySelector(`[data-focus="${focusKey}"]`)?.focus({preventScroll:true});
+     if(['create','select','delete'].includes(action))query('.daily-config-tabs [aria-pressed="true"]')?.focus({preventScroll:true});
+     refresh();
+    }
+   }
+  }
+  function save(items,trustAfter=!!state?.trustAfter){return command('save',{items,trustAfter,expectedId:state?.configurationId});}
+  function saveField(type,key,value){
+   return save(state.items.map(item=>item.type===type?{...item,options:{...item.options,[key]:value}}:item));
+  }
+  function configure(action,id,name){return command(action,{id,name,expectedId:state?.configurationId});}
+  function move(type,target){
+   if(locked() || !state)return;
+   const items=state.items.slice(),from=items.findIndex(item=>item.type===type);
+   if(from<0 || target<0 || target>=items.length || from===target)return;
+   items.splice(target,0,items.splice(from,1)[0]);save(items);
+  }
+  function showInfo(type,button){
+   if(info)info.remove();const task=catalog.get(type);info=document.createElement('div');info.className='daily-info-overlay';
+   info.innerHTML=`<section class="daily-info-dialog" role="dialog" aria-modal="true" aria-labelledby="dailyInfoTitle"><header><h3 id="dailyInfoTitle">${task.label} · 任务说明</h3><button type="button" aria-label="关闭任务说明">×</button></header><p></p></section>`;
+   info.querySelector('p').textContent=task.description;
+   const closeInfo=()=>{info?.remove();info=null;button?.focus({preventScroll:true});};
+   info.querySelector('button').onclick=closeInfo;info.onclick=event=>{if(event.target===info)closeInfo();};
+   overlay.appendChild(info);info.querySelector('button').focus();
+  }
+  function editConfiguration(action,button){
+   const selected=state?.configurations.find(config=>config.id===state.configurationId);
+   if(!selected || locked())return;
+   const renaming=action==='rename';
+   info=document.createElement('div');info.className='daily-info-overlay';
+   info.innerHTML=`<form class="daily-info-dialog daily-config-dialog" role="dialog" aria-modal="true" aria-labelledby="dailyConfigTitle">
+    <header><h3 id="dailyConfigTitle">${renaming?'重命名配置':'删除配置'}</h3><button type="button" aria-label="关闭">×</button></header>
+    ${renaming?'<label>配置名称<input class="daily-config-name" maxlength="40" required></label>':'<p></p>'}
+    <div class="daily-config-dialog-actions"><button type="button" class="daily-config-cancel">取消</button><button type="submit">${renaming?'保存':'删除'}</button></div>
+   </form>`;
+   const form=info.querySelector('form'),input=info.querySelector('input');
+   if(input)input.value=selected.name;
+   else info.querySelector('p').textContent='删除「'+selected.name+'」及其中保存的任务？';
+   const closeDialog=()=>{info.remove();info=null;button.focus({preventScroll:true});};
+   info.querySelector('header button').onclick=closeDialog;
+   info.querySelector('.daily-config-cancel').onclick=closeDialog;
+   info.onclick=event=>{if(event.target===info)closeDialog();};
+   form.onsubmit=event=>{
+    event.preventDefault();
+    const name=input?.value.trim();
+    if(input && !name){input.focus();return;}
+    closeDialog();configure(action,selected.id,name);
+   };
+   overlay.appendChild(info);
+   if(input){input.focus();input.select();}
+   else info.querySelector('.daily-config-cancel').focus();
+  }
+  overlay.addEventListener('click',event=>{
+   const button=event.target.closest('button');if(!button)return;
+   if(button.hasAttribute('data-priority-step')){
+    if(locked() || !state)return;
+    const {priorityType,priorityField,priorityIndex,priorityStep}=button.dataset;
+    const item=state.items.find(row=>row.type===priorityType);
+    if(!item)return;
+    const ordered=item.options[priorityField].slice();
+    const index=Number(priorityIndex),target=index+Number(priorityStep);
+    if(index<0 || index>=ordered.length || target<0 || target>=ordered.length)return;
+    ordered.splice(target,0,ordered.splice(index,1)[0]);
+    saveField(priorityType,priorityField,ordered);
+    return;
+   }
+   if(button.hasAttribute('data-configuration') && !locked()){
+    if(button.dataset.configuration!==state.configurationId)configure('select',button.dataset.configuration);
+    return;
+   }
+   if(button.hasAttribute('data-add')){
+    if(locked() || !state)return;const type=button.dataset.add,existing=state.items.find(item=>item.type===type);
+    if(existing){expanded.add(type);queueKey='';render();list.querySelector(`[data-type="${type}"]`)?.scrollIntoView({block:'nearest'});}
+    else {expanded.add(type);save([...state.items,{type,enabled:true,options:{...catalog.get(type).defaults}}]);}
+   }
+   if(button.hasAttribute('data-expand')){const type=button.dataset.expand;expanded.has(type)?expanded.delete(type):expanded.add(type);render();}
+   if(button.hasAttribute('data-info'))showInfo(button.dataset.info,button);
+   if(button.hasAttribute('data-remove') && !locked())save(state.items.filter(item=>item.type!==button.dataset.remove));
+  });
+  overlay.addEventListener('change',event=>{
+   if(locked() || !state)return;const control=event.target;
+   if(control.classList.contains('daily-trust')){save(state.items,control.checked);return;}
+   if(control.hasAttribute('data-enable'))save(state.items.map(item=>item.type===control.dataset.enable?{...item,enabled:control.checked}:item));
+   if(control.hasAttribute('data-field')){
+    const task=catalog.get(control.dataset.type),field=task.fields.find(field=>field.key===control.dataset.field);
+    const selected=state.items.find(item=>item.type===task.type)?.options[field.key]??[];
+    if(field.integer){
+     if(!control.reportValidity() || !Number.isSafeInteger(control.valueAsNumber)){
+      control.value=selected;
+      return;
+     }
+     saveField(task.type,field.key,control.valueAsNumber);
+     return;
+    }
+    const value=field.multiple
+     ? (control.checked?[...selected,control.value]:selected.filter(name=>name!==control.value))
+     : field.choices.find(choice=>String(choice.value)===control.value)?.value;
+    saveField(task.type,field.key,value);
+   }
+  });
+  overlay.addEventListener('dragstart',event=>{
+   const handle=event.target.closest('[data-drag]');if(!handle || locked()){event.preventDefault();return;}
+   dragType=handle.dataset.drag;event.dataTransfer.setData('text/plain',dragType);event.dataTransfer.effectAllowed='move';
+  });
+  overlay.addEventListener('dragover',event=>{if(dragType && !locked() && event.target.closest('.daily-row')){event.preventDefault();event.dataTransfer.dropEffect='move';}});
+  overlay.addEventListener('drop',event=>{
+   const row=event.target.closest('.daily-row');if(!row || !dragType || locked())return;event.preventDefault();
+   const type=dragType;dragType=null;move(type,state.items.findIndex(item=>item.type===row.dataset.type));
+  });
+  overlay.addEventListener('dragend',()=>{dragType=null;});
+  query('.daily-add-toggle').onclick=()=>{if(!locked()){shelfOpen=!shelfOpen;render();}};
+  query('.daily-config-create').onclick=()=>configure('create');
+  query('.daily-config-rename').onclick=event=>editConfiguration('rename',event.currentTarget);
+  query('.daily-config-delete').onclick=event=>editConfiguration('delete',event.currentTarget);
+  query('.daily-run').onclick=()=>command('start',{expectedId:state?.configurationId});query('.daily-stop').onclick=()=>command('stop');query('.daily-clear').onclick=()=>command('clearActivity');
+  function close(){
+   if(closed)return;closed=true;request++;clearTimeout(timer);overlay.remove();
+   if(closeCurrent===close)closeCurrent=null;restoreFocus?.focus();
+  }
+  query('.daily-close').onclick=close;overlay.addEventListener('click',event=>{if(event.target===overlay)close();});
+  overlay.addEventListener('keydown',event=>{
+   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(info)info.querySelector('button').click();else close();return;}
+   const handle=event.target.closest('[data-drag]');
+   if(handle && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key)){
+    event.preventDefault();const index=state.items.findIndex(item=>item.type===handle.dataset.drag);move(handle.dataset.drag,index+(event.key==='ArrowUp'?-1:1));
+   }
+   if(event.key==='Tab'){
+    const controls=[...(info || overlay).querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled)')].filter(control=>control.getClientRects().length);
+    const first=controls[0],last=controls[controls.length-1];
+    if(event.shiftKey && document.activeElement===first){event.preventDefault();last?.focus();}
+    else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}
+   }
+  });
+  closeCurrent=close;document.body.appendChild(overlay);query('.daily-close').focus();render();refresh();
+ }
+ return {open,close:()=>closeCurrent?.()};
+})();

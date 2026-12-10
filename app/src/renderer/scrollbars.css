@@ -1,0 +1,9 @@
+/* Reserved thin gutter prevents layout movement when the thumb appears. */
+::-webkit-scrollbar { width:6px; height:6px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background:transparent; }
+::-webkit-scrollbar-thumb { background:transparent; border-radius:999px; min-height:36px; }
+.scroll-edge-active::-webkit-scrollbar-thumb { background:rgba(100,116,130,.45); }
+.scroll-edge-active::-webkit-scrollbar-thumb:hover { background:rgba(100,116,130,.7); }
+.daily-shelf::-webkit-scrollbar-track { background:rgba(100,116,130,.12); border-radius:999px; }
+.daily-shelf::-webkit-scrollbar-thumb { background:rgba(100,116,130,.45); }
+.daily-shelf::-webkit-scrollbar-thumb:hover { background:rgba(100,116,130,.7); }

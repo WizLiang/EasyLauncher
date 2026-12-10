@@ -1,0 +1,188 @@
+'use strict';
+const crypto = require('crypto');
+const { normalizeUin, sharedTicket } = require('./credentials');
+const id = () => crypto.randomBytes(12).toString('hex');
+const usable = (ticket, now) => ticket && !ticket.rejected && (!ticket.expiresAt || ticket.expiresAt > now);
+const groupNameKey = name => name.normalize('NFKC').toLowerCase();
+class Accounts {
+  constructor(vault, loginStatus = () => false) {
+    this.vault = vault;
+    this.loginStatus = loginStatus;
+    const saved = vault.read();
+    const current = !Array.isArray(saved) && saved && [2,3,4].includes(saved.format);
+    const list = current ? saved.accounts : saved;
+    if (!Array.isArray(list)) throw new Error('账号数据格式错误');
+    const groups = current && saved.groups !== undefined ? saved.groups : [{ id: 'default', name: '默认分组' }];
+    if (!Array.isArray(groups) || !groups.length || groups.some(group => !group || typeof group.id !== 'string' || !group.id ||
+        typeof group.name !== 'string' || !group.name.trim()) || new Set(groups.map(group => group.id)).size !== groups.length ||
+        new Set(groups.map(group => groupNameKey(group.name))).size !== groups.length) throw new Error('账号分组格式错误');
+    this.groups = groups;
+    const groupIds = new Set(groups.map(group => group.id));
+    if (current && saved.passwords !== undefined && (!saved.passwords || typeof saved.passwords !== 'object' || Array.isArray(saved.passwords) || Object.values(saved.passwords).some(value => typeof value !== 'string'))) throw new Error('共享密码格式错误，原数据未修改');
+    const passwords = current ? { ...(saved.passwords || {}) } : {};
+    const qqLogins = saved.format === 4 ? { ...saved.qqLogins } : {};
+    const now = Date.now() / 1000;
+    const migrated = list.flatMap(a => {
+      if (!a || typeof a.qq !== 'string' || !a.id) throw new Error('账号条目格式错误');
+      // Old cards have no password-change timestamps. Keep the first nonempty
+      // value in list order; the encrypted migration backup retains every old card.
+      if (!passwords[a.qq] && typeof a.qqPwd === 'string' && a.qqPwd) passwords[a.qq] = a.qqPwd;
+      if (a.credentials !== undefined && (!a.credentials || typeof a.credentials !== 'object' || Array.isArray(a.credentials))) throw new Error('账号凭证格式错误，原数据未修改');
+      const credentials = a.credentials || (a.credential ? { [a.credential.zone_id || '']: a.credential } : {});
+      const zones = Object.keys(credentials);
+      if (a.lastZoneId && zones.includes(String(a.lastZoneId))) zones.splice(0, 0, ...zones.splice(zones.indexOf(String(a.lastZoneId)), 1));
+      const split = a.zoneId !== undefined && zones.length <= 1 ? [String(a.zoneId)] : (zones.length ? zones : [String(a.zoneId || a.lastZoneId || '')]);
+      return split.map((zone,index) => {
+        const next = { ...a, id:index ? id() : a.id, zoneId:zone, lastZoneId:zone, zoneName:credentials[zone] && credentials[zone].zone_name || a.zoneName || '' };
+        if (!groupIds.has(next.groupId)) next.groupId = groups[0].id;
+        const qq = normalizeUin(a.qq);
+        const ticket = saved.format === 3 && qq && sharedTicket(a.directLogin, zone);
+        if (ticket && (!qqLogins[qq] || (!usable(qqLogins[qq], now) && usable(ticket, now)))) {
+          qqLogins[qq] = { ...ticket, revision: id() };
+        }
+        delete next.credentials; delete next.credential; delete next.qqPwd; delete next.directLogin;
+        return next;
+      });
+    });
+    this.items = list; this.passwords = passwords; this.qqLogins = qqLogins;
+    if (!current || saved.format !== 4 || saved.passwords === undefined || saved.logins !== undefined || JSON.stringify(list) !== JSON.stringify(migrated)) {
+      if (vault.backup) vault.backup(saved.format === 3 ? 'shared-qq-logins' : 'browser-environments');
+      this.commit(migrated, passwords, qqLogins);
+    }
+  }
+  view(a) {
+    const ticket = this.loginFor(a.qq);
+    const loginSaved = !!ticket || !!this.loginStatus(a.qq);
+    const expirations = (ticket?.cookies || [])
+      .filter(cookie => ['openid', 'access_token', 'uin'].includes(cookie.name))
+      .map(cookie => cookie.expirationDate)
+      .filter(expiry => Number.isFinite(expiry) && expiry > 0);
+    const loginExpiresAt = expirations.length ? Math.min(...expirations) : 0;
+    const possiblyExpired = loginExpiresAt > 0 && loginExpiresAt <= Date.now() / 1000;
+    return { ...a, qqPwd: this.passwords[a.qq] || '', loginSaved, loginExpiresAt,
+      loginStatus: loginSaved ? (possiblyExpired ? 'possibly-expired' : 'saved') : 'missing' };
+  }
+  all() { return this.items.map(a => this.view(a)); }
+  find(key) { return this.items.find(a => a.id === key); }
+  findZone(qq, zone) { return this.items.find(a => normalizeUin(a.qq) === qq && a.zoneId === zone); }
+  loginFor(qq) { return this.qqLogins[normalizeUin(qq)]; }
+  commit(items, passwords = this.passwords, qqLogins = this.qqLogins, groups = this.groups) {
+    const owners = new Set(items.map(card => card.qq));
+    const loginOwners = new Set([...owners].map(normalizeUin));
+    const retainedPasswords = Object.fromEntries(Object.entries(passwords).filter(([qq]) => owners.has(qq)));
+    const retainedLogins = Object.fromEntries(Object.entries(qqLogins).filter(([qq]) => loginOwners.has(qq)));
+    this.vault.write({ format:4, accounts:items, passwords:retainedPasswords, qqLogins:retainedLogins, groups });
+    this.items = items;
+    this.passwords = retainedPasswords;
+    this.qqLogins = retainedLogins;
+    this.groups = groups;
+  }
+  save(data) {
+    if (!data || typeof data !== 'object') throw new Error('无效账号');
+    const old = data.id ? this.find(data.id) : null;
+    if (data.id && !old) throw new Error('账号不存在');
+    const rawQq = String(data.qq === undefined && old ? old.qq : data.qq || '').trim();
+    const qq = normalizeUin(rawQq) || rawQq;
+    if (!/^(\d{5,12}|[^@\s]+@[^@\s]+\.[^@\s]+)$/.test(qq)) throw new Error('请输入有效 QQ 号或邮箱');
+    const zone = String(data.zoneId === undefined ? old && old.zoneId || '' : data.zoneId).trim();
+    if (zone && !/^\d{1,8}$/.test(zone)) throw new Error('区服编号应为数字');
+    if (this.items.some(a => a.qq === qq && a.zoneId === zone && a !== old)) throw new Error('此账号和区服已存在');
+    const changedIdentity = old && (old.qq !== qq || old.zoneId !== zone);
+    const account = { ...(old || { groupId: this.groups[0].id }), id: old ? old.id : id(), qq, zoneId: zone, lastZoneId: zone,
+      zoneName: String(data.zoneName === undefined ? (changedIdentity ? '' : old && old.zoneName || '') : data.zoneName).slice(0, 80),
+      windowName: String(data.windowName === undefined && old ? old.windowName || '' : data.windowName || '').slice(0, 80),
+      autoSaved: old ? old.autoSaved : false };
+    const items = old ? this.items.map(a => a === old ? account : a) : [...this.items, account];
+    const passwords = { ...this.passwords };
+    if (data.password !== undefined) {
+      const password = String(data.password || '');
+      if (password) passwords[qq] = password;
+      else delete passwords[qq];
+    }
+    this.commit(items, passwords); return this.view(account);
+  }
+  remove(key) {
+    this.commit(this.items.filter(a => a.id !== key));
+  }
+  reorder(ids) {
+    if (!Array.isArray(ids) || ids.length !== this.items.length || new Set(ids).size !== ids.length || ids.some(key => !this.find(key))) throw new Error('账号列表已变化，请刷新后重新排序');
+    this.commit(ids.map(key => this.find(key)));
+  }
+  updateGroup(action, data = {}) {
+    if (!data || typeof data !== 'object') throw new Error('无效的分组操作');
+    const groups = this.groups;
+    const group = groups.find(entry => entry.id === data.groupId);
+    let next = groups;
+    let items = this.items;
+    if (action === 'create' || action === 'rename') {
+      if (action === 'rename' && !group) throw new Error('分组不存在');
+      const name = typeof data.name === 'string' ? data.name.trim() : '';
+      if (!name || name.length > 40 || /[\x00-\x1f\x7f]/.test(name)) throw new Error('分组名称须为 1 至 40 个字符');
+      if (groups.some(entry => (action === 'create' || entry !== group) && groupNameKey(entry.name) === groupNameKey(name))) throw new Error('分组名称已存在');
+      next = action === 'create' ? [...groups, { id: id(), name }] : groups.map(entry => entry === group ? { ...entry, name } : entry);
+    } else if (action === 'reorder') {
+      const ids = data.ids;
+      if (!Array.isArray(ids) || ids.length !== groups.length || new Set(ids).size !== groups.length ||
+          ids.some(key => !groups.some(entry => entry.id === key))) throw new Error('分组列表已变化，请重试');
+      next = ids.map(key => groups.find(entry => entry.id === key));
+    } else if (action === 'delete') {
+      if (!group) throw new Error('分组不存在');
+      if (items.some(card => card.groupId === group.id)) throw new Error('分组内还有角色，无法删除');
+      if (groups.length === 1) throw new Error('请至少保留一个分组');
+      next = groups.filter(entry => entry !== group);
+    } else if (action === 'move') {
+      const account = this.find(data.accountId);
+      if (!group || !account) throw new Error('账号或分组不存在');
+      if (account.groupId === group.id) return;
+      items = [...items.filter(card => card !== account), { ...account, groupId: group.id }];
+    } else throw new Error('无效的分组操作');
+    this.commit(items, this.passwords, this.qqLogins, next);
+  }
+  reorderGroupCards(groupId, ids) {
+    if (!this.groups.some(group => group.id === groupId)) throw new Error('分组不存在');
+    const cards = this.items.filter(card => card.groupId === groupId);
+    const byId = new Map(cards.map(card => [card.id, card]));
+    if (!Array.isArray(ids) || ids.length !== cards.length || new Set(ids).size !== cards.length ||
+        ids.some(key => !byId.has(key))) throw new Error('组内角色列表已变化，请重试');
+    let index = 0;
+    this.commit(this.items.map(card => card.groupId === groupId ? byId.get(ids[index++]) : card));
+  }
+  pick(key, zone) {
+    const a = this.find(key); if (!a || (zone && String(zone) !== a.zoneId)) return null;
+    return this.view(a);
+  }
+  setZone(key, zone) { if (!this.pick(key, zone)) throw new Error('此卡片的区服不可切换，请选择对应卡片'); }
+  clearLogin(key, zone) {
+    const account = this.find(key);
+    if (!account || (zone && account.zoneId !== String(zone))) return false;
+    const qq = normalizeUin(account.qq);
+    if (this.loginFor(qq)) {
+      const qqLogins = { ...this.qqLogins };
+      delete qqLogins[qq];
+      this.commit(this.items, this.passwords, qqLogins);
+    }
+    return true;
+  }
+  rejectLogin(key, revision) {
+    const account = this.find(key);
+    const ticket = account && this.loginFor(account.qq);
+    if (!ticket || ticket.revision !== revision || ticket.rejected) return false;
+    this.commit(this.items, this.passwords, { ...this.qqLogins, [normalizeUin(account.qq)]: { ...ticket, rejected: true } });
+    return true;
+  }
+  rememberLogin(qq, zone, zoneName, ticket) {
+    qq = normalizeUin(qq); zone = String(zone);
+    if (!qq || !/^\d{1,8}$/.test(zone)) throw new Error('登录身份或区服无效');
+    const refreshed = sharedTicket(ticket, zone);
+    const existing = this.findZone(qq, zone);
+    if (existing && !refreshed) return false;
+    const previous = existing || this.items.find(a => normalizeUin(a.qq) === qq && !a.zoneId);
+    const next = { ...(previous || { id: id(), qq, windowName: '', autoSaved: true, groupId: this.groups[0].id }),
+      zoneId: zone, lastZoneId: zone, zoneName: String(zoneName || (previous && previous.zoneName) || zone).slice(0, 80) };
+    const items = previous ? this.items.map(card => card === previous ? next : card) : [...this.items, next];
+    const qqLogins = refreshed ? { ...this.qqLogins, [qq]: { ...refreshed, revision: id() } } : this.qqLogins;
+    this.commit(items, this.passwords, qqLogins);
+    return true;
+  }
+}
+module.exports = { Accounts };

@@ -1,0 +1,155 @@
+'use strict';
+const {normalize}=require('../shared/daily-tasks');
+function flashCall(action, scene, npc, token) {
+ for (const movie of document.querySelectorAll('object,embed')) if (typeof movie.easySealedNinja === 'function') {
+  try { return JSON.parse(movie.easySealedNinja(action, scene, npc, token)); } catch (_) {}
+ }
+ return {status:'unsupported'};
+}
+const ROUTE=Object.freeze([
+ {id:1004001,name:'木叶训练场'},{id:2012001,name:'死亡森林'},
+ {id:1007001,name:'死亡森林深处'},{id:2007001,name:'短册街'},
+ {id:2014001,name:'终末谷下方'},{id:0,name:'木叶村',home:true},
+ {id:2013001,name:'五封结界'},{id:2011001,name:'热沙荒野'},{id:2008001,name:'风之国沙漠'}
+].map(Object.freeze));
+class SealedNinja {
+ constructor(api, contexts, log, clock={now:Date.now,setTimeout,clearTimeout}) {Object.assign(this,{api,contexts,log,clock});this.active=false;this.epoch=0;this.summary='未启动';}
+ state(){return {active:this.active,stopping:!!this.stopCount,summary:this.summary,completed:this.completed||0,visited:this.visited?.size||0};}
+ async call(action,scene=0,npc=0){
+  for(const contextId of this.contexts()) {
+   if(this.contextId!==undefined && this.contextId!==contextId)continue;
+   const r=await this.api.sendCommand('Runtime.evaluate',{contextId,returnByValue:true,expression:'('+flashCall.toString()+')('+[action,scene,npc,this.token].map(JSON.stringify).join(',')+')'});
+   const v=r.result?.value;if(v&&v.status!=='unsupported'){this.contextId=contextId;return v;}
+  }
+  return {status:'unsupported'};
+ }
+ async start(options){
+  if(this.stopCount)throw Error('上一项任务正在停止，请稍后重试');
+  if(this.active)return this.state();
+  this.formation=normalize('sealed-ninja',options).formation;
+  this.active=true;const epoch=++this.epoch;this.token=require('crypto').randomBytes(12).toString('hex');this.contextId=undefined;
+  let r;try{r=await this.call('start');}catch(e){this.active=false;throw e;}if(!this.active||epoch!==this.epoch)return this.state();if(r.status!=='ok'){this.active=false;throw Error('请在未战斗的大地图中启动；组队时需为队长。首次使用请刷新游戏。');}
+  this.refreshed=new Set();this.visited=new Set();this.skipped=new Set();this.attempted=new Set();this.completed=0;this.finishReason=null;this.homeIssued=false;
+  this.phase=this.formation?'switchFormation':'route';this.index=0;this.scene=0;this.settle=0;this.loadingSince=0;
+  this.summary=this.formation?'正在切换封印忍者出战编队':'正在前往木叶训练场';this.schedule(0);return this.state();
+ }
+ async stop(reason='已停止'){
+  this.stopCount=(this.stopCount || 0)+1;
+  this.active=false;this.epoch++;this.clock.clearTimeout(this.timer);this.timer=null;this.summary=reason;
+  try{if(this.token){try{await this.call('stop');}catch(_){}this.log('封印忍者：'+reason);}}
+  finally{this.stopCount--;}
+  return this.state();
+ }
+ schedule(delay=1000){if(this.active)this.timer=this.clock.setTimeout(()=>{this.timer=null;this.tick();},delay);}
+ finish(reason){if(!this.finishReason){this.finishReason=reason;this.finishDeadline=this.clock.now()+60000;this.summary='任务已完成，准备返回木叶村';}}
+ async returnHome(s,epoch){
+  if(s.busy || s.moving || s.target){
+   if(this.clock.now()>this.finishDeadline)return this.stop('回村等待超时，已停止');
+   this.schedule();return;
+  }
+  if(s.village)return this.stop(this.finishReason+'，已返回木叶村');
+  if(this.clock.now()>this.finishDeadline || (this.homeIssued && s.command==='failed'))return this.stop('回村失败，已停止');
+  if(!this.homeIssued){
+   const r=await this.call('home');if(!this.active || epoch!==this.epoch)return;
+   if(!['ok','pending'].includes(r.status))return this.stop('回村失败，已停止');
+   this.homeIssued=true;this.phase='finishHome';this.summary='任务已完成，正在返回木叶村';
+  }
+  this.schedule();
+ }
+ async tick(){
+  if(!this.active)return;const epoch=this.epoch;
+  try{
+   if(this.phase==='switchFormation'){
+    const r=await this.call('formation',this.formation);if(!this.active || epoch!==this.epoch)return;
+    if(!['ok','pending'].includes(r.status))return this.stop('出战编队切换失败，已停止。更新后请刷新游戏');
+    this.phase=r.status==='pending'?'formation':'route';
+    this.deadline=this.clock.now()+15000;
+    this.schedule();return;
+   }
+   const step=ROUTE[this.index];
+   if(!step)this.finish('指定地图巡查完成（完成 '+this.completed+'/2 场战斗，跳过 '+this.skipped.size+' 处）');
+   const s=await this.call('state',step?.id || 0);if(!this.active||epoch!==this.epoch)return;
+   if(s.status==='loading'){
+    if(!this.loadingSince)this.loadingSince=this.clock.now()||1;
+    if(this.clock.now()-this.loadingSince>15000)return this.stop('地图加载等待超时，已停止');
+    this.schedule();return;
+   }
+   this.loadingSince=0;
+   if(s.status!=='ok'){
+    if(s.message)this.log('封印忍者状态读取失败：'+s.message);
+    return this.stop('游戏状态不可用，已停止');
+   }
+   this.completed=s.count;
+   if(s.count>=2)this.finish('已完成两场封印忍者战斗');
+   if(!s.allowed)return this.stop('已离开大地图，已停止');
+   if(this.phase==='formation'){
+    if(s.command==='failed')return this.stop('出战编队切换失败，已停止');
+    if(this.clock.now()>this.deadline)return this.stop('出战编队切换超时，已停止');
+    if(s.command!=='ok'){this.schedule();return;}
+    this.phase='route';
+   }
+   if(this.finishReason)return this.returnHome(s,epoch);
+   if(s.scene!==this.scene){this.scene=s.scene;this.settle=this.clock.now()+4000;}
+   if(s.busy || s.moving){
+    if(['travel','approach','battle','query'].includes(this.phase)&&this.clock.now()>this.deadline)return this.stop('等待游戏状态超时，已停止');
+    this.schedule();return;
+   }
+   if(this.clock.now()<this.settle){this.schedule();return;}
+   const arrived=step.home ? s.village===true : s.scene===step.id;
+   if(this.phase==='travel'){
+    if(arrived)this.phase='route';
+    else if(s.command==='failed'||this.clock.now()>this.deadline){
+     await this.call('cancelMove');if(!this.active||epoch!==this.epoch)return;
+     if(step.home)return this.stop('回村失败，已停止');
+     this.skipped.add(step.id);this.index++;this.phase='route';this.schedule();return;
+    }else {this.schedule();return;}
+   }
+   if(this.phase==='route'){
+    if(!arrived){
+     const r=await this.call(step.home?'home':'move',step.id);if(!this.active||epoch!==this.epoch)return;
+     if(['ok','pending'].includes(r.status)){this.phase='travel';this.deadline=this.clock.now()+10*60000;this.summary=step.home?'正在返回木叶村':'正在寻路前往'+step.name;}
+     else if(step.home)return this.stop('回村失败，已停止');
+     else {this.skipped.add(step.id);this.index++;}
+     this.schedule();return;
+    }
+    if(step.home){this.index++;this.schedule();return;}
+    this.phase='scan';this.summary='正在检查'+step.name;
+   }
+   if(this.phase!=='battle'&&!arrived){this.phase='route';this.schedule();return;}
+   if(this.phase==='query'){
+    if(s.command==='failed'||this.clock.now()>this.deadline)return this.stop('地图目标查询失败，已停止');
+    if(s.command!=='ok'){this.schedule();return;}
+    this.refreshed.add(s.scene);this.phase='scan';
+   }
+   if(this.phase==='scan'&&!this.refreshed.has(s.scene)){
+    const query=await this.call('query');if(!this.active||epoch!==this.epoch)return;
+    if(query.status==='ok')this.refreshed.add(s.scene);
+    else if(query.status==='pending'){this.phase='query';this.deadline=this.clock.now()+15000;this.schedule();return;}
+    else return this.stop('地图目标查询失败，已停止');
+   }
+   if(this.phase==='battle'){
+    if(s.target && s.command!=='failed' && this.clock.now()<this.deadline){this.schedule();return;}
+    if(s.target && this.clock.now()>=this.deadline)return this.stop('战斗状态等待超时，已停止');
+    this.phase='scan';this.settle=this.clock.now()+3000;this.schedule();return;
+   }
+   if(this.phase==='approach'){
+    const n=s.npcs.find(n=>n.id===this.npc);
+    if(!n || s.command==='failed' || this.clock.now()>this.deadline){await this.call('cancelMove');this.phase='scan';}
+    else if(s.command==='ok'){
+     const r=await this.call('fight',0,n.id);if(!this.active||epoch!==this.epoch)return;
+     if(['ok','pending'].includes(r.status)){this.phase='battle';this.deadline=this.clock.now()+15*60000;this.summary='正在挑战封印忍者（已完成 '+s.count+'/2）';}
+     else this.phase='scan';this.schedule();return;
+    }else {this.schedule();return;}
+   }
+   const npc=s.npcs.find(n=>!this.attempted.has(s.scene+':'+n.id));
+   if(npc){
+    this.npc=npc.id;this.attempted.add(s.scene+':'+npc.id);const r=await this.call('approach',0,npc.id);if(!this.active||epoch!==this.epoch)return;
+    if(['ok','pending'].includes(r.status)){this.phase='approach';this.deadline=this.clock.now()+90000;this.summary='正在前往封印忍者';}
+    this.schedule();return;
+   }
+   this.visited.add(s.scene);this.index++;this.phase='route';
+   this.schedule();
+  }catch(e){if(this.active&&epoch===this.epoch)await this.stop('执行失败，已停止');}
+ }
+}
+module.exports={SealedNinja,ROUTE};

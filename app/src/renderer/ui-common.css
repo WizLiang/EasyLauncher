@@ -1,0 +1,92 @@
+/* Controls should not select their captions on a rapid second click. */
+button, summary, label, [role="button"], .tab, .tab-sidebar-item {
+  -webkit-user-select:none;
+  user-select:none;
+}
+input, textarea, [contenteditable="true"] {
+  -webkit-user-select:text;
+  user-select:text;
+}
+
+/* Mouse focus is quiet; keyboard navigation keeps a deliberate, themed focus ring. */
+:focus { outline:none !important; }
+.keyboard-nav :focus { outline:2px solid var(--accent,#0099ff) !important; outline-offset:2px; }
+.keyboard-nav summary:focus { outline-offset:-3px; }
+.info-button { flex:0 0 auto; white-space:nowrap; border:1px solid var(--line,var(--border)); background:transparent; color:var(--text); border-radius:8px; padding:5px 10px; font:500 12px 'Microsoft YaHei',sans-serif; cursor:pointer; }
+.info-button:hover { background:var(--line,rgba(128,128,128,.12)); }
+.setting-controls { display:flex; align-items:center; gap:10px; flex-shrink:0; }
+.setting-name { min-width:0; }
+.shortcut-row { min-height:48px; }
+.shortcut-control { display:grid; grid-template-columns:46px 132px 24px; align-items:center; gap:8px; }
+.shortcut-control input, .shortcut-control #speedToggleRate { width:100%; height:32px; min-height:32px; padding:4px 6px; font:12px Consolas,monospace; }
+.shortcut-control .info-button { width:46px; height:30px; padding:4px 0; border:1px solid var(--line); color:var(--text); }
+.shortcut-control button:not(.info-button), .shortcut-clear-spacer { width:24px; height:30px; }
+.settings-dialog { width:420px; max-width:calc(100vw - 40px); border:1px solid var(--line); border-radius:16px; background:var(--panel); color:var(--text); padding:22px; box-shadow:0 18px 65px #0003; }
+.settings-dialog::backdrop { background:rgba(0,0,0,.35); }
+.dialog-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.dialog-heading h2 { margin:0; font-size:16px; }
+.dialog-close { background:transparent; color:var(--sub); border:0; font-size:22px; cursor:pointer; }
+.dialog-message { white-space:pre-line; font-size:13px; line-height:1.9; margin:16px 0 22px; }
+.dialog-actions { display:flex; justify-content:flex-end; gap:10px; }
+.dialog-actions button { padding:8px 18px; border:1px solid var(--line); border-radius:8px; background:transparent; color:var(--text); cursor:pointer; }
+.dialog-actions .dialog-accept { background:var(--accent); color:var(--on-accent); border-color:transparent; }
+[data-theme=dark] .brand img { filter:invert(1); }
+select:disabled { opacity:.5; cursor:not-allowed; }
+
+:root { --on-accent:#fff; --selection:#e3e3e3; --selection-hover:#d9d9d9; --online:#20c875; --switch-off:#c9cbd0; --accent-hover:#0089e6; --surface:#f5f5f5; }
+[data-theme=dark] { --selection:#414141; --selection-hover:#4b4b4b; --online:#23d18b; --switch-off:#515155; --accent-hover:#159bf2; --surface:#1b1b1b; }
+.game-card.primary { border-color:var(--line); }
+.game-card.primary:hover { border-color:var(--accent); background:var(--panel); box-shadow:0 3px 14px #00000008; }
+.game-card .arrow { color:var(--accent); }
+
+/* Selection is neutral; blue is reserved for actions and enabled switches. */
+.tab { border-color:transparent; border-radius:8px; background:transparent; transition:background .15s; }
+.tab:hover { background:var(--btnHover); }
+.tab.active, .tab-sidebar-item.active, .tbtn.active {
+  background:var(--selection); border-color:transparent; color:var(--text);
+}
+.tab.active:hover, .tab-sidebar-item.active:hover, .tbtn.active:hover { background:var(--selection-hover); }
+.tab.active .tab-close:hover, .tab-sidebar-item.active .tab-sidebar-close:hover { color:var(--text); }
+.tab-sidebar-add, .tab-sidebar-add:hover { background:var(--btnBg); }
+.speed-option[aria-checked=true] { background:var(--selection); }
+.speed-option[aria-checked=true]::after { color:var(--accent); }
+
+.account-sidebar, .tab-sidebar, .account-sidebar-item { background:var(--panel); }
+.account-sidebar-list { background:var(--surface); }
+.account-sidebar-item { border-radius:12px; }
+.account-sidebar-item:hover { border-color:var(--btnBorder); }
+.account-sidebar-action-btn.open, .btn-confirm, .account-sidebar-launch-all {
+  background:var(--accent); border-color:transparent; color:var(--on-accent); transition:background .15s;
+}
+.account-sidebar-action-btn.open:hover, .btn-confirm:hover, .account-sidebar-launch-all:hover,
+.dialog-actions .dialog-accept:hover { background:var(--accent-hover); filter:none; }
+.account-sidebar-action-btn.open:disabled, .account-sidebar-launch-all:disabled {
+  background:var(--border); color:var(--sub); cursor:default; filter:none; transition:none;
+}
+.account-sidebar-action-btn { border-radius:7px; }
+.credential-dot { width:6px; height:6px; }
+.credential-dot.saved { background:var(--online); }
+.info-button { color:var(--sub); }
+.info-button:hover, .shortcut-control .info-button:hover { color:var(--text); }
+.actions button:hover { color:var(--accent); }
+select { min-height:30px; }
+
+/* Native checkbox semantics and keyboard handling, styled as a sliding switch. */
+input[type=checkbox] {
+  -webkit-appearance:none; appearance:none; position:relative; flex:0 0 auto;
+  width:34px; height:20px; margin:0; padding:0; border:0; border-radius:999px;
+  background:var(--switch-off); cursor:pointer; vertical-align:middle; transition:background .16s;
+}
+input[type=checkbox]::after {
+  content:''; position:absolute; left:2px; top:2px; width:16px; height:16px; border:0;
+  border-radius:50%; background:#fff; box-shadow:0 1px 3px #0002; transition:transform .16s;
+}
+input[type=checkbox]:checked { background:var(--accent); }
+input[type=checkbox]:checked::after { transform:translateX(14px); }
+input[type=checkbox]:disabled { opacity:.45; cursor:not-allowed; }
+@media (prefers-reduced-motion:reduce) { input[type=checkbox], input[type=checkbox]::after { transition:none; } }
+
+.account-edit-field { display:block; margin-bottom:10px; }
+.account-edit-field>span { display:block; margin-bottom:6px; color:var(--sub); font-size:11px; }
+.account-edit-field input { margin-bottom:0; }
+.account-edit-field input[readonly] { color:var(--sub); cursor:text; }

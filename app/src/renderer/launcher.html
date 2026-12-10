@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'">
+<title>EasyLauncher</title><link rel="stylesheet" href="launcher.css"><link rel="stylesheet" href="scrollbars.css"><link rel="stylesheet" href="ui-common.css"></head><body>
+<header><span class="brand"><img src="app-icon.svg" width="28" height="28" alt=""> EasyLauncher</span><div class="window-controls"><button id="minimize" aria-label="最小化">−</button><button id="close" aria-label="关闭窗口">×</button></div></header>
+<main>
+<button class="game-card primary" id="launchGame"><span><strong>火影忍者 Online</strong><small>启动游戏 · 支持多账号</small></span><span class="arrow">↗</span></button>
+<details class="settings settings-panel" id="preferencesPanel"><summary>偏好设置</summary><div class="panel-content">
+<label>主题跟随系统<input id="followSystem" type="checkbox"></label>
+<label>外观模式<select id="theme"></select></label>
+<label>游戏入口<select id="gameEntry"><option value="qqgame">QQ 游戏</option><option value="official">游戏官网</option></select></label>
+<label>标签栏位置<select id="tabDisplayMode"><option value="taskbar">顶栏</option><option value="sidebar">侧栏</option></select></label>
+<label>Flash 内核<select id="flashChoice"><option value="system">内置 34</option><option value="bundled">内置 32</option></select></label>
+<label>Flash 渲染模式<select id="flashRenderMode"><option value="auto">跟随游戏网页</option><option value="direct">Direct</option><option value="gpu">GPU</option></select></label>
+<label>游戏帧率（实验）<select id="gameFrameRate"><option value="0">原版</option><option value="60">60 FPS</option></select></label>
+<label>游戏画质<select id="flashQuality"><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select></label>
+<label>渲染分辨率<select id="renderWidth"><option value="auto">默认</option><option value="1920">1920 × 1080</option><option value="1600">1600 × 900</option></select></label>
+<label>游戏渲染密度<select id="gameRenderDensity"><option value="auto">不锁定</option><option value="1">1×</option><option value="custom">自定义</option></select></label>
+<form id="customRenderDensityForm" hidden>
+  <label for="customRenderDensity">锁定倍率<input id="customRenderDensity" type="number" min="0.4" step="any" placeholder="0.6" required></label>
+  <button type="submit">应用</button>
+</form>
+
+<label>奥义视频优化<input id="h264Cache" type="checkbox"></label>
+
+<label>强制启用 GPU<input id="forceGpu" type="checkbox"></label>
+<label>软件渲染（兼容模式）<input id="softwareRender" type="checkbox"></label>
+</div></details>
+<details class="settings settings-panel" id="assistantPanel"><summary>辅助功能</summary><div class="panel-content">
+<label>变速设置<select id="speedMode"><option value="global">统一控制</option><option value="tab" selected>标签页单独控制</option></select></label>
+<div id="speedShortcutSlot"><div class="shortcut-row speed-toggle-row"><span>1倍 / <select id="speedToggleRate" aria-label="切换目标倍率"><option>0.5</option><option>2</option><option>4</option><option>6</option><option>10</option><option>20</option></select> 倍速切换</span><span id="speedToggleControl"></span></div></div>
+<label>自动日常<input id="dailyTasks" type="checkbox"></label>
+<label>喵问答辅助<input id="meowQuizAssist" type="checkbox"></label>
+<label>邮箱辅助<input id="mailAssist" type="checkbox"></label>
+<label>碎片明细<input id="fragmentDetails" type="checkbox"></label>
+<label>技能说明滚动<input id="skillTooltipScroll" type="checkbox"></label>
+<label>战力变动详情<input id="combatChangeDetails" type="checkbox"></label>
+<label>不良状态显示<input id="battleStatusDisplay" type="checkbox"></label>
+<label>时装筛选<input id="fashionFilters" type="checkbox"></label>
+<label>忍者培养、协助、密卷辅助功能<input id="assistLevels" type="checkbox"></label>
+<label>屏蔽其他玩家<input id="isolateMapPlayers" type="checkbox"></label>
+<label>八门遁甲自动修炼<input id="autoEightGates" type="checkbox"></label>
+<label>一键达摩<input id="autoDamo" type="checkbox"></label>
+<label>忍具特训辅助<input id="weaponTrainingAssist" type="checkbox"></label>
+<label>忍者拼图一键完成<input id="autoNinjaJigsaw" type="checkbox"></label>
+<label>任务总动员辅助<input id="missionCardsAssist" type="checkbox"></label>
+<label>商人体力药水自动购买<input id="autoMerchantPotions" type="checkbox"></label>
+<label>杂货屋自动购买<input id="shopAutoPurchase" type="checkbox"></label>
+<label>自动报名进入仙界战场/竞技场<input id="autoFairyActivity" type="checkbox"></label>
+<label>领取在线礼包<input id="autoOnlineGifts" type="checkbox"></label>
+<label>自动领取节日礼包<input id="autoFestivalGifts" type="checkbox"></label>
+<label>记录体力药水<input id="recordPotionGains" type="checkbox"></label>
+<label>鼠标记忆<input id="operationRecording" type="checkbox"></label>
+<label>Easy++ 模式（已停用，请关闭）<input id="easyPlusPlusMode" type="checkbox"></label>
+</div></details>
+<details class="settings settings-panel" id="shortcutSettings"><summary>快捷键</summary><div class="panel-content">
+<div id="shortcutList"></div><div class="actions"><button id="resetShortcuts" type="button">恢复默认</button></div></div></details>
+<details class="storage settings-panel" id="localPanel"><summary>本地设置</summary><div class="panel-content"><div id="localInfo"></div><p id="dataPath"></p><div class="actions"><button id="openData">打开数据目录</button><button id="clearCache">清理浏览器缓存</button><button id="importUltimateVideos">导入奥义视频</button><button id="clearVideoCache">清理奥义缓存</button></div></div></details>
+<details class="settings settings-panel" id="aboutPanel"><summary>关于作者</summary><div class="panel-content"><dl class="about-list">
+<div><dt>作者</dt><dd>依赖小黑</dd></div>
+<div><dt>加群获取最新版本</dt><dd><a id="joinQQGroup" href="https://qm.qq.com/q/CS8njSy8ik" rel="noopener noreferrer">https://qm.qq.com/q/CS8njSy8ik</a></dd></div>
+<div><dt>QQ</dt><dd>2477932729</dd></div>
+<div><dt>项目地址</dt><dd><a id="projectHome" href="https://github.com/yilaixiaohei/EasyLauncher" rel="noopener noreferrer">https://github.com/yilaixiaohei/EasyLauncher</a><p class="about-note">暂不可用，本人github账号被封了呜呜呜~</p></dd></div>
+<div><dt>参考</dt><dd>火影OL助手<br><a id="referenceProject" href="https://github.com/kirito10010/naruto-launcher" rel="noopener noreferrer">NarutoOnlineLauncher</a><br>GameLauncher<br>360游戏大厅<br>KonohaHubLauncher</dd></div>
+
+</dl></div></details>
+<details class="settings settings-panel"><summary id="usageNoticeTitle">使用声明</summary><div id="usageNotice" class="panel-content"></div></details>
+<dialog id="settingsDialog" class="settings-dialog" aria-labelledby="dialogTitle"><div class="dialog-heading"><h2 id="dialogTitle"></h2><button type="button" id="dialogClose" class="dialog-close" aria-label="关闭说明">×</button></div><p id="dialogMessage" class="dialog-message"></p><div class="dialog-actions"><button type="button" id="dialogCancel">取消</button><button type="button" id="dialogAccept" class="dialog-accept">知道了</button></div></dialog>
+<p id="message" role="status"></p></main>
+<footer>
+  <button id="quit">退出程序</button>
+  <span class="footer-credit">by依赖小黑</span>
+  <div class="footer-update">
+    <div id="updateToast" role="status"></div>
+    <button type="button" id="versionLink" title="前往 QQ 群">
+      <span class="update-bell" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
+        <span id="updateDot" hidden></span>
+      </span>
+      <span id="appVersion"></span>
+    </button>
+  </div>
+</footer>
+<script src="scrollbars.js"></script><script src="ui-common.js"></script><script src="setting-help.js"></script><script src="shortcut-keys.js"></script><script src="shortcut-settings.js"></script><script src="launcher.js"></script></body></html>
