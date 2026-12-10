@@ -304,16 +304,25 @@ function start({ app, paths, settings, resource }) {
       if (action && !win.isDestroyed()) { event.preventDefault(); win.webContents.send('shortcut', action); }
     });
   }
-  function createGame(account = null) {
+  function updateRenderConfig() {
+    const renderWidth = settings.get('renderWidth');
+    for (const [win, contents] of guests) {
+      if (win.isDestroyed()) continue;
+      const easyPlusPlusMode = easyplusplus.usesLayout(win);
+      for (const guest of contents) renderScales.get(guest)?.setAdaptive(easyPlusPlusMode || renderWidth === 'auto');
+      win.webContents.send('render-config-update', { renderWidth, easyPlusPlusMode });
+    }
+    if (launcher && !launcher.isDestroyed()) launcher.webContents.send('render-config-update', { renderWidth });
+  }
+  function createGame(account = null, dedicatedLayout = false) {
     audioVolume.start();
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize;
     const slot = ++windowSlot;
     const url = settings.get('gameEntry') === 'qqgame' ? QQGAME : OFFICIAL;
-    const easyPlusPlusMode = settings.get('easyPlusPlusMode');
-    const chrome=viewport.chrome(easyPlusPlusMode);
+    const chrome=viewport.chrome(dedicatedLayout);
     const extraHeight=chrome.top+chrome.bottom,extraWidth=chrome.left+chrome.right;
     const width=Math.min(1440,Math.floor(area.width*.95),Math.floor((area.height*.95-extraHeight)*16/9)+extraWidth);
-    const win = makeWindow({ width, height:Math.round((width-extraWidth)*9/16)+extraHeight, minWidth:640, minHeight:easyPlusPlusMode?404:360+extraHeight, game:true });
+    const win = makeWindow({ width, height:Math.round((width-extraWidth)*9/16)+extraHeight, minWidth:640, minHeight:dedicatedLayout?404:360+extraHeight, game:true });
     games.add(win); guests.set(win, new Set());
     shortcuts(win.webContents, win);
     win.webContents.on('will-attach-webview', (event, preferences, params) => {
@@ -324,9 +333,10 @@ function start({ app, paths, settings, resource }) {
       preferences.contextIsolation = false;
       preferences.preload = path.join(__dirname, '../preload/flash-quality.js');
       const size=win.getContentSize();
-      const chrome=viewport.chrome(settings.get('easyPlusPlusMode'),win.isFullScreen());
+      const dedicated = easyplusplus.usesLayout(win);
+      const chrome=viewport.chrome(dedicated,win.isFullScreen());
       preferences.zoomFactor=viewport.target(size[0]-chrome.left-chrome.right,size[1]-chrome.top-chrome.bottom,
-        settings.get('easyPlusPlusMode')?'auto':settings.get('renderWidth')).zoom;
+        dedicated?'auto':settings.get('renderWidth')).zoom;
     });
     win.webContents.on('did-attach-webview', (_event, guest) => {
       const set = guests.get(win); set.add(guest);
@@ -375,7 +385,7 @@ function start({ app, paths, settings, resource }) {
       guest.on('did-frame-finish-load', scheduleActiveFlash);
       guest.on('plugin-crashed', scheduleActiveFlash);
       qualityControllers.set(guest, new FlashQuality(guest, settings.get('flashQuality'), log, settings.get('flashRenderMode')));
-      renderScales.set(guest,new GameRenderScale(guest,log,settings.get('easyPlusPlusMode')||settings.get('renderWidth')==='auto',settings.get('gameRenderDensity')));
+      renderScales.set(guest,new GameRenderScale(guest,log,easyplusplus.usesLayout(win)||settings.get('renderWidth')==='auto',settings.get('gameRenderDensity')));
       guest.once('destroyed',()=>renderScales.delete(guest));
       visibilityControllers.set(guest, new PlayerVisibility(guest, log, {
         waitForLogin: true,
@@ -441,7 +451,7 @@ function start({ app, paths, settings, resource }) {
     });
     win.webContents.once('did-finish-load', () => {
       win.webContents.send('game-info', { game: { name: 'EasyLauncher', url }, development, accounts: accounts.all(), groups: accounts.groups, account:cardView(account),
-        windowSlot: slot, flashQuality: settings.get('flashQuality'), renderWidth:settings.get('renderWidth'), easyPlusPlusMode:settings.get('easyPlusPlusMode'), tabDisplayMode: settings.get('tabDisplayMode'), shortcuts: settings.get('shortcuts'), operationRecording: settings.get('operationRecording'), dailyTasks: settings.get('dailyTasks'), meowQuizAssist: settings.get('meowQuizAssist'), shopAutoPurchase: settings.get('shopAutoPurchase'), isolateMapPlayers: settings.get('isolateMapPlayers') });
+        windowSlot: slot, flashQuality: settings.get('flashQuality'), renderWidth:settings.get('renderWidth'), easyPlusPlusMode:easyplusplus.usesLayout(win), tabDisplayMode: settings.get('tabDisplayMode'), shortcuts: settings.get('shortcuts'), operationRecording: settings.get('operationRecording'), dailyTasks: settings.get('dailyTasks'), meowQuizAssist: settings.get('meowQuizAssist'), shopAutoPurchase: settings.get('shopAutoPurchase'), isolateMapPlayers: settings.get('isolateMapPlayers') });
       win.webContents.send('theme-update', colors());
       sendSpeeds();
       win.webContents.send('mute-update', settings.get('muted'));
@@ -471,7 +481,7 @@ function start({ app, paths, settings, resource }) {
     win.on('leave-full-screen', () => win.webContents.send('fullscreen-changed', false));
     win.on('resize', repaint);
     win.on('will-resize',(event,bounds,details)=>{
-      if(settings.get('easyPlusPlusMode')||settings.get('renderWidth')==='auto'||win.isDestroyed()||win.isMaximized()||win.isFullScreen()||!details||!details.edge)return;
+      if(easyplusplus.usesLayout(win)||settings.get('renderWidth')==='auto'||win.isDestroyed()||win.isMaximized()||win.isFullScreen()||!details||!details.edge)return;
       const fitted=viewport.windowBounds(bounds,details.edge,win.getBounds());
       if(fitted.width!==bounds.width||fitted.height!==bounds.height||fitted.x!==bounds.x||fitted.y!==bounds.y){event.preventDefault();win.setBounds(fitted);}
     });
@@ -503,7 +513,6 @@ function start({ app, paths, settings, resource }) {
     handle('open-data', () => shell.openPath(paths.root));
     handle('open-project-home', () => shell.openExternal('https://github.com/WizLiang/EasyLauncher'));
     handle('open-project-releases', () => shell.openExternal('https://github.com/WizLiang/EasyLauncher/releases'));
-    handle('open-reference-project', () => shell.openExternal('https://github.com/kirito10010/naruto-launcher'));
     handle('open-udon-wiki', () => shell.openExternal('https://udonwiki.net/'));
     handle('check-for-update', async event => {
       if (BrowserWindow.fromWebContents(event.sender) !== launcher) return null;
@@ -528,10 +537,7 @@ function start({ app, paths, settings, resource }) {
       if (key === 'theme' || key === 'followSystem') updateTheme();
       if (key === 'shortcuts') broadcast('shortcuts-update', settings.get('shortcuts'));
       if (key === 'tabDisplayMode') broadcast('tab-display-mode-update', value);
-      if (key === 'renderWidth' || key === 'easyPlusPlusMode') {
-        for(const controller of renderScales.values())controller.setAdaptive(settings.get('easyPlusPlusMode')||settings.get('renderWidth')==='auto');
-        broadcast('render-config-update', {renderWidth:settings.get('renderWidth'),easyPlusPlusMode:settings.get('easyPlusPlusMode')});
-      }
+      if (key === 'renderWidth') updateRenderConfig();
       if (key === 'gameRenderDensity') {
         for (const controller of renderScales.values()) controller.setDensity(value);
       }
@@ -1010,7 +1016,7 @@ function start({ app, paths, settings, resource }) {
     automationQueue = automationQueue.then(async () => {
       await automationReady;
       await easyplusplus.openGame({
-        games, speed, settings, qualityControllers, renderScales, broadcast, sendSpeeds, createGame, launcher
+        games, speed, settings, qualityControllers, updateRenderConfig, broadcast, sendSpeeds, createGame, launcher
       });
       easyplusplus.complete(launch, { success: true, pid: process.pid });
       log('Easy++：高画质、自适应、标签页单独变速已设置，游戏窗口已最大化');
