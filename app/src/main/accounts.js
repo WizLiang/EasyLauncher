@@ -1,13 +1,17 @@
 'use strict';
 const crypto = require('crypto');
-const { normalizeUin, sharedTicket } = require('./credentials');
+const { normalizeUin, sharedTicket, ticketDeadline, isTicketExpired, sameLoginSession } = require('./credentials');
 const id = () => crypto.randomBytes(12).toString('hex');
-const usable = (ticket, now) => ticket && !ticket.rejected && (!ticket.expiresAt || ticket.expiresAt > now);
+const usable = (ticket, now) => ticket && !isTicketExpired(ticket, now);
 const groupNameKey = name => name.normalize('NFKC').toLowerCase();
 class Accounts {
-  constructor(vault, loginStatus = () => false) {
+  constructor(vault, loginStatus = () => false, options = {}) {
     this.vault = vault;
     this.loginStatus = loginStatus;
+    this.now = options.now || (() => Date.now() / 1000);
+    this.onPurge = typeof options.onPurge === 'function' ? options.onPurge : null;
+    this.purgedSessions = new Map();
+    this.initialPurgedQQs = [];
     const saved = vault.read();
     const current = !Array.isArray(saved) && saved && [2,3,4].includes(saved.format);
     const list = current ? saved.accounts : saved;
@@ -20,8 +24,23 @@ class Accounts {
     const groupIds = new Set(groups.map(group => group.id));
     if (current && saved.passwords !== undefined && (!saved.passwords || typeof saved.passwords !== 'object' || Array.isArray(saved.passwords) || Object.values(saved.passwords).some(value => typeof value !== 'string'))) throw new Error('共享密码格式错误，原数据未修改');
     const passwords = current ? { ...(saved.passwords || {}) } : {};
-    const qqLogins = saved.format === 4 ? { ...saved.qqLogins } : {};
-    const now = Date.now() / 1000;
+    const rawLogins = saved.format === 4 ? { ...saved.qqLogins } : {};
+    const now = this.now();
+    const stampedNow = Math.floor(now);
+    const qqLogins = {};
+    let loginChanged = false;
+    for (const [qq, entry] of Object.entries(rawLogins)) {
+      if (!entry || typeof entry !== 'object') { loginChanged = true; continue; }
+      const normalized = Number.isFinite(entry.savedAt) && entry.savedAt > 0 ? entry : { ...entry, savedAt: stampedNow };
+      if (normalized !== entry) loginChanged = true;
+      if (isTicketExpired(normalized, now)) {
+        loginChanged = true;
+        this.purgedSessions.set(qq, normalized);
+        this.initialPurgedQQs.push(qq);
+      } else {
+        qqLogins[qq] = normalized;
+      }
+    }
     const migrated = list.flatMap(a => {
       if (!a || typeof a.qq !== 'string' || !a.id) throw new Error('账号条目格式错误');
       // Old cards have no password-change timestamps. Keep the first nonempty
@@ -36,8 +55,9 @@ class Accounts {
         const next = { ...a, id:index ? id() : a.id, zoneId:zone, lastZoneId:zone, zoneName:credentials[zone] && credentials[zone].zone_name || a.zoneName || '' };
         if (!groupIds.has(next.groupId)) next.groupId = groups[0].id;
         const qq = normalizeUin(a.qq);
-        const ticket = saved.format === 3 && qq && sharedTicket(a.directLogin, zone);
-        if (ticket && (!qqLogins[qq] || (!usable(qqLogins[qq], now) && usable(ticket, now)))) {
+        const rawTicket = saved.format === 3 && qq && sharedTicket(a.directLogin, zone);
+        const ticket = rawTicket ? { ...rawTicket, savedAt: Number.isFinite(rawTicket.savedAt) && rawTicket.savedAt > 0 ? rawTicket.savedAt : stampedNow } : null;
+        if (ticket && (!qqLogins[qq] || (!usable(qqLogins[qq], now) && usable(ticket, now))) && usable(ticket, now)) {
           qqLogins[qq] = { ...ticket, revision: id() };
         }
         delete next.credentials; delete next.credential; delete next.qqPwd; delete next.directLogin;
@@ -45,27 +65,54 @@ class Accounts {
       });
     });
     this.items = list; this.passwords = passwords; this.qqLogins = qqLogins;
-    if (!current || saved.format !== 4 || saved.passwords === undefined || saved.logins !== undefined || JSON.stringify(list) !== JSON.stringify(migrated)) {
-      if (vault.backup) vault.backup(saved.format === 3 ? 'shared-qq-logins' : 'browser-environments');
+    if (!current || saved.format !== 4 || saved.passwords === undefined || saved.logins !== undefined || loginChanged || JSON.stringify(list) !== JSON.stringify(migrated)) {
+      if (!current || saved.format !== 4 || saved.passwords === undefined || saved.logins !== undefined) {
+        if (vault.backup) vault.backup(saved.format === 3 ? 'shared-qq-logins' : 'browser-environments');
+      }
       this.commit(migrated, passwords, qqLogins);
     }
   }
-  view(a) {
-    const ticket = this.loginFor(a.qq);
-    const loginSaved = !!ticket || !!this.loginStatus(a.qq);
-    const expirations = (ticket?.cookies || [])
-      .filter(cookie => ['openid', 'access_token', 'uin'].includes(cookie.name))
-      .map(cookie => cookie.expirationDate)
-      .filter(expiry => Number.isFinite(expiry) && expiry > 0);
-    const loginExpiresAt = expirations.length ? Math.min(...expirations) : 0;
-    const possiblyExpired = loginExpiresAt > 0 && loginExpiresAt <= Date.now() / 1000;
-    return { ...a, qqPwd: this.passwords[a.qq] || '', loginSaved, loginExpiresAt,
-      loginStatus: loginSaved ? (possiblyExpired ? 'possibly-expired' : 'saved') : 'missing' };
+  purgeExpiredLogins(now = this.now()) {
+    const purged = [];
+    const nextLogins = {};
+    for (const [qq, ticket] of Object.entries(this.qqLogins)) {
+      if (isTicketExpired(ticket, now)) {
+        purged.push(qq);
+        this.purgedSessions.set(qq, ticket);
+      } else {
+        nextLogins[qq] = ticket;
+      }
+    }
+    if (purged.length) {
+      this.commit(this.items, this.passwords, nextLogins);
+      if (this.onPurge) this.onPurge(purged);
+    }
+    return purged;
   }
-  all() { return this.items.map(a => this.view(a)); }
+  nextLoginExpiry(now = this.now()) {
+    this.purgeExpiredLogins(now);
+    const deadlines = Object.values(this.qqLogins).map(ticket => ticketDeadline(ticket)).filter(d => d > now);
+    return deadlines.length ? Math.min(...deadlines) : 0;
+  }
+  view(a, now = this.now()) {
+    const ticket = this.qqLogins[normalizeUin(a.qq)];
+    const validTicket = ticket && !isTicketExpired(ticket, now) ? ticket : null;
+    const loginSaved = !!validTicket || !!this.loginStatus(a.qq);
+    const loginExpiresAt = validTicket ? ticketDeadline(validTicket) : 0;
+    return { ...a, qqPwd: this.passwords[a.qq] || '', loginSaved, loginExpiresAt,
+      loginStatus: loginSaved ? 'saved' : 'missing' };
+  }
+  all() {
+    const now = this.now();
+    this.purgeExpiredLogins(now);
+    return this.items.map(a => this.view(a, now));
+  }
   find(key) { return this.items.find(a => a.id === key); }
   findZone(qq, zone) { return this.items.find(a => normalizeUin(a.qq) === qq && a.zoneId === zone); }
-  loginFor(qq) { return this.qqLogins[normalizeUin(qq)]; }
+  loginFor(qq) {
+    this.purgeExpiredLogins();
+    return this.qqLogins[normalizeUin(qq)];
+  }
   commit(items, passwords = this.passwords, qqLogins = this.qqLogins, groups = this.groups) {
     const owners = new Set(items.map(card => card.qq));
     const loginOwners = new Set([...owners].map(normalizeUin));
@@ -102,7 +149,14 @@ class Accounts {
     this.commit(items, passwords); return this.view(account);
   }
   remove(key) {
-    this.commit(this.items.filter(a => a.id !== key));
+    const target = this.find(key);
+    const remaining = this.items.filter(a => a.id !== key);
+    this.commit(remaining);
+    if (target) {
+      const qq = normalizeUin(target.qq);
+      if (qq && !remaining.some(a => normalizeUin(a.qq) === qq)) return qq;
+    }
+    return '';
   }
   reorder(ids) {
     if (!Array.isArray(ids) || ids.length !== this.items.length || new Set(ids).size !== ids.length || ids.some(key => !this.find(key))) throw new Error('账号列表已变化，请刷新后重新排序');
@@ -148,39 +202,58 @@ class Accounts {
     this.commit(this.items.map(card => card.groupId === groupId ? byId.get(ids[index++]) : card));
   }
   pick(key, zone) {
+    const now = this.now();
+    this.purgeExpiredLogins(now);
     const a = this.find(key); if (!a || (zone && String(zone) !== a.zoneId)) return null;
-    return this.view(a);
+    return this.view(a, now);
   }
   setZone(key, zone) { if (!this.pick(key, zone)) throw new Error('此卡片的区服不可切换，请选择对应卡片'); }
   clearLogin(key, zone) {
     const account = this.find(key);
     if (!account || (zone && account.zoneId !== String(zone))) return false;
     const qq = normalizeUin(account.qq);
-    if (this.loginFor(qq)) {
+    const existing = qq && this.qqLogins[qq];
+    if (existing) {
+      this.purgedSessions.set(qq, existing);
       const qqLogins = { ...this.qqLogins };
       delete qqLogins[qq];
       this.commit(this.items, this.passwords, qqLogins);
     }
-    return true;
+    return qq || true;
   }
   rejectLogin(key, revision) {
     const account = this.find(key);
-    const ticket = account && this.loginFor(account.qq);
-    if (!ticket || ticket.revision !== revision || ticket.rejected) return false;
-    this.commit(this.items, this.passwords, { ...this.qqLogins, [normalizeUin(account.qq)]: { ...ticket, rejected: true } });
-    return true;
+    const qq = account && normalizeUin(account.qq);
+    const ticket = qq && this.qqLogins[qq];
+    if (!ticket || ticket.revision !== revision) return false;
+    this.purgedSessions.set(qq, ticket);
+    const qqLogins = { ...this.qqLogins };
+    delete qqLogins[qq];
+    this.commit(this.items, this.passwords, qqLogins);
+    return qq;
   }
   rememberLogin(qq, zone, zoneName, ticket) {
     qq = normalizeUin(qq); zone = String(zone);
     if (!qq || !/^\d{1,8}$/.test(zone)) throw new Error('登录身份或区服无效');
+    const now = Math.floor(this.now());
+    this.purgeExpiredLogins(now);
     const refreshed = sharedTicket(ticket, zone);
     const existing = this.findZone(qq, zone);
-    if (existing && !refreshed) return false;
+    const purged = this.purgedSessions.get(qq);
+    const isRevokedToken = purged && sameLoginSession(purged, refreshed);
+    const current = this.qqLogins[qq];
+    const savedAt = current && !isTicketExpired(current, now) && sameLoginSession(current, refreshed)
+      ? current.savedAt
+      : now;
+    const candidate = refreshed && !isRevokedToken ? { ...refreshed, savedAt, revision: id() } : null;
+    const validTicket = candidate && !isTicketExpired(candidate, now) ? candidate : null;
+    if (validTicket) this.purgedSessions.delete(qq);
+    if (existing && !validTicket) return false;
     const previous = existing || this.items.find(a => normalizeUin(a.qq) === qq && !a.zoneId);
     const next = { ...(previous || { id: id(), qq, windowName: '', autoSaved: true, groupId: this.groups[0].id }),
       zoneId: zone, lastZoneId: zone, zoneName: String(zoneName || (previous && previous.zoneName) || zone).slice(0, 80) };
     const items = previous ? this.items.map(card => card === previous ? next : card) : [...this.items, next];
-    const qqLogins = refreshed ? { ...this.qqLogins, [qq]: { ...refreshed, revision: id() } } : this.qqLogins;
+    const qqLogins = validTicket ? { ...this.qqLogins, [qq]: validTicket } : this.qqLogins;
     this.commit(items, this.passwords, qqLogins);
     return true;
   }

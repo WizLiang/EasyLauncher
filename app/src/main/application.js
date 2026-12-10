@@ -11,7 +11,7 @@ const { Vault, protectWindows } = require('./vault');
 const { prepareTicket, normalizeUin } = require('./credentials');
 const { Accounts } = require('./accounts');
 const { resolveAccountZone } = require('./account-zones');
-const { isTemporaryGamePartition, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
+const { isTemporaryGamePartition, listQqPartitions, clearSessionAuthCookies, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
 const { SpeedControl } = require('./speed');
 const ForegroundScheduler = require('./foreground-scheduler');
 const { FlashQuality } = require('./flash-quality');
@@ -125,8 +125,46 @@ function start({ app, paths, settings, resource }) {
   const updateTheme = () => { for (const win of hosts) if (!win.isDestroyed()) win.setBackgroundColor(THEMES[themeId()].winBg); broadcast('theme-update', colors()); if (trayMenu) trayMenu.refresh(); };
   nativeTheme.on('updated', updateTheme);
   app.once('will-quit', () => nativeTheme.removeListener('updated', updateTheme));
+  const pendingCookieClearSessions = new Set();
+  const isSessionActive = ses => [...guests.values()].some(set => [...set].some(g => !g.isDestroyed() && g.session === ses));
+  async function purgeQqPartitions(qq) {
+    const normalized = normalizeUin(qq);
+    if (!normalized) return;
+    const knownZones = accounts ? accounts.items.filter(a => normalizeUin(a.qq) === normalized).map(a => a.zoneId) : [];
+    const partitions = await listQqPartitions(paths.profile, normalized, knownZones);
+    for (const partition of partitions) {
+      const ses = session.fromPartition(partition);
+      if (isSessionActive(ses)) {
+        pendingCookieClearSessions.add(ses);
+      } else {
+        pendingCookieClearSessions.delete(ses);
+        await clearSessionAuthCookies(ses);
+      }
+    }
+  }
+  let credentialExpiryTimer = null;
+  function scheduleCredentialExpiry() {
+    clearTimeout(credentialExpiryTimer);
+    credentialExpiryTimer = null;
+    if (quitting || !accounts) return;
+    const nextDeadline = accounts.nextLoginExpiry();
+    if (!nextDeadline) return;
+    const delayMs = Math.min(Math.max(1000, Math.ceil(nextDeadline * 1000 - Date.now()) + 250), 2147483647);
+    credentialExpiryTimer = setTimeout(() => {
+      if (quitting || !accounts) return;
+      const purged = accounts.purgeExpiredLogins();
+      if (purged.length) {
+        log('本地登录凭证已满 5 天保留期，已自动清除');
+        changed();
+      } else {
+        scheduleCredentialExpiry();
+      }
+    }, delayMs);
+    credentialExpiryTimer.unref?.();
+  }
+  app.once('will-quit', () => clearTimeout(credentialExpiryTimer));
   const publishCards = () => easyplusplusControl.publish(paths.root, easyplusplusControl.catalog(accounts));
-  const changed = () => { publishCards(); broadcast('accounts-changed'); };
+  const changed = () => { publishCards(); scheduleCredentialExpiry(); broadcast('accounts-changed'); };
   const cardView = a => a || null;
   function trusted(event) { return hosts.has(BrowserWindow.fromWebContents(event.sender)); }
   function failure(event, error) {
@@ -230,6 +268,10 @@ function start({ app, paths, settings, resource }) {
         if (temporaryGameSessions.has(guestSession)) {
           Promise.all([guestSession.clearStorageData(), guestSession.clearCache()])
             .catch(error => log('清理临时游戏会话失败：' + error.message));
+        } else if (pendingCookieClearSessions.has(guestSession) && !isSessionActive(guestSession)) {
+          pendingCookieClearSessions.delete(guestSession);
+          clearSessionAuthCookies(guestSession)
+            .catch(error => log('清理账号分区登录态失败：' + error.message));
         }
         if (selectedGuests.get(win) === guest.id) selectedGuests.delete(win);
         if (fpsGuests.get(win) === guest) syncFpsMonitor(win);
@@ -718,7 +760,11 @@ function start({ app, paths, settings, resource }) {
       if(!data||!data.id||Object.keys(data).some(key=>!['id','password','windowName'].includes(key)))throw new Error('QQ 和区服由游戏识别，不能手动修改');
       accounts.save(data);sendAccounts(event);changed();
     });
-    on('remove-account', (event, id) => { accounts.remove(id); sendAccounts(event); changed(); });
+    on('remove-account', (event, id) => {
+      const orphanedQq = accounts.remove(id);
+      if (orphanedQq) purgeQqPartitions(orphanedQq).catch(() => log('清理已删账号分区登录态失败'));
+      sendAccounts(event); changed();
+    });
     handle('reorder-accounts', (_event, ids) => { accounts.reorder(ids); changed(); return accounts.all(); });
     handle('update-account-group', (_event, action, data) => {
       accounts.updateGroup(action, data); changed();
@@ -782,7 +828,7 @@ function start({ app, paths, settings, resource }) {
         if (!current || current.qq !== account.qq || current.zoneId !== account.zoneId) return { url: fallback };
         // A second tab of the same role may already be using this partition.
         // Preserve the cookies of that live session.
-        const inUse = [...guests.values()].some(set => [...set].some(guest => !guest.isDestroyed() && guest.session === ses));
+        const inUse = isSessionActive(ses);
         const ticket = accounts.loginFor(current.qq);
         if (target && ticket?.entry?.source === 'qqgame') fallback = QQGAME;
         else if (target && ticket?.entry?.source === 'website') fallback = OFFICIAL;
@@ -792,12 +838,20 @@ function start({ app, paths, settings, resource }) {
       try { return { ...await prepare, fallback }; }
       finally { if (preparingSessions.get(ses) === prepare) preparingSessions.delete(ses); }
     });
-    handle('clear-login-environment', (_event, id, zone) => {
-      if (!accounts.clearLogin(id, zone)) return false;
+    handle('clear-login-environment', async (_event, id, zone) => {
+      const cleared = accounts.clearLogin(id, zone);
+      if (!cleared) return false;
+      if (typeof cleared === 'string') {
+        await purgeQqPartitions(cleared).catch(() => log('清理账号分区登录态失败'));
+      }
       changed(); return true;
     });
     on('reject-account-login', (event, id, revision) => {
-      if (games.has(BrowserWindow.fromWebContents(event.sender)) && accounts.rejectLogin(id, revision)) changed();
+      const rejectedQq = games.has(BrowserWindow.fromWebContents(event.sender)) && accounts.rejectLogin(id, revision);
+      if (rejectedQq) {
+        purgeQqPartitions(rejectedQq).catch(() => log('清理失效分区登录态失败'));
+        changed();
+      }
     });
     on('get-config', (event, key) => event.reply('config-result', settings.get(key)));
     on('set-config', (event, key, value) => {
@@ -901,8 +955,19 @@ function start({ app, paths, settings, resource }) {
     } catch (_) { log('奥义缓存：预置资源不可用，使用官方原片'); }
     requestRouter = new RequestRouter(videoCache);
     const dpapi = resource('native', 'easy-dpapi.exe');
-    accounts = new Accounts(new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi)));
+    accounts = new Accounts(
+      new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi)),
+      () => false,
+      { onPurge: qqs => { for (const qq of qqs) purgeQqPartitions(qq).catch(() => log('自动清理到期分区登录态失败')); } }
+    );
+    if (accounts.initialPurgedQQs.length) {
+      log('已自动清除超过 5 天保留期的本地登录凭证');
+      for (const qq of accounts.initialPurgedQQs) {
+        await purgeQqPartitions(qq).catch(() => log('自动清理到期分区登录态失败'));
+      }
+    }
     publishCards();
+    scheduleCredentialExpiry();
     speed = new SpeedControl(app, resource, paths.temp, log);
     speed.mode=settings.get('speedMode');speed.onUpdate=sendSpeeds;
     scheduler=new ForegroundScheduler(app,speed,activeGuest,log);
