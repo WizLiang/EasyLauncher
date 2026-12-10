@@ -2,8 +2,23 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {EventEmitter} = require('node:events');
+const {execFileSync} = require('node:child_process');
+const path = require('node:path');
 const {setFlashLocale, toggleGameMaximize} = require('../app/src/main/wine-compat');
 const easyplusplus = require('../app/src/main/easyplusplus-launch');
+
+test('a Windows process enables Wine compatibility only with the Wine configuration marker', () => {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (/^(WINECONFIGDIR|WINEPREFIX)$/i.test(key)) delete env[key];
+  }
+  const detect = extra => execFileSync(process.execPath, ['-p', "require('./app/src/main/wine-compat').runningInWine"], {
+    cwd: path.join(__dirname, '..'), env: { ...env, ...extra }, encoding: 'utf8'
+  }).trim();
+  assert.equal(detect({}), 'false');
+  assert.equal(detect({ WINEPREFIX: 'test-prefix' }), 'false');
+  assert.equal(detect({ WINECONFIGDIR: 'test-config' }), String(process.platform === 'win32'));
+});
 
 test('only Wine supplies a default Flash language, preserving an explicit choice', () => {
   const switches = new Map();

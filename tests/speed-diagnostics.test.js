@@ -6,6 +6,7 @@ const {SpeedControl} = require('../app/src/main/speed');
 for (const [responses, detail] of [
   [[], '候选 0，检查失败 0，匹配 0'],
   [[{found:false}], '候选 1，检查失败 0，匹配 0'],
+  [[{found:false},{found:false}], '候选 2，检查失败 0，匹配 0'],
   [[null], '候选 1，检查失败 1，匹配 0'],
   [[{found:true},null], '候选 2，检查失败 1，匹配 1'],
   [[{found:true},{found:true}], '候选 2，检查失败 0，匹配 2']
@@ -20,10 +21,31 @@ for (const [responses, detail] of [
       return responses[Number(pid)-10];
     };
     const candidates = new Set(responses.map((_, index) => index+10));
-    await assert.rejects(control.resolveBindings(null,candidates), new RegExp(detail));
+    await assert.rejects(control.resolveBindings(null,candidates), error => {
+      assert.ok(error.message.includes(detail));
+      assert.equal(error.message.includes('已检测到 Flash'), responses.length > 0 && responses.every(result => result?.found === false));
+      return true;
+    });
     assert.equal(entry.pid,null);
   });
 }
+
+test('menu and shortcut failures preserve both tab rates on Wine and native Windows', async () => {
+  for (const wine of [true, false]) {
+    const control = new SpeedControl({getAppMetrics: () => []}, () => '', '', () => {}, wine);
+    control.mode = 'tab';
+    for (const [id, rate] of [[1, 1], [2, 3.5]]) {
+      control.entries.set(id, {contents: {id, isDestroyed: () => false}, rate});
+    }
+    control.mark = async () => 1;
+    control.run = () => assert.fail('No helper should run without a Flash candidate');
+    const message = wine ? /候选 0，检查失败 0，匹配 0/ : /^Error: 无法确认标签的 Flash 进程，未修改任何其他标签，请稍后重试$/;
+    await assert.rejects(control.set(4, 1), message);
+    await assert.rejects(control.toggle(20, 1), message);
+    assert.equal(control.getRate(1), 1);
+    assert.equal(control.getRate(2), 3.5);
+  }
+});
 
 test('ambiguous Wine checks cannot reset a tab, and an explicit restore rechecks an unbound peer', async () => {
   const metrics = [21,22,23,24,25].map(pid => ({pid, type:'Pepper Plugin', creationTime:1000+pid}));
