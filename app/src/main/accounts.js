@@ -278,7 +278,8 @@ class Accounts {
     const qq = target ? normalizeUin(target.qq) : '';
     const isOrphanedQq = Boolean(qq && !remaining.some(a => normalizeUin(a.qq) === qq));
     const nextPending = isOrphanedQq ? this.withPendingClears([qq]) : this.pendingClears;
-    this.commit(remaining, this.passwords, this.qqLogins, this.groups, nextPending, this.sessionHistory,
+    this.commit(remaining, this.passwords, this.qqLogins, this.groups, nextPending,
+      isOrphanedQq ? this.revokeKnownSessions(qq) : this.sessionHistory,
       isOrphanedQq ? this.revokePartitionDeadlines(qq) : this.partitionDeadlines);
     return isOrphanedQq ? qq : '';
   }
@@ -338,22 +339,23 @@ class Accounts {
 
   setZone(key, zone) { if (!this.pick(key, zone)) throw new Error('此卡片的区服不可切换，请选择对应卡片'); }
 
+  revokeKnownSessions(qq) {
+    const sessions = this.sessionHistory.get(qq);
+    if (!sessions || ![...sessions.values()].some(entry => !entry.revoked)) return this.sessionHistory;
+    const revoked = new Map();
+    for (const [fingerprint, entry] of sessions) {
+      revoked.set(fingerprint, { ...entry, revoked: true });
+    }
+    return new Map(this.sessionHistory).set(qq, revoked);
+  }
+
   clearLogin(key, zone) {
     const account = this.find(key);
     if (!account || (zone && account.zoneId !== String(zone))) return false;
     const qq = normalizeUin(account.qq);
     if (!qq) return true;
-    const history = new Map(this.sessionHistory);
-    const sessions = new Map(history.get(qq));
-    let newlyRevoked = false;
-    for (const [fingerprint, entry] of sessions) {
-      if (!entry.revoked) {
-        sessions.set(fingerprint, { ...entry, revoked: true });
-        newlyRevoked = true;
-      }
-    }
-    if (newlyRevoked) history.set(qq, sessions);
-    if (newlyRevoked || this.qqLogins[qq] || !this.pendingClears.includes(qq)) {
+    const history = this.revokeKnownSessions(qq);
+    if (history !== this.sessionHistory || this.qqLogins[qq] || !this.pendingClears.includes(qq)) {
       const qqLogins = { ...this.qqLogins };
       delete qqLogins[qq];
       this.commit(this.items, this.passwords, qqLogins, this.groups, this.withPendingClears([qq]), history, this.revokePartitionDeadlines(qq));
@@ -381,9 +383,9 @@ class Accounts {
     const existing = this.findZone(qq, zone);
     const fp = loginSessionFingerprint(refreshed);
     const historyEntry = fp ? this.sessionHistory.get(qq)?.get(fp) : null;
-    const isRevokedToken = Boolean(historyEntry?.revoked);
+    if (historyEntry?.revoked) return false;
     const savedAt = historyEntry ? historyEntry.savedAt : now;
-    const candidate = refreshed && !isRevokedToken ? { ...refreshed, savedAt, revision: id() } : null;
+    const candidate = refreshed ? { ...refreshed, savedAt, revision: id() } : null;
     const validTicket = candidate && !isTicketExpired(candidate, now) ? candidate : null;
     if (existing && !validTicket) return false;
     const previous = existing || this.items.find(a => normalizeUin(a.qq) === qq && !a.zoneId);
