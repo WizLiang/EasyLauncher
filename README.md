@@ -1,6 +1,126 @@
 # EasyLauncher
 
-EasyLauncher 是《火影忍者 Online》的桌面启动器，可用于选择账号和区服、打开游戏窗口及查看回放。原版作者为依赖小黑，本仓库由 WizLiang 从 1.4.1 版起继续维护。
+> 《火影忍者 Online》桌面启动器 —— 多账号分组管理、登录凭证 5 天自动清理、战斗回放与本地体验优化。
+
+[![Latest Release](https://img.shields.io/github/v/release/WizLiang/EasyLauncher?include_prereleases&style=flat-square&color=0a0a0c)](https://github.com/WizLiang/EasyLauncher/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/WizLiang/EasyLauncher/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/WizLiang/EasyLauncher/actions/workflows/ci.yml)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078d4?style=flat-square)](#快速开始与增量更新)
+[![Linux Wine](https://img.shields.io/badge/Linux-Wine_11%2B-1793d1?style=flat-square)](#在-linux-上使用-wine-运行)
+[![License](https://img.shields.io/badge/license-ISC_(see_notices)-6e5aff?style=flat-square)](app/THIRD-PARTY-NOTICES.md)
+
+EasyLauncher 是《火影忍者 Online》的桌面启动器，可用于选择账号和区服、打开游戏窗口及查看回放。原版作者为依赖小黑，本仓库从 1.4.1 版起继续维护。
+
+> [!IMPORTANT]
+> 本项目为非官方、非商业的个人兴趣维护项目。本仓库**不分发**完整 1.4.1 原版运行包、Flash 插件或游戏素材，仅提供应用层源码与基于固定 1.4.1 原版的累积增量更新包。使用前请先阅读文末的 [项目声明与使用须知](#项目声明与使用须知)。
+
+## 核心功能
+
+- **多账号与会话隔离**：支持账号分组、多区服角色卡管理、一键启动，并按 QQ 与区服隔离独立进程与浏览器会话分区。
+- **登录凭证 5 天硬上限**：本地登录票据经 AES-256-GCM 与 Windows DPAPI 加密保护，最多保留 **5 天**且不因日常进服自动续期；到期、手动清登录态或删除账号时自动删除票据并联动清理对应分区的浏览器 Cookie。
+- **渲染与运行优化**：支持内置 Flash 内核切换（32 / 34）、渲染模式与画质调节、渲染缩放、实验性 60 FPS、奥义视频缓存以及全局/分标签变速控制。
+- **回放与日常减负**：内置战斗回放采集与播放、自动日常队列、喵问答及多项界面辅助开关，支持自定义快捷键、老板键与系统托盘。
+- **便携数据目录**：所有账号、设置、缓存、录像与日志均保存在程序同级的 `data/` 目录中，不写入系统用户目录，方便备份与迁移。
+
+## 快速开始与增量更新
+
+### 准备底包（Windows x64 1.4.1）
+
+将自备的 Windows x64 原版发行包 `EasyLauncher-1.4.1-x64.zip` 完整解压到一个固定且可写的目录（例如 `D:\Apps\EasyLauncher`），在该目录中启动 `EasyLauncher.exe`。启动器会把全部本地数据写入旁边的 `data/`。
+
+本仓库的累积增量更新均锚定同一份原版底包，其 `resources/app.asar` 的 SHA-256 应为：
+
+```text
+8f4b03afb28faf2ae5ca457b765c4c066cb9e5b5b27cf1d3fcc0c282613cd57a
+```
+
+### 安装增量更新（Windows）
+
+每个新版本均以同一份 1.4.1 原版为底包构建累积更新。已经安装过旧版更新的用户**可以跳过中间版本**，直接下载最新的增量 ZIP：
+
+1. 完全退出 EasyLauncher，包括系统托盘里的驻留程序。
+2. 打开 [Releases](https://github.com/WizLiang/EasyLauncher/releases)，在对应版本的 **Assets** 下下载文件名以 `EasyLauncher-1.4.1-` 开头的增量 ZIP，将压缩包内的文件一起解压到 `EasyLauncher.exe` 所在目录。
+3. 双击运行 `Update.cmd`，看到「更新完成」提示后再启动程序。
+
+### 备份与回退
+
+- 首次更新会在 `resources/app.asar.before-pr6` 自动保留原版备份。请保留该文件，后续跨版本更新会自动校验并复用这份备份；若底包校验不匹配，请从自己的原版发行包恢复。
+- 如果日常面板提示跳过了任务，请在回退前核对当前计划，补回需要的任务并保存，或切换到旧版能正常打开的配置；重新打开面板确认当前配置无跳过提示后再回退。若回退后日常面板打不开，可重新应用新版补丁并按上述步骤修复配置。
+- 如需回退程序，完全退出启动器后将 `resources/app.asar.before-pr6` 复制回 `resources/app.asar`；此前已过期或已清除的登录凭证需要重新登录。
+
+### 在 Linux 上使用 Wine 运行
+
+在 Linux 上可使用 64 位 Wine 运行，在解压目录执行：
+
+```sh
+wine EasyLauncher.exe
+```
+
+已在 Linux + Wine 11.0 下使用本仓库的应用代码启动，点击首次使用声明的「继续」后可进入主界面。登录、进区和游戏内操作仍待验证。
+
+## 安全与隐私
+
+- **本地加密与最小留存**：账号与登录票据通过 `app/src/main/vault.js`（AES-256-GCM + Windows DPAPI）加密保存；登录票据自首次签发起最多保留 **5 天**，到期后自动从加密存储删除并清理对应 QQ 的浏览器分区 Cookie。
+- **使用中标签的延迟清理**：若票据到期或手动清除时仍有该分区的游戏标签处于打开状态，对应分区的登录 Cookie 会在标签关闭后立即清理；未完成的清理任务会持久化记录，在下次启动时继续完成。
+- **固有环境限制**：旧版 Electron / Flash 运行环境具有固有安全限制，本地自动清理亦不能替代腾讯服务端的会话吊销，请勿在不可信设备或高敏感场景下留存登录态。
+
+更多安全细节请查阅：
+
+- [安全策略 (SECURITY.md)](SECURITY.md) — 支持范围、漏洞私下报告流程与安全审查要求
+- [威胁模型 (docs/security/threat-model.md)](docs/security/threat-model.md) — 敏感资产、信任边界与已知限制
+- [第三方组件说明 (app/THIRD-PARTY-NOTICES.md)](app/THIRD-PARTY-NOTICES.md) — 上游代码、依赖与二进制资源授权核实说明
+
+## 开发、测试与发布
+
+### 目录结构
+
+| 路径 | 说明 |
+| --- | --- |
+| `app/main.js` | Electron 主进程入口 |
+| `app/src/main/` | 主进程业务逻辑（账号、凭证、分区、更新检查、辅助模块等） |
+| `app/src/preload/` | 预加载脚本与受控 IPC 白名单桥接（`bridge.js`） |
+| `app/src/renderer/` | 启动器主界面、游戏窗口与侧边栏前端代码 |
+| `app/src/shared/` | 主进程与渲染进程共享的数据与常量 |
+| `scripts/` | 语法校验、`asar` 验证、Linux Wine 调试与增量包构建脚本 |
+| `tests/` | 基于 Node 原生 `node:test` 的核心逻辑单元测试 |
+
+### 本地检查与单元测试
+
+需要 Node.js 18+（CI 使用 Node 22）：
+
+```sh
+npm ci
+npm --prefix app ci --omit=dev
+npm run check
+```
+
+`npm run check` 会依次执行 JS/JSON 语法与结构检查、ESLint 静态分析、单元测试以及 `@electron/asar` 打包完整性校验。
+
+### 客户端本地调试
+
+调试界面或游戏内行为时，可复用 1.4.1 原版发行包中的 Electron、Flash 插件与 Windows 辅助程序：
+
+- **Windows 手动覆盖**：
+  1. 另解压一份完整 1.4.1 发行包作为测试目录。
+  2. 用 `@electron/asar` 在测试目录执行 `asar extract resources/app.asar resources/app`，再把原 `app.asar` 移出 `resources/` 备份。
+  3. 将本仓库 `app/` 内的内容覆盖到测试目录的 `resources/app/`，保留解包得到的依赖与资源，然后启动 `EasyLauncher.exe`。
+- **Linux + Wine 一键同步与启动**：
+  ```sh
+  # 仅同步最新 app/ 代码到已解压的测试目录
+  npm run wine:sync
+
+  # 同步并通过本地 Wine 启动（首次无运行目录时可附加 -- --base-zip /path/to/EasyLauncher-1.4.1-x64.zip）
+  npm run wine:run
+  ```
+
+### 构建累积更新包与发布草稿
+
+维护者在完整 Git 检出中安装依赖（`npm ci`）后，使用 Python 3.8+ 从当前提交构建累积增量更新包：
+
+```sh
+python3 scripts/delta/build.py /path/to/EasyLauncher-1.4.1-x64.zip dist/EasyLauncher-1.4.1-update.zip
+```
+
+发布前请复核相对 1.4.1 新增代码与资源的授权范围，实测首次更新与跨版本更新；推送版本标签后，在 GitHub Actions 中手动触发 **Prepare release draft** 工作流（该工作流仅创建 Release 草稿，不自动构建或上传附件），再由维护者将本地构建好的增量 ZIP 手动附到该 GitHub Release 草稿后发布。开发流程与代码审查规范详见 [开发与审查指南 (AGENTS.md)](AGENTS.md)。
 
 ## 项目声明与使用须知
 
@@ -14,47 +134,8 @@ EasyLauncher 是出于个人兴趣、技术学习及软件维护目的开展的�
 
 如发现安全漏洞，请参照 [安全策略](SECURITY.md) 私下报告；版权或授权问题可通过仓库渠道联系维护者，请勿公开个人信息、登录凭证或其他敏感数据。
 
-## 运行
+## 致谢与许可
 
-将 Windows x64 发行包 `EasyLauncher-1.4.1-x64.zip` 完整解压到一个可写目录，在该目录中启动 `EasyLauncher.exe`。启动器会把数据写入旁边的 `data/`，日常使用建议选一个固定的目录。
-
-在 Linux 上可以用 64 位 Wine 运行。在解压目录执行：
-
-```sh
-wine EasyLauncher.exe
-```
-
-已在 Linux + Wine 11.0 下使用本仓库的应用代码启动，点击首次使用声明的「继续」后可进入主界面。登录、进区和游戏内操作仍待验证。
-
-## 安装增量更新
-
-每个新版都以同一份 Windows x64 1.4.1 为底包。已经安装过更新的用户可以跳过中间版本，直接下载最新的增量 ZIP。
-
-本次更新将启动器保存的登录票据有效期限制为最多五天。票据到期后需重新登录；仍在使用的区服标签会在关闭后清理对应的登录 Cookie。
-
-1. 完全退出 EasyLauncher，包括托盘里的程序。
-2. 打开 [Releases](https://github.com/WizLiang/EasyLauncher/releases)，在版本的 **Assets** 下下载文件名以 `EasyLauncher-1.4.1-` 开头的增量 ZIP。把里面的文件一起解压到 `EasyLauncher.exe` 所在目录。
-3. 双击 `Update.cmd`，看到「更新完成」后再打开启动器。
-
-首次更新会在 `resources/app.asar.before-pr6` 保留原版备份。请保留它，后续更新会自动校验并使用这份备份。底包不匹配时，从自己的原版发行包恢复。指定原版 `resources/app.asar` 的 SHA-256 为 `8f4b03afb28faf2ae5ca457b765c4c066cb9e5b5b27cf1d3fcc0c282613cd57a`。如果日常面板提示跳过了任务，请在回退前核对当前计划，补回需要的任务并保存，或切换到旧版能正常打开的配置。重新打开面板，确认当前配置无跳过提示后再回退。如果回退后日常面板打不开，可以重新应用新版补丁并按上述步骤修复配置。
-
-如需回退程序，退出启动器后将备份复制回 `resources/app.asar`；之前已过期的登录凭证需要重新登录。
-
-维护者在完整 Git 检出中执行 `npm ci`，然后用 Python 3.8+ 从当前提交构建累积更新包：
-
-```sh
-python3 scripts/delta/build.py /path/to/EasyLauncher-1.4.1-x64.zip dist/EasyLauncher-1.4.1-update.zip
-```
-
-发布前复核相对 1.4.1 新增的代码和资源授权，验证首次更新和跨版本更新，再把增量 ZIP 附到 GitHub Release 草稿。
-
-## 修改和测试
-
-Electron 入口是 `app/main.js`，主进程和界面代码分别在 `app/src/main/` 和 `app/src/renderer/`。要测试修改，可以复用 1.4.1 发行包中的 Electron、Flash 插件和 Windows 辅助程序。
-
-1. 另解压一份完整发行包作为测试目录。
-2. 用 `@electron/asar` 提供的命令在测试目录执行 `asar extract resources/app.asar resources/app`，然后把原来的 `app.asar` 移到 `resources/` 之外备份。
-3. 把仓库中 `app/` 的**内容**复制到测试目录的 `resources/app/`，覆盖同名文件，保留解包得到的依赖和资源。
-4. 从测试目录启动 `EasyLauncher.exe`。以后修改 JS 或界面文件后，覆盖对应文件并重启即可。
-
-1.4.1 的应用代码来自原发行包。原作者和许可证信息见 [package.json](app/package.json)，依赖声明见 [第三方说明](app/THIRD-PARTY-NOTICES.md)。
+- 原版 EasyLauncher（1.4.1 及此前版本）作者：**依赖小黑**。
+- 原项目参考：火影OL助手、[NarutoOnlineLauncher](https://github.com/kirito10010/naruto-launcher)、GameLauncher、360游戏大厅、KonohaHubLauncher。
+- 1.4.1 的应用代码来自原发行包，元数据与声明见 [app/package.json](app/package.json)，第三方组件与授权边界详见 [第三方组件说明](app/THIRD-PARTY-NOTICES.md)。
