@@ -688,7 +688,7 @@
 #miMeowQuiz[hidden] { display:none; }
 .daily-error { color:#d34b4b; font-size:13px; line-height:1.6; margin-top:12px; }
 .daily-footer { border-top:1px solid var(--border); padding:14px 24px; }
-.daily-page button:focus-visible,.daily-page select:focus-visible,.daily-page input:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.daily-page button:focus-visible,.daily-choice summary:focus-visible,.daily-page select:focus-visible,.daily-page input:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 .daily-workspace { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(280px,1fr); flex:1; min-height:0; gap:18px; padding:20px 24px; background:var(--bg2); }
 .daily-plan { display:flex; flex-direction:column; min-height:0; min-width:0; gap:12px; }
 .daily-page h3,.daily-page h4,.daily-page p { margin:0; }
@@ -735,7 +735,14 @@
 .daily-configuration p { color:var(--sub); font-size:12px; line-height:1.7; }
 .daily-field { display:grid; grid-template-columns:80px minmax(0,1fr); align-items:center; gap:10px; margin-top:8px; font-size:12px; }
 .daily-field:first-child { margin-top:0; }
-.daily-field select, .daily-field input { box-sizing:border-box; width:100%; min-width:0; padding:7px 9px; border:1px solid var(--btnBorder); border-radius:6px; background:var(--bg1); color:var(--text); font-size:12px; }
+.daily-choice summary, .daily-choice-disabled, .daily-field input { box-sizing:border-box; width:100%; min-width:0; padding:7px 9px; border:1px solid var(--btnBorder); border-radius:6px; background:var(--bg1); color:var(--text); font-size:12px; }
+.daily-single-choice { align-items:start; }
+.daily-single-choice > span { padding-top:7px; }
+.daily-choice summary { cursor:pointer; }
+.daily-choice-disabled { text-align:left; }
+.daily-choice-options { display:grid; gap:2px; max-height:160px; overflow:auto; margin-top:3px; padding:3px; border:1px solid var(--btnBorder); border-radius:6px; background:var(--bg1); }
+.daily-choice-options button { padding:5px 8px; border:0; border-radius:4px; background:transparent; color:var(--text); text-align:left; }
+.daily-choice-options button:hover, .daily-choice-options button:focus, .daily-choice-options button[aria-pressed="true"] { background:var(--selection); }
 .daily-checkbox-field { display:flex; flex-wrap:wrap; gap:6px 14px; margin:10px 0 0; padding:6px 8px; border:1px solid var(--btnBorder); border-radius:6px; font-size:12px; }
 .daily-checkbox-field label { display:inline-flex; align-items:center; gap:4px; }
 .daily-priority-field { margin:10px 0 0; padding:6px 8px; border:1px solid var(--btnBorder); border-radius:6px; font-size:12px; }

@@ -1647,6 +1647,7 @@
       }
 
       if (action === 'escape') {
+        if (window.EasyDailyPanel.dismiss()) return;
         const modal = document.querySelector('.add-account-modal');
         if (modal) {
           const cancel = document.getElementById('modalCancel');

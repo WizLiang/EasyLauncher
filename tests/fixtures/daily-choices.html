@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../app/src/renderer/game.css">
+<output id="result">pending</output>
+<script src="../../app/src/shared/daily-tasks.js"></script>
+<script src="../../app/src/renderer/daily-panel.js"></script>
+<script>
+  (async () => {
+    const panel = window.EasyDailyPanel;
+    const result = document.getElementById('result');
+    const state = {configurationId: 'default', configurations: [{id:'default', name:'测试'}],
+      planRevision: 1, items: ['escort', 'wanted'].map(type => ({type, enabled: true,
+        options: window.EasyDailyTasks.normalize(type)})), results: {}, activity: []};
+    let saves = 0;
+    async function invoke(channel, action, id, payload) {
+      if (action === 'save') {
+        state.items = payload.items;
+        state.planRevision++;
+        saves++;
+      }
+      return state;
+    }
+    const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+    const get = selector => document.querySelector(selector);
+    const key = (element, value) => element.dispatchEvent(new KeyboardEvent('keydown', {key:value, bubbles:true, cancelable:true}));
+    function check(condition, message) { if (!condition) throw Error(message); }
+    async function open(type) {
+      panel.open({guestId:1, invoke});
+      await tick();
+      get('[data-expand="' + type + '"]').click();
+    }
+    try {
+      await open('escort');
+      const formation = () => get('[data-focus="escort-formation"]');
+      formation().click();
+      const first = get('[data-field="formation"][data-choice="1"]');
+      check(first.getBoundingClientRect().height > 0, 'formation options are visible');
+      first.click();
+      await tick();
+      check(state.items[0].options.formation === 1 && document.activeElement === formation(), 'save number and restore focus');
+      formation().click();
+      get('[data-field="formation"][aria-pressed="true"]').click();
+      check(saves === 1 && !get('details[open]'), 'reselecting closes without writing');
+      const after = get('[data-focus="escort-afterFree"]');
+      key(after, 'End');
+      check(document.activeElement.dataset.choice === '1', 'End focuses the last choice');
+      key(document.activeElement, 'Escape');
+      check(!get('details[open]') && document.activeElement === after && saves === 1, 'Escape cancels');
+      after.click();
+      get('[data-field="afterFree"][data-choice="1"]').click();
+      await tick();
+      await open('escort');
+      check(formation().textContent === '编队 1' && get('[data-focus="escort-afterFree"]').textContent === '继续押铜币镖', 'reopen saved choices');
+      await open('wanted');
+      get('[data-focus="wanted-soloTeam"]').click();
+      get('[data-field="soloTeam"][data-choice="1"]').click();
+      await tick();
+      check(state.items[1].options.soloTeam === true, 'preserve boolean option type');
+      state.active = true;
+      await open('wanted');
+      check(!get('.daily-choice') && !!get('.daily-choice-disabled:disabled'), 'running queue locks fields');
+      result.textContent = 'passed';
+    } catch (error) {
+      result.textContent = String(error);
+    } finally { panel.close(); }
+  })();
+</script>
