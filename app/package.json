@@ -4,6 +4,14 @@
   "description": "EasyLauncher desktop game launcher",
   "main": "main.js",
   "license": "ISC",
+  "homepage": "https://github.com/WizLiang/EasyLauncher",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WizLiang/EasyLauncher.git"
+  },
+  "bugs": {
+    "url": "https://github.com/WizLiang/EasyLauncher/issues"
+  },
   "dependencies": {
     "lzma-purejs": "0.9.3",
     "yauzl": "2.10.0"

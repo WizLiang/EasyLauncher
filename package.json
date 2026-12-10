@@ -1,0 +1,22 @@
+{
+  "name": "easylauncher-workspace",
+  "private": true,
+  "description": "Development, testing, and release tooling for EasyLauncher",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "check:syntax": "node scripts/check-syntax.js",
+    "lint": "eslint .",
+    "test": "node --test tests/*.test.js",
+    "pack:verify": "node scripts/verify-asar.js",
+    "check": "npm run check:syntax && npm run lint && npm test && npm run pack:verify",
+    "release:build": "node scripts/build-release.js",
+    "wine:sync": "node scripts/dev-wine.js --sync-only",
+    "wine:run": "node scripts/dev-wine.js"
+  },
+  "devDependencies": {
+    "@electron/asar": "3.4.1",
+    "eslint": "8.57.1"
+  }
+}

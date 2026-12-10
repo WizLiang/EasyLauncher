@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Syntax, Lint, Tests & Asar Pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
+
+      - name: Install tooling & app runtime dependencies
+        run: |
+          npm ci
+          npm --prefix app ci --omit=dev
+
+      - name: Check JS syntax, JSON & HTML entrypoints
+        run: npm run check:syntax
+
+      - name: Run ESLint static analysis
+        run: npm run lint
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Verify Electron asar packaging
+        run: npm run pack:verify

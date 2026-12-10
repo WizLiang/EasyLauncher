@@ -1,0 +1,57 @@
+name: Bug 反馈
+description: 报告启动器崩溃、登录异常、界面显示或辅助功能失效问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请注意**不要粘贴包含 `skey`、Cookie 明文或密码的敏感信息**。
+
+  - type: input
+    id: version
+    attributes:
+      label: EasyLauncher 版本
+      description: 启动器右下角显示的版本号（例如 v1.4.1）或提交哈希
+      placeholder: "v1.4.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 运行环境
+      options:
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - Linux + Wine
+        - 其他环境
+    validations:
+      required: true
+
+  - type: input
+    id: env-detail
+    attributes:
+      label: 环境补充信息（可选）
+      description: 若使用 Linux + Wine，请填写发行版与 Wine 版本（例如 Ubuntu 24.04 + Wine 11.0）
+      placeholder: "Windows 11 24H2 / Ubuntu 24.04 + Wine 11.0"
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请按顺序描述触发该问题的操作
+      placeholder: |
+        1. 打开启动器，游戏入口选择「QQ 游戏」
+        2. 点击「启动游戏」并登录账号
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际表现与日志
+      description: 发生了什么？如有报错弹窗、截图或 `data/logs/EasyLauncher.log` 相关片段请一并附上
+    validations:
+      required: true

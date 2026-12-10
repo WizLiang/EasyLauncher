@@ -18,7 +18,7 @@ invoke.add('map-players');
 invoke.add('import-ultimate-videos');
 invoke.add('easyplusplus-result');
 receive.add('easyplusplus-command');
-invoke.add('open-qq-group');
+invoke.add('open-project-releases');
 invoke.add('open-udon-wiki');
 invoke.add('check-for-update');
 invoke.add('update-account-group');

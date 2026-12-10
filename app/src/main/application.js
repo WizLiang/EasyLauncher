@@ -162,6 +162,7 @@ function start({ app, paths, settings, resource }) {
     return win;
   }
   function showLauncher() {
+    if (quitting) return null;
     if (launcher && !launcher.isDestroyed()) { if (launcher.isMinimized()) launcher.restore(); launcher.show(); launcher.focus(); return launcher; }
     launcher = makeWindow({ width: 480, height: 740, minWidth: 480, minHeight: 600, show: true });
     const window = launcher;
@@ -369,9 +370,9 @@ function start({ app, paths, settings, resource }) {
     });
     handle('launcher-state', () => ({ version, settings: settings.all(), appearance: colors(), development, bossError, dataPath: paths.root, themes: Object.fromEntries(Object.entries(THEMES).map(([id, t]) => [id, t.name])), speedAvailable: speed.available(), usageNoticeTitle, usageNotice }));
     handle('open-data', () => shell.openPath(paths.root));
-    handle('open-project-home', () => shell.openExternal('https://github.com/yilaixiaohei/EasyLauncher'));
+    handle('open-project-home', () => shell.openExternal('https://github.com/WizLiang/EasyLauncher'));
+    handle('open-project-releases', () => shell.openExternal('https://github.com/WizLiang/EasyLauncher/releases'));
     handle('open-reference-project', () => shell.openExternal('https://github.com/kirito10010/naruto-launcher'));
-    handle('open-qq-group', () => shell.openExternal('https://qm.qq.com/q/CS8njSy8ik'));
     handle('open-udon-wiki', () => shell.openExternal('https://udonwiki.net/'));
     handle('check-for-update', async event => {
       if (BrowserWindow.fromWebContents(event.sender) !== launcher) return null;
@@ -933,9 +934,6 @@ function start({ app, paths, settings, resource }) {
     tray.setToolTip('EasyLauncher');
     trayMenu = require('./tray-menu')({ tray, screen, colors, openLauncher:() => showLauncher(), newGame:() => createGame(), quit:() => app.quit() });
     app.once('will-quit', () => trayMenu.destroy());
-    // Closing the final game window during shutdown must not recreate the launcher.
-    const originalShow = showLauncher;
-    showLauncher = () => quitting ? null : originalShow();
     const launch = easyplusplus.request(process.argv);
     if (launch) await launchAutomation(launch);
     else showLauncher();

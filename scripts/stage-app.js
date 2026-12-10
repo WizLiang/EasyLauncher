@@ -1,0 +1,77 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT_DIR = path.resolve(__dirname, '..');
+const APP_DIR = path.join(ROOT_DIR, 'app');
+
+const APP_ENTRIES = [
+  'main.js',
+  'package.json',
+  'THIRD-PARTY-NOTICES.md',
+  'src/main',
+  'src/preload',
+  'src/renderer',
+  'src/shared',
+  'node_modules'
+];
+
+function copyRecursive(src, dest) {
+  const stat = fs.statSync(src);
+  if (stat.isDirectory()) {
+    fs.mkdirSync(dest, { recursive: true });
+    for (const entry of fs.readdirSync(src)) {
+      if (entry === '.DS_Store' || entry.endsWith('.tmp')) continue;
+      copyRecursive(path.join(src, entry), path.join(dest, entry));
+    }
+    return;
+  }
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.copyFileSync(src, dest);
+}
+
+function readAppMetadata() {
+  const pkgPath = path.join(APP_DIR, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  if (!pkg.name || !pkg.version || !pkg.main) {
+    throw new Error('app/package.json 缺少必要的 name / version / main 字段');
+  }
+  return pkg;
+}
+
+function verifyAppDependencies() {
+  const pkg = readAppMetadata();
+  const deps = Object.keys(pkg.dependencies || {});
+  const missing = deps.filter(dep => !fs.existsSync(path.join(APP_DIR, 'node_modules', dep, 'package.json')));
+  if (missing.length > 0) {
+    throw new Error(
+      'app/node_modules 缺少运行时依赖: ' + missing.join(', ') +
+      '（请先执行 npm --prefix app ci --omit=dev 或 npm --prefix app install --omit=dev）'
+    );
+  }
+  return pkg;
+}
+
+function stageCleanApp(destDir) {
+  const pkg = verifyAppDependencies();
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const rel of APP_ENTRIES) {
+    const src = path.join(APP_DIR, rel);
+    if (!fs.existsSync(src)) {
+      throw new Error('缺少必要的应用目录或文件: app/' + rel);
+    }
+    copyRecursive(src, path.join(destDir, rel));
+  }
+  return pkg;
+}
+
+module.exports = {
+  ROOT_DIR,
+  APP_DIR,
+  APP_ENTRIES,
+  copyRecursive,
+  readAppMetadata,
+  verifyAppDependencies,
+  stageCleanApp
+};
