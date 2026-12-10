@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('crypto');
 const SELECT = 'https://huoying.qq.com/server/website/';
 const MAX_CREDENTIAL_TTL = 5 * 24 * 60 * 60;
 const IDENTITY = new Set(['uin', 'p_uin', 'pt2gguin', 'luin', 'ptui_loginuin', 'fake_id']);
@@ -69,13 +70,16 @@ function isTicketExpired(ticket, now = Date.now() / 1000) {
   return !deadline || deadline <= now;
 }
 
+function loginSessionFingerprint(ticket) {
+  if (!ticket) return '';
+  const token = (Array.isArray(ticket.cookies) && ticket.cookies.find(c => c && c.name === 'access_token' && c.value)?.value) || '';
+  const raw = token ? 'qc:' + token : (ticket.skey ? 'qq:' + ticket.skey : '');
+  return raw ? crypto.createHash('sha256').update(raw).digest('hex') : '';
+}
+
 function sameLoginSession(previous, incoming) {
-  if (!previous || !incoming) return false;
-  const tokenOf = item => (Array.isArray(item.cookies) && item.cookies.find(c => c && c.name === 'access_token' && c.value)?.value) || '';
-  const prevToken = tokenOf(previous), nextToken = tokenOf(incoming);
-  if (prevToken && nextToken) return prevToken === nextToken;
-  if (!prevToken && !nextToken) return Boolean(previous.skey && incoming.skey && previous.skey === incoming.skey);
-  return false;
+  const prevFp = loginSessionFingerprint(previous);
+  return Boolean(prevFp && prevFp === loginSessionFingerprint(incoming));
 }
 
 async function applyTicket(session, ticket, qq, now = Date.now() / 1000) {
@@ -144,6 +148,7 @@ module.exports = {
   sharedTicket,
   ticketDeadline,
   isTicketExpired,
+  loginSessionFingerprint,
   sameLoginSession,
   applyTicket,
   prepareTicket

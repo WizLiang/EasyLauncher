@@ -207,3 +207,70 @@ test('listQqPartitions and clearSessionAuthCookies clean target QQ partitions wi
     fs.rmSync(tempProfile, { recursive: true, force: true });
   }
 });
+
+test('Multi-tab cross-session A -> B -> A retains session A original savedAt and stores only hashed fingerprints', () => {
+  const t0 = 1_800_000_000;
+  let currentNow = t0;
+  const vault = createMemoryVault();
+  const accounts = new Accounts(vault, () => false, { now: () => currentNow });
+  const card = accounts.save({ qq: '123456789', zoneId: '10', zoneName: '十区' });
+
+  const sessionA = buildOfficial7DayTicket('123456789', '10', t0, 'SECRET_SESSION_A');
+  assert.equal(accounts.rememberLogin('123456789', '10', '十区', sessionA), true);
+  assert.equal(accounts.pick(card.id).loginExpiresAt, t0 + 5 * DAY);
+
+  // 第 3 天在另一个标签登录新会话 B，获得新的 5 天期限
+  currentNow = t0 + 3 * DAY;
+  const sessionB = buildOfficial7DayTicket('123456789', '10', currentNow, 'SECRET_SESSION_B');
+  assert.equal(accounts.rememberLogin('123456789', '10', '十区', sessionB), true);
+  assert.equal(accounts.pick(card.id).loginExpiresAt, t0 + 8 * DAY);
+
+  // 第 4 天仍未关闭的旧标签再次捕获会话 A：必须沿用 A 在第 0 天的原始期限 (t0 + 5d)，不得延长到第 7 天
+  currentNow = t0 + 4 * DAY;
+  assert.equal(accounts.rememberLogin('123456789', '10', '十区', sessionA), true);
+  assert.equal(accounts.pick(card.id).loginExpiresAt, t0 + 5 * DAY);
+
+  // 清除后内存中仅保留哈希指纹，不含任何明文 token 或 skey
+  accounts.clearLogin(card.id, '10');
+  const serializedHistory = JSON.stringify([...accounts.sessionHistory.entries()].map(([qq, m]) => [qq, [...m.entries()]]));
+  assert.equal(serializedHistory.includes('SECRET_SESSION_A'), false);
+  assert.equal(serializedHistory.includes('SECRET_SESSION_B'), false);
+});
+
+test('Pending partition clears survive restarts and are acknowledged or cancelled on fresh login', () => {
+  let currentNow = 1_800_000_000;
+  const savedLogins = [];
+  const vault = createMemoryVault();
+  const accounts = new Accounts(vault, () => false, {
+    now: () => currentNow,
+    onLoginSaved: qq => savedLogins.push(qq)
+  });
+
+  const card = accounts.save({ qq: '123456789', zoneId: '10', zoneName: '十区' });
+  const ticket1 = buildOfficial7DayTicket('123456789', '10', currentNow, 'DURABLE_1');
+  accounts.rememberLogin('123456789', '10', '十区', ticket1);
+  assert.deepEqual(savedLogins, ['123456789']);
+  assert.deepEqual(accounts.pendingClears, []);
+
+  // 满 5 天自动清除后，pendingClears 原子写入 vault（假设此时标签仍打开、尚未完成 Cookie 清理）
+  currentNow += 5 * DAY;
+  accounts.purgeExpiredLogins();
+  assert.deepEqual(accounts.pendingClears, ['123456789']);
+  assert.deepEqual(vault.read().pendingClears, ['123456789']);
+
+  // 模拟进程重启：即使 qqLogins 已删，重启后仍能从 vault 找回未完成的分区清理任务
+  const restarted = new Accounts(vault, () => false, { now: () => currentNow });
+  assert.deepEqual(restarted.pendingClears, ['123456789']);
+
+  // 确认分区 Cookie 清理完成后销账
+  assert.equal(restarted.acknowledgeClear('123456789'), true);
+  assert.deepEqual(restarted.pendingClears, []);
+  assert.equal(vault.read().pendingClears, undefined);
+
+  // 手动清除产生待清理记录后，若用户又重新完成新登录，自动取消旧待清理记录
+  restarted.clearLogin(card.id, '10');
+  assert.deepEqual(restarted.pendingClears, ['123456789']);
+  const ticket2 = buildOfficial7DayTicket('123456789', '10', currentNow, 'DURABLE_2');
+  restarted.rememberLogin('123456789', '10', '十区', ticket2);
+  assert.deepEqual(restarted.pendingClears, []);
+});
