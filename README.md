@@ -26,6 +26,24 @@ wine EasyLauncher.exe
 
 已在 Linux + Wine 11.0 下使用本仓库的应用代码启动，点击首次使用声明的「继续」后可进入主界面。登录、进区和游戏内操作仍待验证。
 
+## 安装增量更新
+
+每个新版都以同一份 Windows x64 1.4.1 为底包。已经安装过更新的用户可以跳过中间版本，直接下载最新的增量 ZIP。
+
+1. 完全退出 EasyLauncher，包括托盘里的程序。
+2. 从 [Releases](https://github.com/WizLiang/EasyLauncher/releases) 选择对应版本的增量 ZIP，把里面的文件一起解压到 `EasyLauncher.exe` 所在目录。
+3. 双击 `Update.cmd`，看到「更新完成」后再打开启动器。
+
+首次更新会在 `resources/app.asar.before-pr6` 保留原版备份。请保留它，后续更新会自动校验并使用这份备份。底包不匹配时，从自己的原版发行包恢复。指定原版 `resources/app.asar` 的 SHA-256 为 `8f4b03afb28faf2ae5ca457b765c4c066cb9e5b5b27cf1d3fcc0c282613cd57a`。如需回退程序，退出启动器后将备份复制回 `resources/app.asar`；之前已过期的登录凭证需要重新登录。
+
+维护者在完整 Git 检出中执行 `npm ci`，然后用 Python 3.8+ 从当前提交构建累积更新包：
+
+```sh
+python3 scripts/delta/build.py /path/to/EasyLauncher-1.4.1-x64.zip dist/EasyLauncher-1.4.1-update.zip
+```
+
+发布前复核相对 1.4.1 新增的代码和资源授权，验证首次更新和跨版本更新，再把增量 ZIP 附到 GitHub Release 草稿。
+
 ## 修改和测试
 
 Electron 入口是 `app/main.js`，主进程和界面代码分别在 `app/src/main/` 和 `app/src/renderer/`。要测试修改，可以复用 1.4.1 发行包中的 Electron、Flash 插件和 Windows 辅助程序。
