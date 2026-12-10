@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { setFlashLocale } = require('./wine-compat');
 const { normalizeUin, gameLocation, IDENTITY, captureTicket } = require('./credentials');
 const OFFICIAL = 'https://huoying.qq.com/';
 const QQGAME = 'https://minigame.qq.com/plat/social_hall/app_frame/?appid=10190';
@@ -8,6 +9,7 @@ function isGameUrl(value) {
   try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) && /(^|\.)qq\.com$/.test(u.hostname); } catch (_) { return false; }
 }
 function configureRuntime(app, settings, resource) {
+  setFlashLocale(app.commandLine);
   const version = settings.get('flashChoice') === 'bundled' ? '32_0_0_344' : '34_0_0_376';
   const dll = resource('flash', `pepflashplayer64_${version}.dll`);
   if (!fs.existsSync(dll)) throw new Error('缺少内置 Flash 组件，请重新解压完整程序');

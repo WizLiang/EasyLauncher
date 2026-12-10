@@ -1,11 +1,13 @@
 'use strict';
 const fs = require('fs');
+const { runningInWine } = require('./wine-compat');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const RATES = [0.5, 1, 2, 4, 6, 10];
 function validRate(rate) { return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0.5 && rate <= 20; }
 class SpeedControl {
-  constructor(app, resource, temp, log) {
+  constructor(app, resource, temp, log, wine = runningInWine) {
+    this.wine = wine;
     this.app = app; this.log = log; this.rate = 1; this.stopped = false;
     this.executable = resource('native', 'easy-clockctl.exe'); this.dll = resource('native', 'easy-clock.dll'); this.temp = temp;
     this.contents = new Set(); this.injected = new Set(); this.pending = new Set(); this.applied = new Map();
@@ -119,11 +121,16 @@ class SpeedControl {
       if (!await this.mark(entry)) continue;
       if(entry.token!==token || !this.entries.has(entry.contents.id))throw new Error('标签正在重新加载，请稍后重试');
       const matches = [];
+      let failedChecks = 0;
       for (const pid of pids) {
         const state = await this.run(['identify',String(pid),String(process.pid),token],true);
-        if (state && state.found) matches.push(pid);
+        if (!state) failedChecks++;
+        else if (state.found) matches.push(pid);
       }
       if(entry.token!==token || !this.entries.has(entry.contents.id))throw new Error('标签正在重新加载，请稍后重试');
+      if (this.wine && (failedChecks || matches.length !== 1)) {
+        throw new Error('Wine 无法确认标签的 Flash 进程（候选 '+pids.size+'，检查失败 '+failedChecks+'，匹配 '+matches.length+'），未应用倍速');
+      }
       if (matches.length !== 1) throw new Error('无法确认标签的 Flash 进程，未修改任何其他标签，请稍后重试');
       entry.pid = matches[0];
       this.log('标签变速关联：WebContents=' + entry.contents.id + ' Flash PID=' + entry.pid);
