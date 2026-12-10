@@ -36,7 +36,9 @@ wine EasyLauncher.exe
 2. 打开 [Releases](https://github.com/WizLiang/EasyLauncher/releases)，在版本的 **Assets** 下下载文件名以 `EasyLauncher-1.4.1-` 开头的增量 ZIP。把里面的文件一起解压到 `EasyLauncher.exe` 所在目录。
 3. 双击 `Update.cmd`，看到「更新完成」后再打开启动器。
 
-首次更新会在 `resources/app.asar.before-pr6` 保留原版备份。请保留它，后续更新会自动校验并使用这份备份。底包不匹配时，从自己的原版发行包恢复。指定原版 `resources/app.asar` 的 SHA-256 为 `8f4b03afb28faf2ae5ca457b765c4c066cb9e5b5b27cf1d3fcc0c282613cd57a`。如需回退程序，退出启动器后将备份复制回 `resources/app.asar`；之前已过期的登录凭证需要重新登录。
+首次更新会在 `resources/app.asar.before-pr6` 保留原版备份。请保留它，后续更新会自动校验并使用这份备份。底包不匹配时，从自己的原版发行包恢复。指定原版 `resources/app.asar` 的 SHA-256 为 `8f4b03afb28faf2ae5ca457b765c4c066cb9e5b5b27cf1d3fcc0c282613cd57a`。如果日常面板提示跳过了任务，请在回退前核对当前计划，补回需要的任务并保存，或切换到旧版能正常打开的配置。重新打开面板，确认当前配置无跳过提示后再回退。如果回退后日常面板打不开，可以重新应用新版补丁并按上述步骤修复配置。
+
+如需回退程序，退出启动器后将备份复制回 `resources/app.asar`；之前已过期的登录凭证需要重新登录。
 
 维护者在完整 Git 检出中执行 `npm ci`，然后用 Python 3.8+ 从当前提交构建累积更新包：
 

@@ -37,3 +37,21 @@ test('loading and switching saved plans recover valid rows without rewriting the
   assert.equal(queue.save(state.items).skippedItems, 0);
   assert.deepEqual(profile.configurations[0].items, state.items);
 });
+
+test('a stale panel cannot overwrite a plan saved in another window', async () => {
+  let profile = {activeId: 'old', configurations: [{id: 'old', name: '旧配置', items: []}]};
+  const store = {
+    readProfile: () => profile,
+    writeProfile: (_, next) => { profile = next; }
+  };
+  const first = new DailyQueue({}), second = new DailyQueue({});
+  await first.bindProfile(store, 'role');
+  await second.bindProfile(store, 'role');
+  const stale = second.state();
+  const saved = first.save([{type: 'escort', enabled: true}], false, 'old', first.state().planRevision);
+  assert.throws(() => second.save([], true, 'old', stale.planRevision), /执行计划已更新/);
+  const latest = second.state();
+  assert.deepEqual(latest.items, saved.items);
+  assert.equal(latest.trustAfter, false);
+  assert.equal(second.save(latest.items, true, 'old', latest.planRevision).trustAfter, true);
+});

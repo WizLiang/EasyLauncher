@@ -151,7 +151,7 @@ window.EasyDailyPanel=(()=>{
     }
    }
   }
-  function save(items,trustAfter=!!state?.trustAfter){return command('save',{items,trustAfter,expectedId:state?.configurationId});}
+  function save(items,trustAfter=!!state?.trustAfter){return command('save',{items,trustAfter,expectedId:state?.configurationId,expectedRevision:state?.planRevision});}
   function saveField(type,key,value){
    return save(state.items.map(item=>item.type===type?{...item,options:{...item.options,[key]:value}}:item));
   }

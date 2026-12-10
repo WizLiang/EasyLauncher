@@ -31,12 +31,12 @@ class DailyQueue {
  constructor(services,clock={now:Date.now,setTimeout,clearTimeout}){
   this.services=services;this.clock=clock;this.items=[];this.activity=[];this.results={};this.active=false;
   this.stopping=false;this.summary='未运行';this.revision=0;this.epoch=0;this.serial=0;this.current=null;
-  this.trustAfter=false;this.skippedItems=0;
+  this.planRevision=0;this.trustAfter=false;this.skippedItems=0;
  }
  state(){
   this.syncProfile();
   const configurations=this.profileData?.configurations.map(({id,name})=>({id,name})) || [];
-  return JSON.parse(JSON.stringify({configurations,configurationId:this.profileData?.activeId || null,items:this.items,skippedItems:this.skippedItems,trustAfter:this.trustAfter,activity:this.activity,results:this.results,active:this.active,stopping:this.stopping,summary:this.summary,current:this.current?.type || null,revision:this.revision}));
+  return JSON.parse(JSON.stringify({configurations,configurationId:this.profileData?.activeId || null,items:this.items,planRevision:this.planRevision,skippedItems:this.skippedItems,trustAfter:this.trustAfter,activity:this.activity,results:this.results,active:this.active,stopping:this.stopping,summary:this.summary,current:this.current?.type || null,revision:this.revision}));
  }
  add(message,kind='info',type=null){
   const last=this.activity[this.activity.length-1];
@@ -69,14 +69,16 @@ class DailyQueue {
   if(expectedId!==undefined && expectedId!==this.profileData?.activeId)throw Error('当前配置已切换，请重试');
  }
  setPlan(items,trustAfter,skippedItems=0){
+  this.planRevision++;
   this.skippedItems=skippedItems;
   this.trustAfter=trustAfter;
   this.items=items;this.results={};this.current=null;this.revision++;
  }
- save(items,trustAfter=this.trustAfter,expectedId){
+ save(items,trustAfter=this.trustAfter,expectedId,expectedRevision){
   if(typeof trustAfter!=='boolean')throw Error('无效的完成后托管设置');
   if(this.active || this.stopping)throw Error('请先停止队列再修改任务');
   this.checkSelection(expectedId);
+  if(expectedRevision!==undefined && expectedRevision!==this.planRevision)throw Error('执行计划已更新，请核对最新列表后重试');
   const next=normalizeItems(items);
   if(this.profile){
    const {activeId,configurations}=this.profileData;
