@@ -8,6 +8,10 @@ function setFlashLocale(commandLine, wine = runningInWine) {
   if (wine && !commandLine.hasSwitch('lang')) commandLine.appendSwitch('lang', 'zh-CN');
 }
 
+function clearFittedBounds(win) {
+  if (fittedWindows.has(win)) fittedWindows.set(win, null);
+}
+
 function toggleGameMaximize(win, screen, wine = runningInWine) {
   if (!wine) {
     if (win.isMaximized()) win.unmaximize();
@@ -38,4 +42,4 @@ function toggleGameMaximize(win, screen, wine = runningInWine) {
   win.setBounds(screen.getDisplayMatching(normal).workArea);
 }
 
-module.exports = { runningInWine, setFlashLocale, toggleGameMaximize };
+module.exports = { runningInWine, setFlashLocale, toggleGameMaximize, clearFittedBounds };

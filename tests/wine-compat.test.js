@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {EventEmitter} = require('node:events');
 const {setFlashLocale, toggleGameMaximize} = require('../app/src/main/wine-compat');
+const easyplusplus = require('../app/src/main/easyplusplus-launch');
 
 test('only Wine supplies a default Flash language, preserving an explicit choice', () => {
   const switches = new Map();
@@ -61,4 +62,25 @@ test('Wine restores the original window even if the manager clamps the fitted si
   win.emit('resize');
   toggleGameMaximize(win, screen, true);
   assert.deepEqual(bounds, normal);
+});
+
+test('an explicit Easy++ layout replaces saved Wine maximize bounds on a reused game window', async () => {
+  const workArea = {x:0, y:24, width:1280, height:976};
+  let bounds = {x:80, y:50, width:900, height:650};
+  const win = Object.assign(new EventEmitter(), {
+    webContents:{isLoading:() => false}, isDestroyed:() => false, isMinimized:() => false,
+    isMaximized:() => false, getBounds:() => ({...bounds}), setBounds:next => { bounds = {...next}; },
+    setFullScreen() {}, setContentSize(width, height) { Object.assign(bounds, {width, height}); },
+    setPosition(x, y) { Object.assign(bounds, {x, y}); }, show() {}, focus() {}
+  });
+  const screen = {getDisplayMatching:() => ({workArea})};
+  toggleGameMaximize(win, screen, true);
+  await easyplusplus.openGame({games:new Set([win]), speed:{setMode:async () => {}}, settings:{set() {}},
+    qualityControllers:new Map(), renderScales:new Map(), updateRenderConfig() {}, broadcast() {}, sendSpeeds() {}});
+  const layout = {x:0, y:0, width:1920, height:1032};
+  assert.deepEqual(bounds, layout);
+  toggleGameMaximize(win, screen, true);
+  assert.deepEqual(bounds, workArea);
+  toggleGameMaximize(win, screen, true);
+  assert.deepEqual(bounds, layout);
 });

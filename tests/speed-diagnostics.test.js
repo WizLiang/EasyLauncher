@@ -54,3 +54,25 @@ test('a failed Wine binding still restores only previously changed instances tha
   assert.equal(await control.change(1, 23), 1);
   assert.deepEqual(commands, [['rate',23,'1']]);
 });
+
+test('a background refresh waits for the requested 1x restore before reading tab state', async () => {
+  const control = new SpeedControl({}, (...parts) => parts.join('/'), '', () => {}, true);
+  control.mode = 'tab';
+  control.entries.set(5, {contents:{isDestroyed:() => false}, rate:2, pid:15});
+  control.injected.set(15, 1000);
+  control.updateTimer = () => {};
+  const seen = [];
+  control.scanTargets = async () => { seen.push(control.getRate(5)); return true; };
+  let release, started;
+  const restoring = new Promise(resolve => { started = resolve; });
+  control.restoreKnownRate = () => { started(); return new Promise(resolve => { release = resolve; }); };
+  const change = control.set(1, 5);
+  await restoring;
+  const refresh = control.refresh();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(seen, []);
+  release(true);
+  assert.equal(await change, 1);
+  await refresh;
+  assert.deepEqual(seen, [1]);
+});

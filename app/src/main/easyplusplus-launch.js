@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { clearFittedBounds } = require('./wine-compat');
 
 const preferences = Object.freeze({
   flashQuality: 'high', renderWidth: 'auto', speedMode: 'tab', easyPlusPlusMode: true
@@ -42,6 +43,7 @@ async function openGame(context) {
       win.once('closed', closed);
     });
   }
+  clearFittedBounds(win);
   win.setFullScreen(false);
   if (win.isMinimized() || win.isMaximized()) win.restore();
   win.setContentSize(1920, 1032);

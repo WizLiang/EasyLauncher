@@ -212,9 +212,14 @@ class SpeedControl {
     this.refresh();
   }
   refresh() {
-    if (!this.stopped && (this.rate !== 1 || this.mode === 'tab')) this.scan().then(ok => {
-      if (!ok) this.log('Flash 变速未完全就绪，将稍后重试');
-    }).catch(() => this.log('Flash 进程扫描失败，将稍后重试'));
+    // Let a user-requested restore commit its new rate before a background refresh reads it.
+    const refreshIfNeeded = () => {
+      if (this.stopped || (this.rate === 1 && this.mode !== 'tab')) return;
+      return this.scan().then(ok => {
+        if (!ok) this.log('Flash 变速未完全就绪，将稍后重试');
+      });
+    };
+    return this.queue.then(refreshIfNeeded, refreshIfNeeded).catch(() => this.log('Flash 进程扫描失败，将稍后重试'));
   }
   scheduleRescans() {
     for (const timer of this.rescans) clearTimeout(timer);
