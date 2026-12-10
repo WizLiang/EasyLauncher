@@ -7,25 +7,36 @@ const { COMPLETED: PURSUIT_COMPLETED, ALREADY_HOME: PURSUIT_ALREADY_HOME, CLOSED
 const { CLOSED: TEAM_DUNGEON_CLOSED } = require('./team-dungeon');
 const { COMPLETED: RANKED_COMPLETED, CUSTOM_COMPLETED: RANKED_CUSTOM_COMPLETED } = require('./ranked-battle');
 const KEYS={'sealed-ninja':'sealedNinja','team-dungeon':'teamDungeon',abundance:'abundance','ninja-quiz':'ninjaQuiz',survival:'survival','ranked-battle':'rankedBattle',befall:'befall',wanted:'wanted','weekend-pursuit':'weekendPursuit',escort:'escort','arena-ranked':'arena','arena-casual':'arena','arena-first-win':'arena','double-arena':'arena'};
+function normalizeItem(item,seen){
+ if(item?.type==='arena')item={...item,type:item.options?.mode==='ranked'?'arena-ranked':'arena-casual',options:{}};
+ if(!item || !Object.prototype.hasOwnProperty.call(KEYS,item.type) || seen.has(item.type) || typeof item.enabled!=='boolean')throw Error('队列任务无效或重复');
+ const options=catalog.normalize(item.type,item.options);
+ seen.add(item.type);
+ return {type:item.type,enabled:item.enabled,options};
+}
 function normalizeItems(items){
  if(!Array.isArray(items) || items.length>catalog.tasks.length)throw Error('无效的任务队列');
  const seen=new Set();
- return items.map(item=>{
-  if(item?.type==='arena')item={...item,type:item.options?.mode==='ranked'?'arena-ranked':'arena-casual',options:{}};
-  if(!item || !KEYS[item.type] || seen.has(item.type) || typeof item.enabled!=='boolean')throw Error('队列任务无效或重复');
-  seen.add(item.type);return {type:item.type,enabled:item.enabled,options:catalog.normalize(item.type,item.options)};
- });
+ return items.map(item=>normalizeItem(item,seen));
+}
+function restoreItems(saved){
+ const items=[],seen=new Set();
+ for(const item of saved){
+  try{items.push(normalizeItem(item,seen));}
+  catch{continue;}
+ }
+ return items;
 }
 class DailyQueue {
  constructor(services,clock={now:Date.now,setTimeout,clearTimeout}){
   this.services=services;this.clock=clock;this.items=[];this.activity=[];this.results={};this.active=false;
   this.stopping=false;this.summary='未运行';this.revision=0;this.epoch=0;this.serial=0;this.current=null;
-  this.trustAfter=false;
+  this.trustAfter=false;this.skippedItems=0;
  }
  state(){
   this.syncProfile();
   const configurations=this.profileData?.configurations.map(({id,name})=>({id,name})) || [];
-  return JSON.parse(JSON.stringify({configurations,configurationId:this.profileData?.activeId || null,items:this.items,trustAfter:this.trustAfter,activity:this.activity,results:this.results,active:this.active,stopping:this.stopping,summary:this.summary,current:this.current?.type || null,revision:this.revision}));
+  return JSON.parse(JSON.stringify({configurations,configurationId:this.profileData?.activeId || null,items:this.items,skippedItems:this.skippedItems,trustAfter:this.trustAfter,activity:this.activity,results:this.results,active:this.active,stopping:this.stopping,summary:this.summary,current:this.current?.type || null,revision:this.revision}));
  }
  add(message,kind='info',type=null){
   const last=this.activity[this.activity.length-1];
@@ -43,10 +54,10 @@ class DailyQueue {
  }
  loadProfile(data){
   const selected=data.configurations.find(config=>config.id===data.activeId);
-  const items=normalizeItems(selected.items);
+  const items=restoreItems(selected.items);
   if(data.activeId!==this.profileData?.activeId)this.summary='未运行';
   this.profileData=data;
-  this.setPlan(items,selected.options?.trustAfter===true);
+  this.setPlan(items,selected.options?.trustAfter===true,selected.items.length-items.length);
  }
  syncProfile(){
   if(!this.profile || this.active || this.stopping)return;
@@ -57,7 +68,8 @@ class DailyQueue {
   this.syncProfile();
   if(expectedId!==undefined && expectedId!==this.profileData?.activeId)throw Error('当前配置已切换，请重试');
  }
- setPlan(items,trustAfter){
+ setPlan(items,trustAfter,skippedItems=0){
+  this.skippedItems=skippedItems;
   this.trustAfter=trustAfter;
   this.items=items;this.results={};this.current=null;this.revision++;
  }
@@ -101,7 +113,6 @@ class DailyQueue {
    }else throw Error('不支持的配置操作');
   }
   const data={activeId,configurations};
-  if(activeId!==this.profileData.activeId)normalizeItems(configurations.find(config=>config.id===activeId).items);
   this.profile.store.writeProfile(this.profile.key,data);
   if(activeId===this.profileData.activeId){this.profileData=data;this.revision++;}
   else this.loadProfile(data);
