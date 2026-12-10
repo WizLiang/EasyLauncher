@@ -120,7 +120,7 @@ npm run check
 python3 scripts/delta/build.py /path/to/EasyLauncher-1.4.1-x64.zip dist/EasyLauncher-1.4.1-update.zip
 ```
 
-发布前请复核相对 1.4.1 新增代码与资源的授权范围，实测首次更新与跨版本更新；推送版本标签后，在 GitHub Actions 中手动触发 **Prepare release draft** 工作流创建草稿并上传增量 ZIP。开发流程与代码审查规范详见 [开发与审查指南 (AGENTS.md)](AGENTS.md)。
+发布前请复核相对 1.4.1 新增代码与资源的授权范围，实测首次更新与跨版本更新；推送版本标签后，在 GitHub Actions 中手动触发 **Prepare release draft** 工作流（该工作流仅创建 Release 草稿，不自动构建或上传附件），再由维护者将本地构建好的增量 ZIP 手动附到该 GitHub Release 草稿后发布。开发流程与代码审查规范详见 [开发与审查指南 (AGENTS.md)](AGENTS.md)。
 
 ## 项目声明与使用须知
 
