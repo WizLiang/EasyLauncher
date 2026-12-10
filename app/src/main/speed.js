@@ -56,18 +56,27 @@ class SpeedControl {
     if (this.mode === 'global') { const result = await this.applyRate(rate); this.onUpdate(); return result; }
     const entry = this.entries.get(id);
     if (!entry || entry.contents.isDestroyed()) throw new Error('请先选择一个已打开的游戏标签');
+    let scanError;
     if (this.scanTask) {
       try { await this.scanTask; }
       catch (error) {
         if (!(this.wine && rate === 1 && entry.pid && this.injected.has(entry.pid))) throw error;
+        scanError = error;
       }
     }
     if (this.wine && rate === 1 && entry.pid && this.injected.has(entry.pid)) {
-      if (this.entries.get(id) !== entry || entry.contents.isDestroyed()) throw new Error('游戏标签已关闭');
-      if (this.hasOtherDemand(entry.pid, this.targets(), entry)) {
+      const pid = entry.pid, token = entry.token;
+      if (this.hasUnboundDemand(this.targets())) {
+        if (scanError) throw scanError;
+        await this.resolveBindings();
+      }
+      if (this.entries.get(id) !== entry || entry.contents.isDestroyed() || entry.pid !== pid || entry.token !== token) {
+        throw new Error('游戏标签已关闭或正在重新加载，请稍后重试');
+      }
+      if (this.hasUnboundDemand(this.targets()) || [...this.entries.values()].some(other => other !== entry && other.pid === pid && other.rate !== 1)) {
         throw new Error('其他标签仍可能使用这个 Flash 进程，请在标签就绪后再单独还原倍率');
       }
-      if (!await this.restoreKnownRate(entry.pid)) throw new Error('未能确认并还原当前标签的原倍率，请稍后重试');
+      if (!await this.restoreKnownRate(pid)) throw new Error('未能确认并还原当前标签的原倍率，请稍后重试');
       entry.rate = 1;
       this.updateTimer(); this.onUpdate(); return 1;
     }
@@ -131,23 +140,18 @@ class SpeedControl {
       if(ids && !ids.has(entry.contents.id))continue;
       if (entry.pid && pids.has(entry.pid)) continue;
       entry.pid = null;
-      entry.restoreExclusions = null;
       const token=entry.token;
       if (!await this.mark(entry)) continue;
       if(entry.token!==token || !this.entries.has(entry.contents.id))throw new Error('标签正在重新加载，请稍后重试');
       const matches = [];
-      const restoreExclusions = this.wine ? new Map() : null;
       let failedChecks = 0;
       for (const pid of pids) {
         const state = await this.run(['identify',String(pid),String(process.pid),token],true);
         if (!state) failedChecks++;
         else if (state.found) matches.push(pid);
-        else if (restoreExclusions && this.injected.has(pid)) restoreExclusions.set(pid, this.injected.get(pid));
       }
       if(entry.token!==token || !this.entries.has(entry.contents.id))throw new Error('标签正在重新加载，请稍后重试');
       if (this.wine && (failedChecks || matches.length !== 1)) {
-        // Only a definite negative for the same instance can permit a rollback while this tab is unbound.
-        entry.restoreExclusions = restoreExclusions;
         throw new Error('Wine 无法确认标签的 Flash 进程（候选 '+pids.size+'，检查失败 '+failedChecks+'，匹配 '+matches.length+'），未应用倍速');
       }
       if (matches.length !== 1) throw new Error('无法确认标签的 Flash 进程，未修改任何其他标签，请稍后重试');
@@ -161,13 +165,8 @@ class SpeedControl {
       /^(ppapi plugin|pepper plugin)$/i.test(m.type)).map(m => [m.pid, m.creationTime]));
   }
   targets() { return new Set(this.pluginInstances().keys()); }
-  hasOtherDemand(pid, pids, except) {
-    const created = this.injected.get(pid);
-    return [...this.entries.values()].some(entry => {
-      if (entry === except || entry.rate === 1) return false;
-      if (entry.pid && pids.has(entry.pid)) return entry.pid === pid;
-      return !Number.isFinite(created) || entry.restoreExclusions?.get(pid) !== created;
-    });
+  hasUnboundDemand(pids) {
+    return [...this.entries.values()].some(entry => entry.rate !== 1 && !pids.has(entry.pid));
   }
   async restoreKnownRate(pid) {
     const created = this.injected.get(pid);
@@ -211,7 +210,7 @@ class SpeedControl {
         entry.ready = entry.api.sendCommand('Runtime.enable').catch(()=>{});
       } catch (_) { entry.ready = Promise.resolve(); }
     }
-    const invalidate = () => {if(entry){entry.pid=null;entry.restoreExclusions=null;entry.token='ELTAB_'+crypto.randomBytes(16).toString('hex');}};
+    const invalidate = () => {if(entry){entry.pid=null;entry.token='ELTAB_'+crypto.randomBytes(16).toString('hex');}};
     const ready = () => { invalidate(); this.refresh(); this.scheduleRescans(); this.onUpdate(); };
     contents.on('dom-ready', ready);
     contents.on('did-frame-navigate',invalidate);
@@ -259,23 +258,10 @@ class SpeedControl {
     const instances = this.pluginInstances(), pids = new Set(instances.keys());
     for (const pid of this.injected.keys()) if (!pids.has(pid)) { this.injected.delete(pid); this.applied.delete(pid); }
     if (!this.available()) return this.rate === 1;
-    if(this.mode==='tab' && [...this.entries.values()].some(e=>e.rate!==1 && (!e.pid || !pids.has(e.pid)))) {
-      try {
-        await this.resolveBindings();
-        if (this.wine && [...this.entries.values()].some(entry => entry.rate !== 1 && !pids.has(entry.pid))) {
-          throw new Error('Wine 尚未确认所有变速标签，请在标签就绪后重试');
-        }
-      }
-      catch (error) {
-        if (this.wine) {
-          for (const [pid, rate] of this.applied) {
-            if (rate !== 1 && !this.hasOtherDemand(pid, pids)) {
-              await this.restoreKnownRate(pid);
-            }
-          }
-        }
-        throw error;
-      }
+    if (this.mode === 'tab' && this.hasUnboundDemand(pids)) {
+      await this.resolveBindings();
+      // A partial Flash marker cannot prove that a running tab has stopped using an instance.
+      if (this.wine && this.hasUnboundDemand(pids)) throw new Error('Wine 尚未确认所有变速标签，请在标签就绪后重试');
     }
     const rates = new Map([...pids].map(pid=>[pid,this.mode==='global'?this.rate:1]));
     if (this.mode==='tab') {
