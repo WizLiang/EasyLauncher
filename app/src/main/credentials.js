@@ -6,6 +6,9 @@ const IDENTITY = new Set(['uin', 'p_uin', 'pt2gguin', 'luin', 'ptui_loginuin', '
 const TICKET_NAMES = new Set(['skey', 'uin', 'p_uin', 'p_skey', 'pt2gguin', 'luin', 'ptui_loginuin',
   'openid', 'access_token', 'openkey', 'pf', 'pfkey']);
 const EXPIRY_COOKIE_NAMES = new Set(['openid', 'access_token', 'uin', 'skey', 'p_skey']);
+function gameAuthCookie(cookie) {
+  return cookie && /^\.?(?:(?:game\.)?huoying\.)?qq\.com$/i.test(cookie.domain || '');
+}
 function normalizeUin(value) {
   const raw = String(value === undefined ? '' : value).trim().replace(/^o/i, '');
   if (!/^\d+$/.test(raw)) return '';
@@ -58,7 +61,7 @@ function ticketDeadline(ticket) {
   const deadlines = [ticket.savedAt + MAX_CREDENTIAL_TTL];
   if (Number.isFinite(ticket.expiresAt) && ticket.expiresAt > 0) deadlines.push(ticket.expiresAt);
   for (const cookie of ticket.cookies || []) {
-    if (cookie && EXPIRY_COOKIE_NAMES.has(cookie.name) && Number.isFinite(cookie.expirationDate) && cookie.expirationDate > 0) {
+    if (gameAuthCookie(cookie) && EXPIRY_COOKIE_NAMES.has(cookie.name) && Number.isFinite(cookie.expirationDate) && cookie.expirationDate > 0) {
       deadlines.push(cookie.expirationDate);
     }
   }
@@ -72,7 +75,7 @@ function isTicketExpired(ticket, now = Date.now() / 1000) {
 
 function loginSessionFingerprint(ticket) {
   if (!ticket) return '';
-  const token = (Array.isArray(ticket.cookies) && ticket.cookies.find(c => c && c.name === 'access_token' && c.value)?.value) || '';
+  const token = (Array.isArray(ticket.cookies) && ticket.cookies.find(c => gameAuthCookie(c) && c.name === 'access_token' && c.value)?.value) || '';
   const raw = token ? 'qc:' + token : (ticket.skey ? 'qq:' + ticket.skey : '');
   return raw ? crypto.createHash('sha256').update(raw).digest('hex') : '';
 }
@@ -92,7 +95,7 @@ async function applyTicket(session, ticket, qq, now = Date.now() / 1000) {
     ['.ptlogin2.qq.com', 'pt2gguin', 'o' + padded], ['.qq.com', 'uin', 'o0' + padded],
     ['.qq.com', 'p_uin', 'o' + padded], ['.qq.com', 'pt2gguin', 'o' + padded], ['.qq.com', 'skey', ticket.skey]
   ];
-  const pSkey = cookies.find(cookie => cookie.name === 'p_skey');
+  const pSkey = cookies.find(cookie => gameAuthCookie(cookie) && cookie.name === 'p_skey');
   if (pSkey) defaults.push(['.qq.com', 'p_skey', pSkey.value]);
   for (const [domain, name, value] of defaults) {
     if (!cookies.some(cookie => cookie.name === name && cookie.domain.replace(/^\./, '') === domain.slice(1))) {
@@ -111,6 +114,7 @@ async function applyTicket(session, ticket, qq, now = Date.now() / 1000) {
     if (cookie.domain.startsWith('.')) details.domain = cookie.domain;
     const rawExpiry = cookie.expirationDate || ticket.expiresAt;
     const expiry = rawExpiry > 0 ? Math.min(rawExpiry, hardCap) : 0;
+    if (expiry && expiry <= now) continue;
     if (expiry > now) details.expirationDate = expiry;
     try {
       await session.cookies.set(details);

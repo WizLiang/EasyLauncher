@@ -135,14 +135,6 @@ function start({ app, paths, settings, resource }) {
     qqClearGenerations.set(qq, next);
     return next;
   }
-  function cancelDeferredQqClears(qq) {
-    const normalized = normalizeUin(qq);
-    if (!normalized) return;
-    bumpQqGeneration(normalized);
-    for (const [ses, entry] of deferredSessionClears) {
-      if (entry.qq === normalized) deferredSessionClears.delete(ses);
-    }
-  }
   function schedulePartitionClearRetry() {
     if (quitting || !accounts || partitionRetryTimer || !accounts.pendingClears.length) return;
     partitionRetryTimer = setTimeout(() => {
@@ -174,6 +166,10 @@ function start({ app, paths, settings, resource }) {
       const ses = session.fromPartition(partition);
       const clearTask = (preparingSessions.get(ses) || Promise.resolve()).catch(() => {}).then(async () => {
         if (qqClearGenerations.get(normalized) !== gen) return;
+        if (!accounts.shouldClearPartition(normalized, partition)) {
+          deferredSessionClears.delete(ses);
+          return;
+        }
         if (isSessionActive(ses)) {
           deferredSessionClears.set(ses, { qq: normalized, gen });
           allCleared = false;
@@ -915,7 +911,7 @@ function start({ app, paths, settings, resource }) {
       if (target && (!expectedPartition || partition !== expectedPartition)) throw new Error('目标区服已变化，请重新选择');
       if (partition !== expectedPartition && !/^tab-\d+-[\w-]+$/.test(partition || '')) return { url: fallback, fallback };
       const ses = session.fromPartition(partition);
-      sessionIdentities.set(ses, { qq });
+      sessionIdentities.set(ses, { qq, partition });
       const prepare = (preparingSessions.get(ses) || Promise.resolve()).catch(() => {}).then(() => {
         const current = accounts.find(accountId);
         if (!current || current.qq !== account.qq || current.zoneId !== account.zoneId) return { url: fallback };
@@ -1059,7 +1055,9 @@ function start({ app, paths, settings, resource }) {
           }
           schedulePurgeBroadcast();
         },
-        onLoginSaved: qq => cancelDeferredQqClears(qq)
+        onLoginSaved: qq => {
+          if (accounts.pendingClears.includes(qq)) purgeQqPartitions(qq).catch(() => schedulePartitionClearRetry());
+        }
       }
     );
     if (accounts.initialPurgedQQs.length) {

@@ -9,9 +9,8 @@ const {
 } = require('./credentials');
 
 const id = () => crypto.randomBytes(12).toString('hex');
-const usable = (ticket, now) => ticket && !isTicketExpired(ticket, now);
 const groupNameKey = name => name.normalize('NFKC').toLowerCase();
-const MAX_SESSION_HISTORY_PER_QQ = 16;
+
 
 class Accounts {
   constructor(vault, loginStatus = () => false, options = {}) {
@@ -20,9 +19,10 @@ class Accounts {
     this.now = options.now || (() => Date.now() / 1000);
     this.onPurge = typeof options.onPurge === 'function' ? options.onPurge : null;
     this.onLoginSaved = typeof options.onLoginSaved === 'function' ? options.onLoginSaved : null;
-    this.sessionHistory = new Map();
+
     this.initialPurgedQQs = [];
     const saved = vault.read();
+    this.sessionHistory = new Map(Object.entries(saved.sessionHistory || {}).map(([qq, entries]) => [qq, new Map(Object.entries(entries))]));
     const current = !Array.isArray(saved) && saved && [2, 3, 4].includes(saved.format);
     const list = current ? saved.accounts : saved;
     if (!Array.isArray(list)) throw new Error('账号数据格式错误');
@@ -48,14 +48,15 @@ class Accounts {
       if (normalized !== entry) loginChanged = true;
       if (isTicketExpired(normalized, now)) {
         loginChanged = true;
-        this.recordSession(qq, normalized, normalized.savedAt, true);
+        this.recordSession(this.sessionHistory, qq, normalized, true);
         this.initialPurgedQQs.push(qq);
         pendingSet.add(qq);
       } else {
         qqLogins[qq] = normalized;
-        this.recordSession(qq, normalized, normalized.savedAt, false);
+        this.recordSession(this.sessionHistory, qq, normalized, false);
       }
     }
+    const migratedZones = new Map();
     const migrated = list.flatMap(a => {
       if (!a || typeof a.qq !== 'string' || !a.id) throw new Error('账号条目格式错误');
       // Old cards have no password-change timestamps. Keep the first nonempty
@@ -72,14 +73,24 @@ class Accounts {
         const qq = normalizeUin(a.qq);
         const rawTicket = saved.format === 3 && qq && sharedTicket(a.directLogin, zone);
         const ticket = rawTicket ? { ...rawTicket, savedAt: Number.isFinite(rawTicket.savedAt) && rawTicket.savedAt > 0 ? rawTicket.savedAt : stampedNow } : null;
-        if (ticket && (!qqLogins[qq] || (!usable(qqLogins[qq], now) && usable(ticket, now))) && usable(ticket, now)) {
-          qqLogins[qq] = { ...ticket, revision: id() };
-          this.recordSession(qq, ticket, ticket.savedAt, false);
+        if (ticket) {
+          const expired = isTicketExpired(ticket, now);
+          this.recordSession(this.sessionHistory, qq, ticket, expired);
+          if (expired) {
+            pendingSet.add(qq);
+          } else {
+            if (!qqLogins[qq]) qqLogins[qq] = { ...ticket, revision: id() };
+            if (!migratedZones.has(qq)) migratedZones.set(qq, new Set());
+            migratedZones.get(qq).add(zone);
+          }
         }
         delete next.credentials; delete next.credential; delete next.qqPwd; delete next.directLogin;
         return next;
       });
     });
+    for (const [qq, zones] of migratedZones) {
+      if (pendingSet.has(qq)) qqLogins[qq].protectedZones = [...zones];
+    }
     this.items = list;
     this.passwords = passwords;
     this.qqLogins = qqLogins;
@@ -92,21 +103,18 @@ class Accounts {
     }
   }
 
-  recordSession(qq, ticket, savedAt, revoked = false) {
+  recordSession(history, qq, ticket, revoked) {
     const fp = loginSessionFingerprint(ticket);
     if (!qq || !fp) return;
-    let map = this.sessionHistory.get(qq);
-    if (!map) {
-      map = new Map();
-      this.sessionHistory.set(qq, map);
-    }
+    const map = new Map(history.get(qq));
     const previous = map.get(fp);
-    const origin = previous ? previous.savedAt : savedAt;
-    map.delete(fp);
-    map.set(fp, { savedAt: origin, revoked: Boolean(revoked || previous?.revoked) });
-    while (map.size > MAX_SESSION_HISTORY_PER_QQ) {
-      map.delete(map.keys().next().value);
-    }
+    map.set(fp, { savedAt: Math.min(previous?.savedAt || ticket.savedAt, ticket.savedAt), revoked: Boolean(revoked || previous?.revoked) });
+    history.set(qq, map);
+  }
+
+  shouldClearPartition(qq, partition) {
+    if (!this.pendingClears.includes(qq)) return false;
+    return !(this.qqLogins[qq]?.protectedZones || []).some(zone => partition === 'persist:qq-' + qq + '-zone-' + zone);
   }
 
   withPendingClears(added = [], removed = []) {
@@ -142,9 +150,6 @@ class Accounts {
     if (!purgedEntries.length) return [];
     const purgedQQs = purgedEntries.map(([qq]) => qq);
     this.commit(this.items, this.passwords, nextLogins, this.groups, this.withPendingClears(purgedQQs));
-    for (const [qq, ticket] of purgedEntries) {
-      this.recordSession(qq, ticket, ticket.savedAt, true);
-    }
     if (this.onPurge) this.onPurge(purgedQQs);
     return purgedQQs;
   }
@@ -186,7 +191,16 @@ class Accounts {
     const normalizedPending = [...new Set((pendingClears || []).map(normalizeUin).filter(Boolean))];
     const payload = { format: 4, accounts: items, passwords: retainedPasswords, qqLogins: retainedLogins, groups };
     if (normalizedPending.length) payload.pendingClears = normalizedPending;
+    const history = new Map(this.sessionHistory);
+    for (const [qq, ticket] of Object.entries(this.qqLogins)) {
+      if (!retainedLogins[qq]) this.recordSession(history, qq, ticket, true);
+    }
+    for (const [qq, ticket] of Object.entries(retainedLogins)) {
+      if (this.qqLogins[qq] !== ticket) this.recordSession(history, qq, ticket, false);
+    }
+    if (history.size) payload.sessionHistory = Object.fromEntries([...history].map(([qq, entries]) => [qq, Object.fromEntries(entries)]));
     this.vault.write(payload);
+    this.sessionHistory = history;
     this.items = items;
     this.passwords = retainedPasswords;
     this.qqLogins = retainedLogins;
@@ -224,10 +238,8 @@ class Accounts {
     const remaining = this.items.filter(a => a.id !== key);
     const qq = target ? normalizeUin(target.qq) : '';
     const isOrphanedQq = Boolean(qq && !remaining.some(a => normalizeUin(a.qq) === qq));
-    const existingTicket = isOrphanedQq ? this.qqLogins[qq] : null;
     const nextPending = isOrphanedQq ? this.withPendingClears([qq]) : this.pendingClears;
     this.commit(remaining, this.passwords, this.qqLogins, this.groups, nextPending);
-    if (existingTicket) this.recordSession(qq, existingTicket, existingTicket.savedAt, true);
     return isOrphanedQq ? qq : '';
   }
 
@@ -295,7 +307,6 @@ class Accounts {
       const qqLogins = { ...this.qqLogins };
       delete qqLogins[qq];
       this.commit(this.items, this.passwords, qqLogins, this.groups, this.withPendingClears([qq]));
-      if (existing) this.recordSession(qq, existing, existing.savedAt, true);
     }
     return qq || true;
   }
@@ -308,11 +319,10 @@ class Accounts {
     const qqLogins = { ...this.qqLogins };
     delete qqLogins[qq];
     this.commit(this.items, this.passwords, qqLogins, this.groups, this.withPendingClears([qq]));
-    this.recordSession(qq, ticket, ticket.savedAt, true);
     return qq;
   }
 
-  rememberLogin(qq, zone, zoneName, ticket) {
+  rememberLogin(qq, zone, zoneName, ticket, partition = '') {
     qq = normalizeUin(qq); zone = String(zone);
     if (!qq || !/^\d{1,8}$/.test(zone)) throw new Error('登录身份或区服无效');
     const now = Math.floor(this.now());
@@ -331,10 +341,14 @@ class Accounts {
       zoneId: zone, lastZoneId: zone, zoneName: String(zoneName || (previous && previous.zoneName) || zone).slice(0, 80) };
     const items = previous ? this.items.map(card => card === previous ? next : card) : [...this.items, next];
     const qqLogins = validTicket ? { ...this.qqLogins, [qq]: validTicket } : this.qqLogins;
-    const nextPending = validTicket ? this.withPendingClears([], [qq]) : this.pendingClears;
-    this.commit(items, this.passwords, qqLogins, this.groups, nextPending);
+    if (validTicket && this.pendingClears.includes(qq)) {
+      const protectedZones = new Set(this.qqLogins[qq]?.protectedZones);
+      const prefix = 'persist:qq-' + qq + '-zone-';
+      if (partition.startsWith(prefix) && /^\d{1,8}$/.test(partition.slice(prefix.length))) protectedZones.add(partition.slice(prefix.length));
+      validTicket.protectedZones = [...protectedZones];
+    }
+    this.commit(items, this.passwords, qqLogins, this.groups);
     if (validTicket) {
-      this.recordSession(qq, validTicket, savedAt, false);
       if (this.onLoginSaved) this.onLoginSaved(qq);
     }
     return true;

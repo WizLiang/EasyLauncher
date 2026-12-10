@@ -237,7 +237,7 @@ test('Multi-tab cross-session A -> B -> A retains session A original savedAt and
   assert.equal(serializedHistory.includes('SECRET_SESSION_B'), false);
 });
 
-test('Pending partition clears survive restarts and are acknowledged or cancelled on fresh login', () => {
+test('Pending partition clears survive restarts and protect only the freshly authenticated partition', () => {
   let currentNow = 1_800_000_000;
   const savedLogins = [];
   const vault = createMemoryVault();
@@ -267,10 +267,59 @@ test('Pending partition clears survive restarts and are acknowledged or cancelle
   assert.deepEqual(restarted.pendingClears, []);
   assert.equal(vault.read().pendingClears, undefined);
 
-  // 手动清除产生待清理记录后，若用户又重新完成新登录，自动取消旧待清理记录
   restarted.clearLogin(card.id, '10');
-  assert.deepEqual(restarted.pendingClears, ['123456789']);
-  const ticket2 = buildOfficial7DayTicket('123456789', '10', currentNow, 'DURABLE_2');
-  restarted.rememberLogin('123456789', '10', '十区', ticket2);
-  assert.deepEqual(restarted.pendingClears, []);
+  const ticket2 = buildOfficial7DayTicket('123456789', '20', currentNow, 'DURABLE_2');
+  const fresh = 'persist:qq-123456789-zone-20';
+  const stale = 'persist:qq-123456789-zone-10';
+  restarted.rememberLogin('123456789', '20', '二区', ticket2, fresh);
+  const resumed = new Accounts(vault, () => false, { now: () => currentNow });
+  assert.equal(resumed.shouldClearPartition('123456789', stale), true);
+  assert.equal(resumed.shouldClearPartition('123456789', fresh), false);
+  resumed.clearLogin(card.id, '10');
+  assert.equal(resumed.shouldClearPartition('123456789', fresh), true);
+});
+
+test('format 3 migration queues expired sessions and preserves the valid zone on restart', () => {
+  const now = 1_800_000_000;
+  const qq = '123456789';
+  const legacyCard = (zoneId, time) => ({
+    id: zoneId, qq, zoneId,
+    directLogin: { ...buildOfficial7DayTicket(qq, zoneId, time, zoneId), savedAt: time }
+  });
+  const vault = createMemoryVault({ format: 3, accounts: [legacyCard('1', now - 6 * DAY), legacyCard('2', now)] });
+  new Accounts(vault, undefined, { now: () => now });
+  const accounts = new Accounts(vault, undefined, { now: () => now });
+  assert.ok(accounts.loginFor(qq));
+  assert.equal(accounts.shouldClearPartition(qq, 'persist:qq-123456789-zone-1'), true);
+  assert.equal(accounts.shouldClearPartition(qq, 'persist:qq-123456789-zone-2'), false);
+});
+
+test('old and revoked session fingerprints survive replacement and restart', () => {
+  const start = 1_800_000_000;
+  let now = start;
+  const vault = createMemoryVault();
+  const open = () => new Accounts(vault, undefined, { now: () => now });
+  const qq = '123456789';
+  const a = buildOfficial7DayTicket(qq, '1', now, 'FIRST');
+  const accounts = open();
+  accounts.rememberLogin(qq, '1', '', a);
+  now += 3 * DAY;
+  accounts.rememberLogin(qq, '2', '', buildOfficial7DayTicket(qq, '2', now, 'SECOND'));
+  now += DAY;
+  const resumed = open();
+  resumed.rememberLogin(qq, '1', '', a);
+  assert.equal(resumed.loginFor(qq).savedAt, start);
+  resumed.clearLogin(resumed.findZone(qq, '1').id, '1');
+  assert.equal(open().rememberLogin(qq, '1', '', a), false);
+  assert.equal(JSON.stringify(vault.read().sessionHistory).includes('FIRST'), false);
+});
+
+test('unrelated QQ subdomains do not shorten the game session', () => {
+  const now = 1_800_000_000;
+  const qq = '123456789';
+  const ticket = buildOfficial7DayTicket(qq, '1', now);
+  const accounts = new Accounts(createMemoryVault(), undefined, { now: () => now });
+  ticket.cookies.push({ name: 'p_skey', domain: '.qzone.qq.com', value: 'OTHER', expirationDate: now + 3600 });
+  accounts.rememberLogin(qq, '1', '', ticket);
+  assert.equal(accounts.nextLoginExpiry(), now + 5 * DAY);
 });
