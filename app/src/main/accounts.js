@@ -23,6 +23,7 @@ class Accounts {
     this.initialPurgedQQs = [];
     const saved = vault.read();
     this.sessionHistory = new Map(Object.entries(saved.sessionHistory || {}).map(([qq, entries]) => [qq, new Map(Object.entries(entries))]));
+    this.partitionDeadlines = { ...saved.partitionDeadlines };
     const current = !Array.isArray(saved) && saved && [2, 3, 4].includes(saved.format);
     const list = current ? saved.accounts : saved;
     if (!Array.isArray(list)) throw new Error('账号数据格式错误');
@@ -79,6 +80,7 @@ class Accounts {
           if (expired) {
             pendingSet.add(qq);
           } else {
+            this.partitionDeadlines[`persist:qq-${qq}-zone-${zone}`] = ticketDeadline(ticket);
             if (!qqLogins[qq]) qqLogins[qq] = { ...ticket, revision: id() };
             if (!migratedZones.has(qq)) migratedZones.set(qq, new Set());
             migratedZones.get(qq).add(zone);
@@ -112,8 +114,25 @@ class Accounts {
     history.set(qq, map);
   }
 
+  revokePartitionDeadlines(qq) {
+    const deadlines = { ...this.partitionDeadlines };
+    for (const partition of Object.keys(deadlines)) {
+      if (partition.startsWith('persist:qq-' + qq + '-zone-')) deadlines[partition] = 0;
+    }
+    return deadlines;
+  }
+
+  get pendingPartitionOwners() {
+    const owners = new Set(this.pendingClears);
+    for (const [partition, deadline] of Object.entries(this.partitionDeadlines)) {
+      if (deadline === 0) owners.add(partition.split('-')[1]);
+    }
+    return [...owners];
+  }
+
   shouldClearPartition(qq, partition) {
-    if (!this.pendingClears.includes(qq)) return false;
+    if (this.partitionDeadlines[partition] === 0) return true;
+    if (this.partitionDeadlines[partition] > this.now() || !this.pendingClears.includes(qq)) return false;
     return !(this.qqLogins[qq]?.protectedZones || []).some(zone => partition === 'persist:qq-' + qq + '-zone-' + zone);
   }
 
@@ -132,8 +151,14 @@ class Accounts {
 
   acknowledgeClear(qq) {
     const normalized = normalizeUin(qq);
-    if (!normalized || !this.pendingClears.includes(normalized)) return false;
-    this.commit(this.items, this.passwords, this.qqLogins, this.groups, this.withPendingClears([], [normalized]));
+    if (!normalized || !this.pendingPartitionOwners.includes(normalized)) return false;
+    const deadlines = { ...this.partitionDeadlines };
+    for (const partition of Object.keys(deadlines)) {
+      if (partition.startsWith('persist:qq-' + normalized + '-zone-') && this.shouldClearPartition(normalized, partition)) {
+        delete deadlines[partition];
+      }
+    }
+    this.commit(this.items, this.passwords, this.qqLogins, this.groups, this.withPendingClears([], [normalized]), this.sessionHistory, deadlines);
     return true;
   }
 
@@ -147,16 +172,28 @@ class Accounts {
         nextLogins[qq] = ticket;
       }
     }
-    if (!purgedEntries.length) return [];
     const purgedQQs = purgedEntries.map(([qq]) => qq);
-    this.commit(this.items, this.passwords, nextLogins, this.groups, this.withPendingClears(purgedQQs));
-    if (this.onPurge) this.onPurge(purgedQQs);
-    return purgedQQs;
+    const affected = new Set(purgedQQs);
+    const deadlines = { ...this.partitionDeadlines };
+    for (const [partition, deadline] of Object.entries(deadlines)) {
+      if (deadline > 0 && deadline <= now) {
+        deadlines[partition] = 0;
+        affected.add(partition.split('-')[1]);
+      }
+    }
+    if (!affected.size) return [];
+    this.commit(this.items, this.passwords, nextLogins, this.groups, this.withPendingClears(purgedQQs), this.sessionHistory, deadlines);
+    const owners = [...affected];
+    if (this.onPurge) this.onPurge(owners);
+    return owners;
   }
 
   nextLoginExpiry(now = this.now()) {
     this.purgeExpiredLogins(now);
     const deadlines = Object.values(this.qqLogins).map(ticket => ticketDeadline(ticket)).filter(d => d > now);
+    for (const deadline of Object.values(this.partitionDeadlines)) {
+      if (deadline > now) deadlines.push(deadline);
+    }
     return deadlines.length ? Math.min(...deadlines) : 0;
   }
 
@@ -183,7 +220,7 @@ class Accounts {
     return this.qqLogins[normalizeUin(qq)];
   }
 
-  commit(items, passwords = this.passwords, qqLogins = this.qqLogins, groups = this.groups, pendingClears = this.pendingClears, sessionHistory = this.sessionHistory) {
+  commit(items, passwords = this.passwords, qqLogins = this.qqLogins, groups = this.groups, pendingClears = this.pendingClears, sessionHistory = this.sessionHistory, partitionDeadlines = this.partitionDeadlines) {
     const owners = new Set(items.map(card => card.qq));
     const loginOwners = new Set([...owners].map(normalizeUin));
     const retainedPasswords = Object.fromEntries(Object.entries(passwords).filter(([qq]) => owners.has(qq)));
@@ -199,7 +236,9 @@ class Accounts {
       if (this.qqLogins[qq] !== ticket) this.recordSession(history, qq, ticket, false);
     }
     if (history.size) payload.sessionHistory = Object.fromEntries([...history].map(([qq, entries]) => [qq, Object.fromEntries(entries)]));
+    if (Object.keys(partitionDeadlines).length) payload.partitionDeadlines = partitionDeadlines;
     this.vault.write(payload);
+    this.partitionDeadlines = partitionDeadlines;
     this.sessionHistory = history;
     this.items = items;
     this.passwords = retainedPasswords;
@@ -239,7 +278,8 @@ class Accounts {
     const qq = target ? normalizeUin(target.qq) : '';
     const isOrphanedQq = Boolean(qq && !remaining.some(a => normalizeUin(a.qq) === qq));
     const nextPending = isOrphanedQq ? this.withPendingClears([qq]) : this.pendingClears;
-    this.commit(remaining, this.passwords, this.qqLogins, this.groups, nextPending);
+    this.commit(remaining, this.passwords, this.qqLogins, this.groups, nextPending, this.sessionHistory,
+      isOrphanedQq ? this.revokePartitionDeadlines(qq) : this.partitionDeadlines);
     return isOrphanedQq ? qq : '';
   }
 
@@ -316,7 +356,7 @@ class Accounts {
     if (newlyRevoked || this.qqLogins[qq] || !this.pendingClears.includes(qq)) {
       const qqLogins = { ...this.qqLogins };
       delete qqLogins[qq];
-      this.commit(this.items, this.passwords, qqLogins, this.groups, this.withPendingClears([qq]), history);
+      this.commit(this.items, this.passwords, qqLogins, this.groups, this.withPendingClears([qq]), history, this.revokePartitionDeadlines(qq));
     }
     return qq;
   }
@@ -328,7 +368,7 @@ class Accounts {
     if (!ticket || ticket.revision !== revision) return false;
     const qqLogins = { ...this.qqLogins };
     delete qqLogins[qq];
-    this.commit(this.items, this.passwords, qqLogins, this.groups, this.withPendingClears([qq]));
+    this.commit(this.items, this.passwords, qqLogins, this.groups, this.withPendingClears([qq]), this.sessionHistory, this.revokePartitionDeadlines(qq));
     return qq;
   }
 
@@ -357,7 +397,12 @@ class Accounts {
       if (partition.startsWith(prefix) && /^\d{1,8}$/.test(partition.slice(prefix.length))) protectedZones.add(partition.slice(prefix.length));
       validTicket.protectedZones = [...protectedZones];
     }
-    this.commit(items, this.passwords, qqLogins, this.groups);
+    let deadlines = this.partitionDeadlines;
+    const prefix = 'persist:qq-' + qq + '-zone-';
+    if (validTicket && partition.startsWith(prefix) && /^\d{1,8}$/.test(partition.slice(prefix.length))) {
+      deadlines = { ...deadlines, [partition]: ticketDeadline(validTicket) };
+    }
+    this.commit(items, this.passwords, qqLogins, this.groups, this.pendingClears, this.sessionHistory, deadlines);
     if (validTicket) {
       if (this.onLoginSaved) this.onLoginSaved(qq);
     }
