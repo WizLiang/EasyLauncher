@@ -23,7 +23,7 @@ window.EasyDailyPanel=(()=>{
      <div class="daily-plan-heading"><h3>执行计划 <span class="daily-plan-count">0 项</span></h3><button type="button" class="daily-add-toggle" aria-expanded="false">＋ 添加任务</button></div>
      <label class="daily-trust-option" title="使用游戏内已配置的托管项目；当日首次托管可能消耗1张已有托管卡，不自动购买。"><input type="checkbox" class="daily-trust"> 完成后进入游戏托管</label>
      <div class="daily-shelf" hidden><h4>可用任务</h4><div class="daily-shelf-cards"></div></div>
-     <div class="daily-list"></div><p class="daily-error" role="alert" hidden></p>
+     <div class="daily-list"></div><p class="daily-profile-warning" role="status" hidden></p><p class="daily-error" role="alert" hidden></p>
     </section>
     <aside class="daily-monitor" aria-label="运行监控">
      <div class="daily-run-controls"><p class="daily-run-status" role="status">正在读取队列…</p><div class="daily-run-buttons"><button type="button" class="daily-run" disabled>▷ 开始运行</button><button type="button" class="daily-stop" disabled>停止</button></div></div>
@@ -42,6 +42,9 @@ window.EasyDailyPanel=(()=>{
   function render(){
    const items=state?.items || [],disabled=locked();
    const canEdit=!!state?.configurationId && !disabled;
+   const warning=query('.daily-profile-warning');
+   warning.hidden=!state?.skippedItems;
+   warning.textContent=state?.skippedItems?'已跳过 '+state.skippedItems+' 项无效或重复任务。修改执行计划后将保存当前列表。':'';
    renderConfigurations(disabled);
    query('.daily-trust').checked=!!state?.trustAfter;query('.daily-trust').disabled=!canEdit;
    query('.daily-plan-count').textContent=items.length+' 项';
@@ -148,7 +151,7 @@ window.EasyDailyPanel=(()=>{
     }
    }
   }
-  function save(items,trustAfter=!!state?.trustAfter){return command('save',{items,trustAfter,expectedId:state?.configurationId});}
+  function save(items,trustAfter=!!state?.trustAfter){return command('save',{items,trustAfter,expectedId:state?.configurationId,expectedRevision:state?.planRevision});}
   function saveField(type,key,value){
    return save(state.items.map(item=>item.type===type?{...item,options:{...item.options,[key]:value}}:item));
   }
