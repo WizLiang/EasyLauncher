@@ -377,3 +377,27 @@ test('older partition expires on its own schedule after replacement and restart'
   assert.deepEqual(open().pendingPartitionOwners, []);
   assert.equal(accounts.nextLoginExpiry(), start + 8 * DAY);
 });
+
+test('deleting the last card prevents stale tabs from recreating it across restart', () => {
+  const qq = '123456789';
+  const now = 1_800_000_000;
+  const vault = createMemoryVault();
+  const open = () => new Accounts(vault, undefined, { now: () => now });
+  const a = buildOfficial7DayTicket(qq, '1', now, 'A');
+  const b = buildOfficial7DayTicket(qq, '2', now, 'B');
+  const accounts = open();
+  accounts.rememberLogin(qq, '1', '', a);
+  accounts.rememberLogin(qq, '2', '', b);
+  assert.equal(accounts.remove(accounts.findZone(qq, '1').id), '');
+  assert.ok(accounts.loginFor(qq));
+  assert.equal(accounts.remove(accounts.findZone(qq, '2').id), qq);
+  for (const instance of [accounts, open()]) {
+    assert.equal(instance.rememberLogin(qq, '1', '', a), false);
+    assert.equal(instance.rememberLogin(qq, '2', '', b), false);
+    assert.equal(instance.items.length, 0);
+    assert.equal(instance.loginFor(qq), undefined);
+    assert.deepEqual(instance.pendingPartitionOwners, [qq]);
+  }
+  assert.equal(open().rememberLogin(qq, '1', '', buildOfficial7DayTicket(qq, '1', now, 'NEW')), true);
+  assert.ok(open().findZone(qq, '1'));
+});
