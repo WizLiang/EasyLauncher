@@ -16,7 +16,7 @@
     "wine:run": "node scripts/dev-wine.js"
   },
   "devDependencies": {
-    "@electron/asar": "3.4.1",
+    "@electron/asar": "4.3.4",
     "eslint": "8.57.1"
   }
 }
