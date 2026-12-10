@@ -136,11 +136,11 @@ function start({ app, paths, settings, resource }) {
     return next;
   }
   function schedulePartitionClearRetry() {
-    if (quitting || !accounts || partitionRetryTimer || !accounts.pendingClears.length) return;
+    if (quitting || !accounts || partitionRetryTimer || !accounts.pendingPartitionOwners.length) return;
     partitionRetryTimer = setTimeout(() => {
       partitionRetryTimer = null;
       if (quitting || !accounts) return;
-      for (const qq of [...accounts.pendingClears]) {
+      for (const qq of [...accounts.pendingPartitionOwners]) {
         purgeQqPartitions(qq).catch(() => log('重试清理账号分区登录态失败'));
       }
     }, EXPIRY_RETRY_MS);
@@ -1056,15 +1056,15 @@ function start({ app, paths, settings, resource }) {
           schedulePurgeBroadcast();
         },
         onLoginSaved: qq => {
-          if (accounts.pendingClears.includes(qq)) purgeQqPartitions(qq).catch(() => schedulePartitionClearRetry());
+          if (accounts.pendingPartitionOwners.includes(qq)) purgeQqPartitions(qq).catch(() => schedulePartitionClearRetry());
         }
       }
     );
     if (accounts.initialPurgedQQs.length) {
       log('已自动清除超过 5 天保留期的本地登录凭证');
     }
-    if (accounts.pendingClears.length) {
-      for (const qq of [...accounts.pendingClears]) {
+    if (accounts.pendingPartitionOwners.length) {
+      for (const qq of [...accounts.pendingPartitionOwners]) {
         await purgeQqPartitions(qq).catch(() => log('自动清理待处理分区登录态失败'));
       }
     }

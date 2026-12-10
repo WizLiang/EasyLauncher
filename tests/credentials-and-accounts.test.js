@@ -351,3 +351,29 @@ test('manual clear revokes all known sessions for only that QQ, including after 
   assert.equal(restarted.shouldClearPartition(qq, partition('1')), true);
   assert.equal(restarted.shouldClearPartition(qq, partition('2')), false);
 });
+
+test('older partition expires on its own schedule after replacement and restart', () => {
+  const qq = '123456789';
+  const start = 1_800_000_000;
+  let now = start;
+  const vault = createMemoryVault();
+  const open = () => new Accounts(vault, undefined, { now: () => now });
+  const a = 'persist:qq-' + qq + '-zone-1';
+  const b = 'persist:qq-' + qq + '-zone-2';
+  let accounts = open();
+  accounts.rememberLogin(qq, '1', '', buildOfficial7DayTicket(qq, '1', now, 'A'), a);
+  now += 3 * DAY;
+  accounts.rememberLogin(qq, '2', '', buildOfficial7DayTicket(qq, '2', now, 'B'), b);
+  accounts = open();
+  assert.equal(accounts.nextLoginExpiry(), start + 5 * DAY);
+  now += 2 * DAY;
+  assert.deepEqual(accounts.purgeExpiredLogins(), [qq]);
+  accounts = open();
+  assert.deepEqual(accounts.pendingPartitionOwners, [qq]);
+  assert.equal(accounts.shouldClearPartition(qq, a), true);
+  assert.equal(accounts.shouldClearPartition(qq, b), false);
+  assert.ok(accounts.loginFor(qq));
+  accounts.acknowledgeClear(qq);
+  assert.deepEqual(open().pendingPartitionOwners, []);
+  assert.equal(accounts.nextLoginExpiry(), start + 8 * DAY);
+});
