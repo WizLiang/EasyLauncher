@@ -41,7 +41,11 @@ EasyLauncher 是《火影忍者 Online》的桌面启动器，可用于选择账
 2. 打开 [Releases](https://github.com/WizLiang/EasyLauncher/releases)，在对应版本的 **Assets** 下下载文件名以 `EasyLauncher-1.4.1-` 开头的增量 ZIP，将压缩包内的文件一起解压到 `EasyLauncher.exe` 所在目录。
 3. 双击运行 `Update.cmd`，看到「更新完成」提示后再启动程序。
 
-**备份与回退**：首次更新会在 `resources/app.asar.before-pr6` 自动保留原版备份。请保留该文件，后续跨版本更新会自动校验并复用这份备份；若底包校验不匹配，请从自己的原版发行包恢复。如需回退至原版，完全退出启动器后将备份复制回 `resources/app.asar` 即可（此前已过期或已清除的登录凭证需要重新登录）。
+### 备份与回退
+
+- 首次更新会在 `resources/app.asar.before-pr6` 自动保留原版备份。请保留该文件，后续跨版本更新会自动校验并复用这份备份；若底包校验不匹配，请从自己的原版发行包恢复。
+- 如果日常面板提示跳过了任务，请在回退前核对当前计划，补回需要的任务并保存，或切换到旧版能正常打开的配置；重新打开面板确认当前配置无跳过提示后再回退。若回退后日常面板打不开，可重新应用新版补丁并按上述步骤修复配置。
+- 如需回退程序，完全退出启动器后将 `resources/app.asar.before-pr6` 复制回 `resources/app.asar`；此前已过期或已清除的登录凭证需要重新登录。
 
 ### 在 Linux 上使用 Wine 运行
 
