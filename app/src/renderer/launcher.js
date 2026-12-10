@@ -20,7 +20,6 @@ document.getElementById('quit').onclick = () => api.invoke('quit').catch(showErr
 document.getElementById('openData').onclick = () => api.invoke('open-data').then(error => { if (error) throw new Error(error); }).catch(showError);
 document.getElementById('projectHome').onclick = event => { event.preventDefault(); api.invoke('open-project-home').catch(showError); };
 document.getElementById('projectReleases').onclick = event => { event.preventDefault(); api.invoke('open-project-releases').catch(showError); };
-document.getElementById('referenceProject').onclick = event => { event.preventDefault(); api.invoke('open-reference-project').catch(showError); };
 versionLink.onclick = () => {
   updateToast.textContent = '';
   api.invoke('open-project-releases').catch(showError);
@@ -90,7 +89,10 @@ async function initialize() {
     const badge = document.createElement('small'); badge.textContent = '开发模式'; document.querySelector('.brand').appendChild(badge);
   }
   const theme = document.getElementById('theme');
-  const syncRenderChoice = () => { document.getElementById('renderWidth').disabled = state.settings.easyPlusPlusMode; };
+  api.on('render-config-update', (_event, config) => {
+    state.settings.renderWidth = config.renderWidth;
+    document.getElementById('renderWidth').value = config.renderWidth;
+  });
   const densityChoice = document.getElementById('gameRenderDensity');
   const densityForm = document.getElementById('customRenderDensityForm');
   const densityInput = document.getElementById('customRenderDensity');
@@ -161,11 +163,10 @@ async function initialize() {
         state.settings = await api.invoke('set-setting', key, next); message.textContent = '';
       }
       catch (error) { if (input.type === 'checkbox') input.checked = previous; else input.value = previous; showError(error); }
-      finally { input.disabled = false; theme.disabled = state.settings.followSystem; syncRenderChoice(); }
+      finally { input.disabled = false; theme.disabled = state.settings.followSystem; }
     });
   }
   applyTheme(state.appearance);
-  syncRenderChoice();
   if(state.bossError)showError(state.bossError);
   api.invoke('check-for-update').then(update => {
     if (!update) return;

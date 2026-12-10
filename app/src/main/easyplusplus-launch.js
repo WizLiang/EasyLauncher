@@ -3,8 +3,11 @@ const fs = require('fs');
 const path = require('path');
 const { clearFittedBounds } = require('./wine-compat');
 
+const layoutWindows = new WeakSet();
+function usesLayout(win) { return layoutWindows.has(win); }
+
 const preferences = Object.freeze({
-  flashQuality: 'high', renderWidth: 'auto', speedMode: 'tab', easyPlusPlusMode: true
+  flashQuality: 'high', renderWidth: 'auto', speedMode: 'tab'
 });
 function request(args) {
   if (!args.includes('--easyplusplus')) return null;
@@ -21,17 +24,17 @@ function complete(launch, result) {
   fs.renameSync(temporary, launch.receipt);
 }
 async function openGame(context) {
-  const { games, speed, settings, qualityControllers, renderScales, broadcast, sendSpeeds, createGame } = context;
+  const { games, speed, settings, qualityControllers, updateRenderConfig, broadcast, sendSpeeds, createGame } = context;
   const existing = [...games].filter(win => !win.isDestroyed());
   if (existing.length > 1) throw new Error('Easy++ 自动启动需要只保留一个游戏窗口');
   await speed.setMode('tab');
   configure(settings);
   for (const controller of qualityControllers.values()) controller.set('high');
   broadcast('flash-quality-update', 'high');
-  for (const controller of renderScales.values()) controller.setAdaptive(true);
-  broadcast('render-config-update', { renderWidth: 'auto', easyPlusPlusMode: true });
+  const win = existing[0] || createGame(null, true);
+  layoutWindows.add(win);
+  updateRenderConfig();
   sendSpeeds();
-  const win = existing[0] || createGame();
   if (!existing.length || win.webContents.isLoading()) {
     await new Promise((resolve, reject) => {
       const done = () => { win.removeListener('closed', closed); resolve(); };
@@ -52,4 +55,4 @@ async function openGame(context) {
   if (context.launcher && !context.launcher.isDestroyed()) context.launcher.hide();
   return win;
 }
-module.exports = { preferences, request, configure, complete, openGame };
+module.exports = { preferences, request, configure, complete, openGame, usesLayout };
