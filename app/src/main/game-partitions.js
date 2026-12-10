@@ -6,6 +6,37 @@ function isTemporaryGamePartition(name) {
   return typeof name === 'string' && /^game-\d+-\d+-tab-\d{13}-\d+$/.test(name);
 }
 
+async function listQqPartitions(profile, qq, knownZones = []) {
+  if (typeof qq !== 'string' || !/^\d{5,12}$/.test(qq)) return [];
+  const partitions = new Set();
+  for (const zone of knownZones) {
+    if (/^\d{1,8}$/.test(String(zone || ''))) {
+      partitions.add(`persist:qq-${qq}-zone-${zone}`);
+    }
+  }
+  const directory = path.join(profile, 'Partitions');
+  const pattern = new RegExp(`^qq-${qq}-zone-\\d{1,8}$`);
+  try {
+    const entries = await fs.readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory() && pattern.test(entry.name)) {
+        partitions.add('persist:' + entry.name);
+      }
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  return [...partitions];
+}
+
+async function clearSessionAuthCookies(ses) {
+  if (!ses || typeof ses.clearStorageData !== 'function') return;
+  await ses.clearStorageData({ storages: ['cookies'] });
+  if (ses.cookies && typeof ses.cookies.flushStore === 'function') {
+    await ses.cookies.flushStore();
+  }
+}
+
 async function folderBytes(directory) {
   let bytes = 0;
   for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
@@ -60,4 +91,4 @@ async function clearPartitionCaches(profile, clearCache) {
   return report;
 }
 
-module.exports = { isTemporaryGamePartition, clearPartitionCaches, clearSessionCache };
+module.exports = { isTemporaryGamePartition, listQqPartitions, clearSessionAuthCookies, clearPartitionCaches, clearSessionCache };

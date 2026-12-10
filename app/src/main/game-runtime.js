@@ -53,7 +53,7 @@ function attachLoginMemory(guest, accounts, changed, log, expectedIdentity = () 
       const ticket = captureTicket(url, qq, await guest.session.cookies.get({}));
       if (!alive(token)) return;
       if (options.onAuthenticated) options.onAuthenticated(qq, zoneId);
-      if (accounts.rememberLogin(qq, zoneId, u.searchParams.get('sServerName'), ticket)) {
+      if (accounts.rememberLogin(qq, zoneId, u.searchParams.get('sServerName'), ticket, bound?.partition)) {
         changed(); log(ticket ? '游戏登录已确认，已保存区服进服凭证' : '游戏登录已确认，已新增账号区服卡片');
       }
       last = url;

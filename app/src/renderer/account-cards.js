@@ -1,7 +1,7 @@
 'use strict';
 (function () {
   const escape = value => String(value || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const labels = { saved:'已保存此 QQ 的登录凭证，是否仍可登录由官方确认', missing:'尚未保存登录凭证，请用此 QQ 正常进入任一区服',
+  const labels = { saved:'已保存此 QQ 的登录凭证（最多保留 5 天，到期自动清除），是否仍可登录由官方确认', missing:'尚未保存登录凭证，请用此 QQ 正常进入任一区服',
     'possibly-expired':'凭证可能失效' };
   const statusNames = { saved:'凭证已保存', missing:'未保存凭证', 'possibly-expired':'凭证可能失效' };
   function html(accounts) {

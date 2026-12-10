@@ -1,8 +1,14 @@
 'use strict';
+const crypto = require('crypto');
 const SELECT = 'https://huoying.qq.com/server/website/';
+const MAX_CREDENTIAL_TTL = 5 * 24 * 60 * 60;
 const IDENTITY = new Set(['uin', 'p_uin', 'pt2gguin', 'luin', 'ptui_loginuin', 'fake_id']);
 const TICKET_NAMES = new Set(['skey', 'uin', 'p_uin', 'p_skey', 'pt2gguin', 'luin', 'ptui_loginuin',
   'openid', 'access_token', 'openkey', 'pf', 'pfkey']);
+const EXPIRY_COOKIE_NAMES = new Set(['openid', 'access_token', 'uin', 'skey', 'p_skey']);
+function gameAuthCookie(cookie) {
+  return cookie && /^\.?(?:(?:game\.)?huoying\.)?qq\.com$/i.test(cookie.domain || '');
+}
 function normalizeUin(value) {
   const raw = String(value === undefined ? '' : value).trim().replace(/^o/i, '');
   if (!/^\d+$/.test(raw)) return '';
@@ -50,8 +56,38 @@ function sharedTicket(ticket, zone) {
   } };
 }
 
+function ticketDeadline(ticket) {
+  if (!ticket || ticket.rejected || !Number.isFinite(ticket.savedAt) || ticket.savedAt <= 0) return 0;
+  const deadlines = [ticket.savedAt + MAX_CREDENTIAL_TTL];
+  if (Number.isFinite(ticket.expiresAt) && ticket.expiresAt > 0) deadlines.push(ticket.expiresAt);
+  for (const cookie of ticket.cookies || []) {
+    if (gameAuthCookie(cookie) && EXPIRY_COOKIE_NAMES.has(cookie.name) && Number.isFinite(cookie.expirationDate) && cookie.expirationDate > 0) {
+      deadlines.push(cookie.expirationDate);
+    }
+  }
+  return Math.min(...deadlines);
+}
+
+function isTicketExpired(ticket, now = Date.now() / 1000) {
+  const deadline = ticketDeadline(ticket);
+  return !deadline || deadline <= now;
+}
+
+function loginSessionFingerprint(ticket) {
+  if (!ticket) return '';
+  const token = (Array.isArray(ticket.cookies) && ticket.cookies.find(c => gameAuthCookie(c) && c.name === 'access_token' && c.value)?.value) || '';
+  const raw = token ? 'qc:' + token : (ticket.skey ? 'qq:' + ticket.skey : '');
+  return raw ? crypto.createHash('sha256').update(raw).digest('hex') : '';
+}
+
+function sameLoginSession(previous, incoming) {
+  const prevFp = loginSessionFingerprint(previous);
+  return Boolean(prevFp && prevFp === loginSessionFingerprint(incoming));
+}
+
 async function applyTicket(session, ticket, qq, now = Date.now() / 1000) {
-  if (!ticket || ticket.rejected || (ticket.expiresAt && ticket.expiresAt <= now) || !ticket.skey) return false;
+  if (!ticket || ticket.rejected || isTicketExpired(ticket, now) || !ticket.skey) return false;
+  const hardCap = ticketDeadline(ticket);
   const cookies = ticket.cookies.filter(cookie => ticketCookie(cookie, qq));
   const padded = qq.padStart(10, '0');
   const defaults = [
@@ -59,7 +95,7 @@ async function applyTicket(session, ticket, qq, now = Date.now() / 1000) {
     ['.ptlogin2.qq.com', 'pt2gguin', 'o' + padded], ['.qq.com', 'uin', 'o0' + padded],
     ['.qq.com', 'p_uin', 'o' + padded], ['.qq.com', 'pt2gguin', 'o' + padded], ['.qq.com', 'skey', ticket.skey]
   ];
-  const pSkey = cookies.find(cookie => cookie.name === 'p_skey');
+  const pSkey = cookies.find(cookie => gameAuthCookie(cookie) && cookie.name === 'p_skey');
   if (pSkey) defaults.push(['.qq.com', 'p_skey', pSkey.value]);
   for (const [domain, name, value] of defaults) {
     if (!cookies.some(cookie => cookie.name === name && cookie.domain.replace(/^\./, '') === domain.slice(1))) {
@@ -76,7 +112,9 @@ async function applyTicket(session, ticket, qq, now = Date.now() / 1000) {
     const details = { url: url.href, name: cookie.name, value: cookie.value, path,
       secure: !!cookie.secure, httpOnly: !!cookie.httpOnly };
     if (cookie.domain.startsWith('.')) details.domain = cookie.domain;
-    const expiry = cookie.expirationDate || ticket.expiresAt;
+    const rawExpiry = cookie.expirationDate || ticket.expiresAt;
+    const expiry = rawExpiry > 0 ? Math.min(rawExpiry, hardCap) : 0;
+    if (expiry && expiry <= now) continue;
     if (expiry > now) details.expirationDate = expiry;
     try {
       await session.cookies.set(details);
@@ -102,4 +140,20 @@ async function prepareTicket(session, account, ticket, fallback, inUse) {
   return { url: url.href, revision: applied ? ticket.revision : null };
 }
 
-module.exports = { SELECT, IDENTITY, normalizeUin, gameLocation, isSelection, isQQGameHall, captureTicket, sharedTicket, prepareTicket };
+module.exports = {
+  SELECT,
+  MAX_CREDENTIAL_TTL,
+  IDENTITY,
+  normalizeUin,
+  gameLocation,
+  isSelection,
+  isQQGameHall,
+  captureTicket,
+  sharedTicket,
+  ticketDeadline,
+  isTicketExpired,
+  loginSessionFingerprint,
+  sameLoginSession,
+  applyTicket,
+  prepareTicket
+};

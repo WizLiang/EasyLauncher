@@ -1,16 +1,24 @@
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  MAX_CREDENTIAL_TTL,
   normalizeUin,
   gameLocation,
   isSelection,
   isQQGameHall,
   captureTicket,
-  sharedTicket
+  sharedTicket,
+  applyTicket
 } = require('../app/src/main/credentials');
 const { Accounts } = require('../app/src/main/accounts');
+const { listQqPartitions, clearSessionAuthCookies } = require('../app/src/main/game-partitions');
+
+const DAY = 24 * 60 * 60;
 
 function createMemoryVault(initialValue = { format: 4, accounts: [], passwords: {}, qqLogins: {}, groups: [{ id: 'default', name: '默认分组' }] }) {
   let state = JSON.parse(JSON.stringify(initialValue));
@@ -24,6 +32,24 @@ function createMemoryVault(initialValue = { format: 4, accounts: [], passwords: 
     backup() {}
   };
 }
+
+function buildOfficial7DayTicket(qq, zone, baseTime, tokenSuffix = '1') {
+  const sevenDaysLater = baseTime + 7 * DAY;
+  return captureTicket(
+    `https://game.huoying.qq.com/main.html?sFrom=qqgame&sServerID=${zone}&iUseQQConnect=1`,
+    qq,
+    [
+      { name: 'skey', value: '@skey_' + tokenSuffix, domain: '.huoying.qq.com' },
+      { name: 'uin', value: 'o0' + qq.padStart(10, '0'), domain: '.qq.com', expirationDate: sevenDaysLater },
+      { name: 'openid', value: 'OPENID_' + tokenSuffix, domain: '.huoying.qq.com', expirationDate: sevenDaysLater },
+      { name: 'access_token', value: 'TOKEN_' + tokenSuffix, domain: '.huoying.qq.com', expirationDate: sevenDaysLater }
+    ]
+  );
+}
+
+test('MAX_CREDENTIAL_TTL is strictly 5 days (432000 seconds)', () => {
+  assert.equal(MAX_CREDENTIAL_TTL, 5 * DAY);
+});
 
 test('normalizeUin strips leading o and zeros for valid QQ numbers', () => {
   assert.equal(normalizeUin('o01749460483'), '1749460483');
@@ -46,41 +72,332 @@ test('URL validators recognize official selection, QQ Game Hall, and game main U
   assert.equal(isQQGameHall('https://minigame.qq.com/plat/social_hall/app_frame/?appid=99999'), false);
 });
 
-test('Accounts manages cards, groups, and login status transitions', () => {
+test('Accounts caps 7-day official credentials to 5 days, prevents renewal with same token, and physically purges on expiry', () => {
+  let currentNow = 1_800_000_000;
+  const purgedHistory = [];
   const vault = createMemoryVault();
-  const future = Math.floor(Date.now() / 1000) + 3600;
-  const accounts = new Accounts(vault);
+  const accounts = new Accounts(vault, () => false, {
+    now: () => currentNow,
+    onPurge: qqs => purgedHistory.push(...qqs)
+  });
 
   const created = accounts.save({ qq: '123456789', zoneId: '10', zoneName: '木叶十区', windowName: '主号' });
-  assert.equal(created.qq, '123456789');
   assert.equal(created.loginStatus, 'missing');
-  assert.equal(created.loginSaved, false);
 
-  const ticket = captureTicket(
-    'https://game.huoying.qq.com/main.html?sFrom=qqgame&sServerID=10&iUseQQConnect=1',
-    '123456789',
-    [
-      { name: 'skey', value: '@validSkey', domain: '.huoying.qq.com', expirationDate: future },
-      { name: 'uin', value: 'o0123456789', domain: '.qq.com', expirationDate: future },
-      { name: 'openid', value: 'OPENID_1', domain: '.huoying.qq.com', expirationDate: future },
-      { name: 'access_token', value: 'TOKEN_1', domain: '.huoying.qq.com', expirationDate: future }
-    ]
-  );
-  assert.ok(ticket);
-  assert.ok(sharedTicket(ticket, '10'));
+  // 1. 首次登录：腾讯签发 7 天 Cookie，但本地保留上限封顶在 5 天
+  const ticket1 = buildOfficial7DayTicket('123456789', '10', currentNow, 'A');
+  assert.ok(sharedTicket(ticket1, '10'));
+  assert.equal(accounts.rememberLogin('123456789', '10', '木叶十区', ticket1), true);
 
-  assert.equal(accounts.rememberLogin('123456789', '10', '木叶十区', ticket), true);
-  const updated = accounts.pick(created.id);
-  assert.equal(updated.loginSaved, true);
-  assert.equal(updated.loginStatus, 'saved');
-  assert.equal(updated.loginExpiresAt, future);
+  const expectedDeadline = currentNow + 5 * DAY;
+  assert.equal(accounts.pick(created.id).loginSaved, true);
+  assert.equal(accounts.pick(created.id).loginExpiresAt, expectedDeadline);
+  assert.equal(accounts.nextLoginExpiry(), expectedDeadline);
 
-  accounts.updateGroup('create', { name: '小号组' });
-  assert.equal(accounts.groups.length, 2);
-  const secondGroup = accounts.groups[1];
-  accounts.updateGroup('move', { accountId: created.id, groupId: secondGroup.id });
-  assert.equal(accounts.pick(created.id).groupId, secondGroup.id);
+  // 2. 第 3 天用同一套已保存凭证进服或进新服：绝不能顺延 savedAt 绕过 5 天上限
+  currentNow += 3 * DAY;
+  assert.equal(accounts.rememberLogin('123456789', '10', '木叶十区', ticket1), true);
+  assert.equal(accounts.pick(created.id).loginExpiresAt, expectedDeadline);
 
-  assert.equal(accounts.clearLogin(created.id, '10'), true);
+  // 3. 满 5 天整：自动从加密 vault 物理删除 qqLogins 并触发分区清理回调
+  currentNow = expectedDeadline;
+  const cardAfter5Days = accounts.pick(created.id);
+  assert.equal(cardAfter5Days.loginSaved, false);
+  assert.equal(cardAfter5Days.loginStatus, 'missing');
+  assert.deepEqual(vault.read().qqLogins, {});
+  assert.deepEqual(purgedHistory, ['123456789']);
+
+  // 4. 残留标签页若试图再次回写已被清除的旧 token，必须拒绝保存
+  assert.equal(accounts.rememberLogin('123456789', '10', '木叶十区', ticket1), false);
   assert.equal(accounts.pick(created.id).loginSaved, false);
+
+  // 5. 用户重新扫码/登录拿到全新 token，才重新开启新的 5 天周期
+  const ticket2 = buildOfficial7DayTicket('123456789', '10', currentNow, 'B');
+  assert.equal(accounts.rememberLogin('123456789', '10', '木叶十区', ticket2), true);
+  assert.equal(accounts.pick(created.id).loginSaved, true);
+  assert.equal(accounts.pick(created.id).loginExpiresAt, currentNow + 5 * DAY);
+});
+
+test('applyTicket caps injected persistent cookie expirationDate to 5-day deadline and refuses expired tickets', async () => {
+  const baseTime = 1_800_000_000;
+  const raw = sharedTicket(buildOfficial7DayTicket('123456789', '10', baseTime, 'CAP'), '10');
+  const savedTicket = { ...raw, savedAt: baseTime, revision: 'rev1' };
+
+  const writtenCookies = [];
+  const mockSession = {
+    cookies: {
+      async set(details) {
+        writtenCookies.push(details);
+      }
+    }
+  };
+
+  const ok = await applyTicket(mockSession, savedTicket, '123456789', baseTime + DAY);
+  assert.equal(ok, true);
+  const persistent = writtenCookies.filter(c => c.expirationDate !== undefined);
+  assert.ok(persistent.length > 0);
+  for (const cookie of persistent) {
+    assert.ok(cookie.expirationDate <= baseTime + 5 * DAY);
+  }
+
+  // 满 5 天后拒绝注入任何 Cookie
+  writtenCookies.length = 0;
+  const expiredOk = await applyTicket(mockSession, savedTicket, '123456789', baseTime + 5 * DAY);
+  assert.equal(expiredOk, false);
+  assert.equal(writtenCookies.length, 0);
+});
+
+test('Startup purges already-expired logins and stamps legacy logins without savedAt', () => {
+  const now = 1_800_500_000;
+  const expiredRaw = sharedTicket(buildOfficial7DayTicket('11111111', '1', now - 6 * DAY, 'OLD'), '1');
+  const legacyRaw = sharedTicket(buildOfficial7DayTicket('22222222', '2', now - DAY, 'LEG'), '2');
+
+  const vault = createMemoryVault({
+    format: 4,
+    accounts: [
+      { id: 'c1', qq: '11111111', zoneId: '1', lastZoneId: '1', zoneName: '一区', groupId: 'default' },
+      { id: 'c2', qq: '22222222', zoneId: '2', lastZoneId: '2', zoneName: '二区', groupId: 'default' }
+    ],
+    passwords: {},
+    qqLogins: {
+      '11111111': { ...expiredRaw, savedAt: now - 6 * DAY, revision: 'r1' },
+      '22222222': { ...legacyRaw, revision: 'r2' }
+    },
+    groups: [{ id: 'default', name: '默认分组' }]
+  });
+
+  const accounts = new Accounts(vault, () => false, { now: () => now });
+  assert.deepEqual(accounts.initialPurgedQQs, ['11111111']);
+  assert.equal(accounts.loginFor('11111111'), undefined);
+  assert.equal(vault.read().qqLogins['11111111'], undefined);
+
+  const migratedLegacy = accounts.loginFor('22222222');
+  assert.ok(migratedLegacy);
+  assert.equal(migratedLegacy.savedAt, now);
+  assert.ok(accounts.pick('c2').loginExpiresAt <= now + 5 * DAY);
+});
+
+test('listQqPartitions and clearSessionAuthCookies clean target QQ partitions without touching other QQs', async () => {
+  const tempProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'easylauncher-partitions-test-'));
+  try {
+    const partitionsDir = path.join(tempProfile, 'Partitions');
+    fs.mkdirSync(path.join(partitionsDir, 'qq-123456789-zone-10'), { recursive: true });
+    fs.mkdirSync(path.join(partitionsDir, 'qq-123456789-zone-99'), { recursive: true });
+    fs.mkdirSync(path.join(partitionsDir, 'qq-987654321-zone-10'), { recursive: true });
+
+    const found = await listQqPartitions(tempProfile, '123456789', ['10', '20']);
+    assert.deepEqual(
+      found.sort(),
+      [
+        'persist:qq-123456789-zone-10',
+        'persist:qq-123456789-zone-20',
+        'persist:qq-123456789-zone-99'
+      ]
+    );
+
+    let clearedStorages = null;
+    let flushed = false;
+    await clearSessionAuthCookies({
+      async clearStorageData(opts) { clearedStorages = opts; },
+      cookies: { async flushStore() { flushed = true; } }
+    });
+    assert.deepEqual(clearedStorages, { storages: ['cookies'] });
+    assert.equal(flushed, true);
+  } finally {
+    fs.rmSync(tempProfile, { recursive: true, force: true });
+  }
+});
+
+test('Multi-tab cross-session A -> B -> A retains session A original savedAt and stores only hashed fingerprints', () => {
+  const t0 = 1_800_000_000;
+  let currentNow = t0;
+  const vault = createMemoryVault();
+  const accounts = new Accounts(vault, () => false, { now: () => currentNow });
+  const card = accounts.save({ qq: '123456789', zoneId: '10', zoneName: '十区' });
+
+  const sessionA = buildOfficial7DayTicket('123456789', '10', t0, 'SECRET_SESSION_A');
+  assert.equal(accounts.rememberLogin('123456789', '10', '十区', sessionA), true);
+  assert.equal(accounts.pick(card.id).loginExpiresAt, t0 + 5 * DAY);
+
+  // 第 3 天在另一个标签登录新会话 B，获得新的 5 天期限
+  currentNow = t0 + 3 * DAY;
+  const sessionB = buildOfficial7DayTicket('123456789', '10', currentNow, 'SECRET_SESSION_B');
+  assert.equal(accounts.rememberLogin('123456789', '10', '十区', sessionB), true);
+  assert.equal(accounts.pick(card.id).loginExpiresAt, t0 + 8 * DAY);
+
+  // 第 4 天仍未关闭的旧标签再次捕获会话 A：必须沿用 A 在第 0 天的原始期限 (t0 + 5d)，不得延长到第 7 天
+  currentNow = t0 + 4 * DAY;
+  assert.equal(accounts.rememberLogin('123456789', '10', '十区', sessionA), true);
+  assert.equal(accounts.pick(card.id).loginExpiresAt, t0 + 5 * DAY);
+
+  // 清除后内存中仅保留哈希指纹，不含任何明文 token 或 skey
+  accounts.clearLogin(card.id, '10');
+  const serializedHistory = JSON.stringify([...accounts.sessionHistory.entries()].map(([qq, m]) => [qq, [...m.entries()]]));
+  assert.equal(serializedHistory.includes('SECRET_SESSION_A'), false);
+  assert.equal(serializedHistory.includes('SECRET_SESSION_B'), false);
+});
+
+test('Pending partition clears survive restarts and protect only the freshly authenticated partition', () => {
+  let currentNow = 1_800_000_000;
+  const savedLogins = [];
+  const vault = createMemoryVault();
+  const accounts = new Accounts(vault, () => false, {
+    now: () => currentNow,
+    onLoginSaved: qq => savedLogins.push(qq)
+  });
+
+  const card = accounts.save({ qq: '123456789', zoneId: '10', zoneName: '十区' });
+  const ticket1 = buildOfficial7DayTicket('123456789', '10', currentNow, 'DURABLE_1');
+  accounts.rememberLogin('123456789', '10', '十区', ticket1);
+  assert.deepEqual(savedLogins, ['123456789']);
+  assert.deepEqual(accounts.pendingClears, []);
+
+  // 满 5 天自动清除后，pendingClears 原子写入 vault（假设此时标签仍打开、尚未完成 Cookie 清理）
+  currentNow += 5 * DAY;
+  accounts.purgeExpiredLogins();
+  assert.deepEqual(accounts.pendingClears, ['123456789']);
+  assert.deepEqual(vault.read().pendingClears, ['123456789']);
+
+  // 模拟进程重启：即使 qqLogins 已删，重启后仍能从 vault 找回未完成的分区清理任务
+  const restarted = new Accounts(vault, () => false, { now: () => currentNow });
+  assert.deepEqual(restarted.pendingClears, ['123456789']);
+
+  // 确认分区 Cookie 清理完成后销账
+  assert.equal(restarted.acknowledgeClear('123456789'), true);
+  assert.deepEqual(restarted.pendingClears, []);
+  assert.equal(vault.read().pendingClears, undefined);
+
+  restarted.clearLogin(card.id, '10');
+  const ticket2 = buildOfficial7DayTicket('123456789', '20', currentNow, 'DURABLE_2');
+  const fresh = 'persist:qq-123456789-zone-20';
+  const stale = 'persist:qq-123456789-zone-10';
+  restarted.rememberLogin('123456789', '20', '二区', ticket2, fresh);
+  const resumed = new Accounts(vault, () => false, { now: () => currentNow });
+  assert.equal(resumed.shouldClearPartition('123456789', stale), true);
+  assert.equal(resumed.shouldClearPartition('123456789', fresh), false);
+  resumed.clearLogin(card.id, '10');
+  assert.equal(resumed.shouldClearPartition('123456789', fresh), true);
+});
+
+test('format 3 migration queues expired sessions and preserves the valid zone on restart', () => {
+  const now = 1_800_000_000;
+  const qq = '123456789';
+  const legacyCard = (zoneId, time) => ({
+    id: zoneId, qq, zoneId,
+    directLogin: { ...buildOfficial7DayTicket(qq, zoneId, time, zoneId), savedAt: time }
+  });
+  const vault = createMemoryVault({ format: 3, accounts: [legacyCard('1', now - 6 * DAY), legacyCard('2', now)] });
+  new Accounts(vault, undefined, { now: () => now });
+  const accounts = new Accounts(vault, undefined, { now: () => now });
+  assert.ok(accounts.loginFor(qq));
+  assert.equal(accounts.shouldClearPartition(qq, 'persist:qq-123456789-zone-1'), true);
+  assert.equal(accounts.shouldClearPartition(qq, 'persist:qq-123456789-zone-2'), false);
+});
+
+test('old and revoked session fingerprints survive replacement and restart', () => {
+  const start = 1_800_000_000;
+  let now = start;
+  const vault = createMemoryVault();
+  const open = () => new Accounts(vault, undefined, { now: () => now });
+  const qq = '123456789';
+  const a = buildOfficial7DayTicket(qq, '1', now, 'FIRST');
+  const accounts = open();
+  accounts.rememberLogin(qq, '1', '', a);
+  now += 3 * DAY;
+  accounts.rememberLogin(qq, '2', '', buildOfficial7DayTicket(qq, '2', now, 'SECOND'));
+  now += DAY;
+  const resumed = open();
+  resumed.rememberLogin(qq, '1', '', a);
+  assert.equal(resumed.loginFor(qq).savedAt, start);
+  resumed.clearLogin(resumed.findZone(qq, '1').id, '1');
+  assert.equal(open().rememberLogin(qq, '1', '', a), false);
+  assert.equal(JSON.stringify(vault.read().sessionHistory).includes('FIRST'), false);
+});
+
+test('unrelated QQ subdomains do not shorten the game session', () => {
+  const now = 1_800_000_000;
+  const qq = '123456789';
+  const ticket = buildOfficial7DayTicket(qq, '1', now);
+  const accounts = new Accounts(createMemoryVault(), undefined, { now: () => now });
+  ticket.cookies.push({ name: 'p_skey', domain: '.qzone.qq.com', value: 'OTHER', expirationDate: now + 3600 });
+  accounts.rememberLogin(qq, '1', '', ticket);
+  assert.equal(accounts.nextLoginExpiry(), now + 5 * DAY);
+});
+
+test('manual clear revokes all known sessions for only that QQ, including after restart', () => {
+  const now = 1_800_000_000;
+  const qq = '123456789';
+  const other = '987654321';
+  const vault = createMemoryVault();
+  const open = () => new Accounts(vault, undefined, { now: () => now });
+  const partition = zone => 'persist:qq-' + qq + '-zone-' + zone;
+  const save = (accounts, zone, ticket) => accounts.rememberLogin(qq, zone, '', ticket, partition(zone));
+  const accounts = open();
+  const a = buildOfficial7DayTicket(qq, '1', now, 'A');
+  const b = buildOfficial7DayTicket(qq, '2', now, 'B');
+  save(accounts, '1', a);
+  save(accounts, '2', b);
+  accounts.rememberLogin(other, '1', '', buildOfficial7DayTicket(other, '1', now, 'OTHER'));
+  accounts.clearLogin(accounts.findZone(qq, '2').id, '2');
+  for (const instance of [accounts, open()]) {
+    assert.equal(save(instance, '1', a), false);
+    assert.equal(save(instance, '2', b), false);
+    assert.equal(instance.loginFor(qq), undefined);
+    assert.equal(instance.shouldClearPartition(qq, partition('1')), true);
+    assert.ok(instance.loginFor(other));
+  }
+  const restarted = open();
+  assert.equal(save(restarted, '2', buildOfficial7DayTicket(qq, '2', now, 'NEW')), true);
+  assert.equal(restarted.shouldClearPartition(qq, partition('1')), true);
+  assert.equal(restarted.shouldClearPartition(qq, partition('2')), false);
+});
+
+test('older partition expires on its own schedule after replacement and restart', () => {
+  const qq = '123456789';
+  const start = 1_800_000_000;
+  let now = start;
+  const vault = createMemoryVault();
+  const open = () => new Accounts(vault, undefined, { now: () => now });
+  const a = 'persist:qq-' + qq + '-zone-1';
+  const b = 'persist:qq-' + qq + '-zone-2';
+  let accounts = open();
+  accounts.rememberLogin(qq, '1', '', buildOfficial7DayTicket(qq, '1', now, 'A'), a);
+  now += 3 * DAY;
+  accounts.rememberLogin(qq, '2', '', buildOfficial7DayTicket(qq, '2', now, 'B'), b);
+  accounts = open();
+  assert.equal(accounts.nextLoginExpiry(), start + 5 * DAY);
+  now += 2 * DAY;
+  assert.deepEqual(accounts.purgeExpiredLogins(), [qq]);
+  accounts = open();
+  assert.deepEqual(accounts.pendingPartitionOwners, [qq]);
+  assert.equal(accounts.shouldClearPartition(qq, a), true);
+  assert.equal(accounts.shouldClearPartition(qq, b), false);
+  assert.ok(accounts.loginFor(qq));
+  accounts.acknowledgeClear(qq);
+  assert.deepEqual(open().pendingPartitionOwners, []);
+  assert.equal(accounts.nextLoginExpiry(), start + 8 * DAY);
+});
+
+test('deleting the last card prevents stale tabs from recreating it across restart', () => {
+  const qq = '123456789';
+  const now = 1_800_000_000;
+  const vault = createMemoryVault();
+  const open = () => new Accounts(vault, undefined, { now: () => now });
+  const a = buildOfficial7DayTicket(qq, '1', now, 'A');
+  const b = buildOfficial7DayTicket(qq, '2', now, 'B');
+  const accounts = open();
+  accounts.rememberLogin(qq, '1', '', a);
+  accounts.rememberLogin(qq, '2', '', b);
+  assert.equal(accounts.remove(accounts.findZone(qq, '1').id), '');
+  assert.ok(accounts.loginFor(qq));
+  assert.equal(accounts.remove(accounts.findZone(qq, '2').id), qq);
+  for (const instance of [accounts, open()]) {
+    assert.equal(instance.rememberLogin(qq, '1', '', a), false);
+    assert.equal(instance.rememberLogin(qq, '2', '', b), false);
+    assert.equal(instance.items.length, 0);
+    assert.equal(instance.loginFor(qq), undefined);
+    assert.deepEqual(instance.pendingPartitionOwners, [qq]);
+  }
+  assert.equal(open().rememberLogin(qq, '1', '', buildOfficial7DayTicket(qq, '1', now, 'NEW')), true);
+  assert.ok(open().findZone(qq, '1'));
 });

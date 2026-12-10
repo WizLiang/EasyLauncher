@@ -11,7 +11,7 @@ const { Vault, protectWindows } = require('./vault');
 const { prepareTicket, normalizeUin } = require('./credentials');
 const { Accounts } = require('./accounts');
 const { resolveAccountZone } = require('./account-zones');
-const { isTemporaryGamePartition, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
+const { isTemporaryGamePartition, listQqPartitions, clearSessionAuthCookies, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
 const { SpeedControl } = require('./speed');
 const ForegroundScheduler = require('./foreground-scheduler');
 const { FlashQuality } = require('./flash-quality');
@@ -125,8 +125,129 @@ function start({ app, paths, settings, resource }) {
   const updateTheme = () => { for (const win of hosts) if (!win.isDestroyed()) win.setBackgroundColor(THEMES[themeId()].winBg); broadcast('theme-update', colors()); if (trayMenu) trayMenu.refresh(); };
   nativeTheme.on('updated', updateTheme);
   app.once('will-quit', () => nativeTheme.removeListener('updated', updateTheme));
+  const EXPIRY_RETRY_MS = 60 * 1000;
+  const deferredSessionClears = new Map();
+  const qqClearGenerations = new Map();
+  const isSessionActive = ses => [...guests.values()].some(set => [...set].some(g => !g.isDestroyed() && g.session === ses));
+  let partitionRetryTimer = null;
+  function bumpQqGeneration(qq) {
+    const next = (qqClearGenerations.get(qq) || 0) + 1;
+    qqClearGenerations.set(qq, next);
+    return next;
+  }
+  function schedulePartitionClearRetry() {
+    if (quitting || !accounts || partitionRetryTimer || !accounts.pendingPartitionOwners.length) return;
+    partitionRetryTimer = setTimeout(() => {
+      partitionRetryTimer = null;
+      if (quitting || !accounts) return;
+      for (const qq of [...accounts.pendingPartitionOwners]) {
+        purgeQqPartitions(qq).catch(() => log('重试清理账号分区登录态失败'));
+      }
+    }, EXPIRY_RETRY_MS);
+    partitionRetryTimer.unref?.();
+  }
+  async function purgeQqPartitions(qq, expectedGen) {
+    const normalized = normalizeUin(qq);
+    if (!normalized) return;
+    const gen = expectedGen !== undefined ? expectedGen : bumpQqGeneration(normalized);
+    if (qqClearGenerations.get(normalized) !== gen) return;
+    let partitions;
+    try {
+      const knownZones = accounts ? accounts.items.filter(a => normalizeUin(a.qq) === normalized).map(a => a.zoneId) : [];
+      partitions = await listQqPartitions(paths.profile, normalized, knownZones);
+    } catch (_) {
+      log('枚举待清理账号分区失败，稍后重试');
+      schedulePartitionClearRetry();
+      return;
+    }
+    let allCleared = true;
+    let hadFailure = false;
+    for (const partition of partitions) {
+      const ses = session.fromPartition(partition);
+      const clearTask = (preparingSessions.get(ses) || Promise.resolve()).catch(() => {}).then(async () => {
+        if (qqClearGenerations.get(normalized) !== gen) return;
+        if (!accounts.shouldClearPartition(normalized, partition)) {
+          deferredSessionClears.delete(ses);
+          return;
+        }
+        if (isSessionActive(ses)) {
+          deferredSessionClears.set(ses, { qq: normalized, gen });
+          allCleared = false;
+          return;
+        }
+        await clearSessionAuthCookies(ses);
+        const deferred = deferredSessionClears.get(ses);
+        if (deferred && deferred.qq === normalized && deferred.gen === gen) {
+          deferredSessionClears.delete(ses);
+        }
+      });
+      preparingSessions.set(ses, clearTask);
+      try {
+        await clearTask;
+      } catch (_) {
+        allCleared = false;
+        hadFailure = true;
+        log('清理账号分区登录态失败，稍后重试');
+      } finally {
+        if (preparingSessions.get(ses) === clearTask) preparingSessions.delete(ses);
+      }
+    }
+    if (allCleared && qqClearGenerations.get(normalized) === gen && accounts) {
+      try {
+        accounts.acknowledgeClear(normalized);
+      } catch (_) {
+        hadFailure = true;
+      }
+    }
+    if (hadFailure) schedulePartitionClearRetry();
+  }
+  let credentialExpiryTimer = null;
+  let purgeBroadcastPending = false;
+  function scheduleCredentialExpiry(overrideDelayMs) {
+    clearTimeout(credentialExpiryTimer);
+    credentialExpiryTimer = null;
+    if (quitting || !accounts) return;
+    let delayMs = overrideDelayMs;
+    if (delayMs === undefined) {
+      let nextDeadline = 0;
+      try {
+        nextDeadline = accounts.nextLoginExpiry();
+      } catch (_) {
+        log('检查登录凭证到期时间失败，稍后重试');
+        delayMs = EXPIRY_RETRY_MS;
+      }
+      if (delayMs === undefined) {
+        if (!nextDeadline) return;
+        delayMs = Math.min(Math.max(1000, Math.ceil(nextDeadline * 1000 - Date.now()) + 250), 2147483647);
+      }
+    }
+    credentialExpiryTimer = setTimeout(() => {
+      if (quitting || !accounts) return;
+      try {
+        const purged = accounts.purgeExpiredLogins();
+        if (!purged.length) scheduleCredentialExpiry();
+      } catch (_) {
+        log('自动清除到期登录凭证失败，稍后重试');
+        scheduleCredentialExpiry(EXPIRY_RETRY_MS);
+      }
+    }, delayMs);
+    credentialExpiryTimer.unref?.();
+  }
+  function schedulePurgeBroadcast() {
+    if (purgeBroadcastPending) return;
+    purgeBroadcastPending = true;
+    queueMicrotask(() => {
+      purgeBroadcastPending = false;
+      if (quitting || !accounts) return;
+      try { changed(); } catch (_) { log('刷新已清除凭证状态失败'); }
+    });
+  }
+  app.once('will-quit', () => {
+    clearTimeout(credentialExpiryTimer);
+    clearTimeout(partitionRetryTimer);
+  });
   const publishCards = () => easyplusplusControl.publish(paths.root, easyplusplusControl.catalog(accounts));
-  const changed = () => { publishCards(); broadcast('accounts-changed'); };
+  const changed = () => { publishCards(); scheduleCredentialExpiry(); broadcast('accounts-changed'); };
   const cardView = a => a || null;
   function trusted(event) { return hosts.has(BrowserWindow.fromWebContents(event.sender)); }
   function failure(event, error) {
@@ -230,6 +351,16 @@ function start({ app, paths, settings, resource }) {
         if (temporaryGameSessions.has(guestSession)) {
           Promise.all([guestSession.clearStorageData(), guestSession.clearCache()])
             .catch(error => log('清理临时游戏会话失败：' + error.message));
+        } else {
+          const deferred = deferredSessionClears.get(guestSession);
+          if (deferred && !isSessionActive(guestSession)) {
+            if (qqClearGenerations.get(deferred.qq) === deferred.gen) {
+              purgeQqPartitions(deferred.qq, deferred.gen)
+                .catch(error => log('清理账号分区登录态失败：' + error.message));
+            } else {
+              deferredSessionClears.delete(guestSession);
+            }
+          }
         }
         if (selectedGuests.get(win) === guest.id) selectedGuests.delete(win);
         if (fpsGuests.get(win) === guest) syncFpsMonitor(win);
@@ -718,7 +849,11 @@ function start({ app, paths, settings, resource }) {
       if(!data||!data.id||Object.keys(data).some(key=>!['id','password','windowName'].includes(key)))throw new Error('QQ 和区服由游戏识别，不能手动修改');
       accounts.save(data);sendAccounts(event);changed();
     });
-    on('remove-account', (event, id) => { accounts.remove(id); sendAccounts(event); changed(); });
+    on('remove-account', (event, id) => {
+      const orphanedQq = accounts.remove(id);
+      if (orphanedQq) purgeQqPartitions(orphanedQq).catch(() => log('清理已删账号分区登录态失败'));
+      sendAccounts(event); changed();
+    });
     handle('reorder-accounts', (_event, ids) => { accounts.reorder(ids); changed(); return accounts.all(); });
     handle('update-account-group', (_event, action, data) => {
       accounts.updateGroup(action, data); changed();
@@ -776,13 +911,13 @@ function start({ app, paths, settings, resource }) {
       if (target && (!expectedPartition || partition !== expectedPartition)) throw new Error('目标区服已变化，请重新选择');
       if (partition !== expectedPartition && !/^tab-\d+-[\w-]+$/.test(partition || '')) return { url: fallback, fallback };
       const ses = session.fromPartition(partition);
-      sessionIdentities.set(ses, { qq });
+      sessionIdentities.set(ses, { qq, partition });
       const prepare = (preparingSessions.get(ses) || Promise.resolve()).catch(() => {}).then(() => {
         const current = accounts.find(accountId);
         if (!current || current.qq !== account.qq || current.zoneId !== account.zoneId) return { url: fallback };
         // A second tab of the same role may already be using this partition.
         // Preserve the cookies of that live session.
-        const inUse = [...guests.values()].some(set => [...set].some(guest => !guest.isDestroyed() && guest.session === ses));
+        const inUse = isSessionActive(ses);
         const ticket = accounts.loginFor(current.qq);
         if (target && ticket?.entry?.source === 'qqgame') fallback = QQGAME;
         else if (target && ticket?.entry?.source === 'website') fallback = OFFICIAL;
@@ -792,12 +927,20 @@ function start({ app, paths, settings, resource }) {
       try { return { ...await prepare, fallback }; }
       finally { if (preparingSessions.get(ses) === prepare) preparingSessions.delete(ses); }
     });
-    handle('clear-login-environment', (_event, id, zone) => {
-      if (!accounts.clearLogin(id, zone)) return false;
+    handle('clear-login-environment', async (_event, id, zone) => {
+      const cleared = accounts.clearLogin(id, zone);
+      if (!cleared) return false;
+      if (typeof cleared === 'string') {
+        await purgeQqPartitions(cleared).catch(() => log('清理账号分区登录态失败'));
+      }
       changed(); return true;
     });
     on('reject-account-login', (event, id, revision) => {
-      if (games.has(BrowserWindow.fromWebContents(event.sender)) && accounts.rejectLogin(id, revision)) changed();
+      const rejectedQq = games.has(BrowserWindow.fromWebContents(event.sender)) && accounts.rejectLogin(id, revision);
+      if (rejectedQq) {
+        purgeQqPartitions(rejectedQq).catch(() => log('清理失效分区登录态失败'));
+        changed();
+      }
     });
     on('get-config', (event, key) => event.reply('config-result', settings.get(key)));
     on('set-config', (event, key, value) => {
@@ -901,8 +1044,32 @@ function start({ app, paths, settings, resource }) {
     } catch (_) { log('奥义缓存：预置资源不可用，使用官方原片'); }
     requestRouter = new RequestRouter(videoCache);
     const dpapi = resource('native', 'easy-dpapi.exe');
-    accounts = new Accounts(new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi)));
+    accounts = new Accounts(
+      new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi)),
+      () => false,
+      {
+        onPurge: qqs => {
+          log('本地登录凭证已满 5 天保留期，已自动清除');
+          for (const qq of qqs) {
+            purgeQqPartitions(qq).catch(() => log('自动清理到期分区登录态失败'));
+          }
+          schedulePurgeBroadcast();
+        },
+        onLoginSaved: qq => {
+          if (accounts.pendingPartitionOwners.includes(qq)) purgeQqPartitions(qq).catch(() => schedulePartitionClearRetry());
+        }
+      }
+    );
+    if (accounts.initialPurgedQQs.length) {
+      log('已自动清除超过 5 天保留期的本地登录凭证');
+    }
+    if (accounts.pendingPartitionOwners.length) {
+      for (const qq of [...accounts.pendingPartitionOwners]) {
+        await purgeQqPartitions(qq).catch(() => log('自动清理待处理分区登录态失败'));
+      }
+    }
     publishCards();
+    scheduleCredentialExpiry();
     speed = new SpeedControl(app, resource, paths.temp, log);
     speed.mode=settings.get('speedMode');speed.onUpdate=sendSpeeds;
     scheduler=new ForegroundScheduler(app,speed,activeGuest,log);
