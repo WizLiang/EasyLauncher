@@ -73,6 +73,7 @@ function launcherFixture() {
           const menu = picker();
           const options = [...menu.querySelectorAll('[role=option]')];
           const matches = select.getAttribute('aria-expanded') === 'true'
+            && menu.getAttribute('aria-label') === (select.getAttribute('aria-label') || select.labels[0].firstChild.textContent.trim())
             && options.length === select.options.length
             && options.every((button, index) => button.textContent === select.options[index].label)
             && document.activeElement === options[select.selectedIndex];
@@ -81,6 +82,9 @@ function launcherFixture() {
         });
         byId('theme').click();
         result.disabled = !picker();
+        byId('renderWidth').closest('label').click();
+        result.labelOpens = picker()?.getAttribute('aria-label') === '渲染分辨率';
+        sendKey(picker(), 'Escape');
         sendKey(rate, 'ArrowDown');
         sendKey(picker(), 'Home');
         result.firstOption = document.activeElement.textContent;
@@ -135,6 +139,7 @@ test('launcher setting choices use in-page menus on Wine and save through the or
     if (wine) {
       assert.equal(result.choices, true);
       assert.equal(result.disabled, true);
+      assert.equal(result.labelOpens, true);
       assert.equal(result.firstOption, '0.5');
       assert.equal(result.lastOption, '3.5');
       assert.equal(result.cancelled, true);

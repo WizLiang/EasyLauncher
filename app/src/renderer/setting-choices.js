@@ -61,6 +61,9 @@ window.enableSettingChoices = function () {
   }
 
   for (const select of document.querySelectorAll('main select')) {
+    // The help button also lives in this label and would otherwise be its first control.
+    const label = select.closest('label');
+    if (label) label.htmlFor = select.id;
     select.setAttribute('aria-haspopup', 'listbox');
     select.setAttribute('aria-expanded', 'false');
     select.addEventListener('mousedown', event => {
