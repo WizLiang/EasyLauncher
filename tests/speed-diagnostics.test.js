@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const {EventEmitter} = require('node:events');
 const {SpeedControl} = require('../app/src/main/speed');
 
 for (const [responses, detail] of [
@@ -164,4 +165,58 @@ test('native Windows keeps its existing background refresh timing', async () => 
   control.scanTargets = async () => { refreshed = true; return true; };
   await control.refresh();
   assert.equal(refreshed, true);
+});
+
+test('Wine retries a closed tab reset after the last open tab returns to 1x', {timeout: 10000}, async t => {
+  const control = new SpeedControl({}, () => '', '', () => {}, true);
+  t.after(() => control.stop());
+  control.mode = 'tab';
+  control.scanTargets = async () => true;
+  const closed = Object.assign(new EventEmitter(), {id: 1, isDestroyed: () => false});
+  const remaining = Object.assign(new EventEmitter(), {id: 2, isDestroyed: () => false});
+  control.track(closed);
+  control.track(remaining);
+  await control.refresh();
+  for (const [tab, pid] of [[closed, 41], [remaining, 42]]) {
+    Object.assign(control.entries.get(tab.id), {pid, rate: 2});
+    control.injected.set(pid, 1000 + pid);
+    control.applied.set(pid, 2);
+  }
+  control.targets = () => new Set([41, 42]);
+  control.restoreKnownRate = async pid => { control.applied.set(pid, 1); return true; };
+
+  let firstAttempt, retry;
+  const closeAttempted = new Promise(resolve => { firstAttempt = resolve; });
+  const cleanupFinished = new Promise(resolve => { retry = resolve; });
+  const remainingRates = [];
+  control.scanTargets = async () => {
+    remainingRates.push(control.getRate(remaining.id));
+    if (remainingRates.length === 1) {
+      firstAttempt();
+      return false;
+    }
+    control.applied.set(41, 1);
+    retry();
+    return true;
+  };
+  closed.emit('destroyed');
+  await closeAttempted;
+  await control.set(1, remaining.id);
+  assert.equal(control.applied.get(41), 2);
+  assert.equal(control.applied.get(42), 1);
+  assert.ok(control.timer, 'cleanup should still have a scheduled retry');
+  control.timer.ref();
+  await cleanupFinished;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(remainingRates, [2, 1]);
+  assert.equal(control.applied.get(41), 1);
+  assert.equal(control.timer, null);
+});
+
+test('native Windows does not start a tab timer for a recorded rate alone', () => {
+  const control = new SpeedControl({}, () => '', '', () => {}, false);
+  control.mode = 'tab';
+  control.applied.set(41, 2);
+  control.updateTimer();
+  assert.equal(control.timer, null);
 });

@@ -106,9 +106,14 @@ class SpeedControl {
       this.updateTimer(); this.onUpdate();
     }); return this.queue;
   }
+  needsRefreshTimer() {
+    if (this.rate !== 1 || [...this.entries.values()].some(entry => entry.rate !== 1)) return true;
+    // A closed Wine tab can leave a previously applied rate waiting to be reset.
+    return this.wine && this.mode === 'tab' && [...this.applied.values()].some(rate => rate !== 1);
+  }
   updateTimer() {
     clearInterval(this.timer); this.timer = null;
-    if (!this.stopped && (this.rate !== 1 || [...this.entries.values()].some(e => e.rate !== 1))) {
+    if (!this.stopped && this.needsRefreshTimer()) {
       this.timer = setInterval(() => this.refresh(), 3000); this.timer.unref();
     }
     this.scheduleRescans();
@@ -241,6 +246,7 @@ class SpeedControl {
       if (this.stopped || (this.rate === 1 && this.mode !== 'tab')) return;
       return this.scan().then(ok => {
         if (!ok) this.log('Flash 变速未完全就绪，将稍后重试');
+        else if (this.wine && this.mode === 'tab' && this.timer && !this.needsRefreshTimer()) this.updateTimer();
       });
     };
     const refreshed = this.wine ? this.queue.then(refreshIfNeeded, refreshIfNeeded) : refreshIfNeeded();
