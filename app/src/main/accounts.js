@@ -13,7 +13,7 @@ const groupNameKey = name => name.normalize('NFKC').toLowerCase();
 
 
 class Accounts {
-  constructor(vault, loginStatus = () => false, options = {}) {
+  constructor(vault, loginStatus = () => false, options = {}, saved = vault.read()) {
     this.vault = vault;
     this.loginStatus = loginStatus;
     this.now = options.now || (() => Date.now() / 1000);
@@ -21,7 +21,6 @@ class Accounts {
     this.onLoginSaved = typeof options.onLoginSaved === 'function' ? options.onLoginSaved : null;
 
     this.initialPurgedQQs = [];
-    const saved = vault.read();
     this.sessionHistory = new Map(Object.entries(saved.sessionHistory || {}).map(([qq, entries]) => [qq, new Map(Object.entries(entries))]));
     this.partitionDeadlines = { ...saved.partitionDeadlines };
     const current = !Array.isArray(saved) && saved && [2, 3, 4].includes(saved.format);
@@ -61,7 +60,7 @@ class Accounts {
     const migrated = list.flatMap(a => {
       if (!a || typeof a.qq !== 'string' || !a.id) throw new Error('账号条目格式错误');
       // Old cards have no password-change timestamps. Keep the first nonempty
-      // value in list order; the encrypted migration backup retains every old card.
+      // value in list order; the encrypted migration backup retains card metadata, not secrets.
       if (!passwords[a.qq] && typeof a.qqPwd === 'string' && a.qqPwd) passwords[a.qq] = a.qqPwd;
       if (a.credentials !== undefined && (!a.credentials || typeof a.credentials !== 'object' || Array.isArray(a.credentials))) throw new Error('账号凭证格式错误，原数据未修改');
       const credentials = a.credentials || (a.credential ? { [a.credential.zone_id || '']: a.credential } : {});
