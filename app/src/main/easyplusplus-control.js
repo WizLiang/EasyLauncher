@@ -9,7 +9,7 @@ function catalog(accounts) {
     const zone = card.zoneName || (card.zoneId ? card.zoneId + '区' : '未设置区服');
     const alias = (card.windowName || '').trim();
     const label = 'QQ ' + (card.qq || '未知') + ' · ' + zone + (alias && alias !== zone ? ' · ' + alias : '');
-    return { id: card.id, group: group.name, label, zone, available: !!card.loginSaved };
+    return { id: card.id, group: group.name, label, zone, available: true };
   })).map((card, index) => ({ ...card, index: index + 1 }));
 }
 function publish(directory, cards) {

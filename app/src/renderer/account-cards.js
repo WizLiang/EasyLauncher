@@ -1,16 +1,13 @@
 'use strict';
 (function () {
   const escape = value => String(value || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const labels = { saved:'已保存此 QQ 的登录凭证（最多保留 5 天，到期自动清除），是否仍可登录由官方确认', missing:'尚未保存登录凭证，请用此 QQ 正常进入任一区服',
-    'possibly-expired':'凭证可能失效' };
-  const statusNames = { saved:'凭证已保存', missing:'未保存凭证', 'possibly-expired':'凭证可能失效' };
+  const labels = { saved:'再次进入会打开这个区服原有的浏览器会话，是否需要登录由官方页面决定', missing:'可从这张卡打开官方登录页' };
+  const statusNames = { saved:'已记住此设备', missing:'官方登录' };
   function html(accounts) {
     if (!accounts.length) return '<div class="account-sidebar-hint">暂无账号<br>新建游戏标签并登录后，将自动记录账号与区服</div>';
     return accounts.map(a => {
       const key = escape(a.id), zone = escape(a.zoneId);
-      const expired = a.loginExpiresAt > 0 && a.loginExpiresAt <= Date.now() / 1000;
-      const status = a.loginSaved ? (expired ? 'possibly-expired' : 'saved') : 'missing';
-      const hasCredential = a.loginSaved;
+      const status = a.deviceRemembered ? 'saved' : 'missing';
       const title = a.zoneName || (a.zoneId ? a.zoneId + '区' : '未绑定区服');
       return '<div class="account-sidebar-item" draggable="true" data-account-id="' + key + '">' +
         '<div class="account-card-heading"><span class="account-sidebar-win-name" title="' + escape(title) + '">' + escape(title) + '</span>' +
@@ -18,10 +15,9 @@
         (a.windowName ? '<div class="account-card-alias" title="' + escape(a.windowName) + '">' + escape(a.windowName) + '</div>' : '') +
         '<div class="account-card-details"><span class="account-sidebar-qq">QQ ' + escape(a.qq) + '</span>' +
         '<span class="credential-status" title="' + escape(labels[status] || labels.missing) + '"><span class="credential-dot ' + escape(status) + '" aria-hidden="true"></span>' + escape(statusNames[status] || statusNames.missing) + '</span></div>' +
-        '<div class="account-sidebar-actions' + (hasCredential ? '' : ' without-credential') + '">' +
-        '<button class="account-sidebar-action-btn open" data-open-id="' + key + '" data-open-zone="' + zone + '"' +
-        (hasCredential ? '' : ' disabled title="请先用此 QQ 登录任一区服"') + '>进入</button>' +
-        (hasCredential ? '<button class="account-sidebar-action-btn" data-clear-cred-id="' + key + '" data-clear-zone="' + zone + '">清登录态</button>' : '') +
+        '<div class="account-sidebar-actions' + (a.deviceRemembered ? '' : ' without-credential') + '">' +
+        '<button class="account-sidebar-action-btn open" data-open-id="' + key + '" data-open-zone="' + zone + '">进入</button>' +
+        (a.deviceRemembered ? '<button class="account-sidebar-action-btn" data-clear-cred-id="' + key + '" data-clear-zone="' + zone + '">忘记登录</button>' : '') +
         '<button class="account-sidebar-action-btn edit" data-edit-id="' + key + '">编辑</button>' +
         '<button class="account-sidebar-action-btn delete" data-delete-id="' + key + '">删除</button></div></div>';
     }).join('');
@@ -38,7 +34,7 @@
             <span class="account-group-arrow" aria-hidden="true"></span><span class="account-group-name" title="${escape(group.name)}">${escape(group.name)}</span>
             ${index === 0 ? '<span class="account-group-default">默认</span>' : ''}<span class="account-group-count">${rows.length}</span>
           </button>
-          <button type="button" class="account-sidebar-btn account-group-launch" data-launch-group="${key}"${rows.some(card => card.loginSaved) ? '' : ' disabled'}>启动分组</button>
+          <button type="button" class="account-sidebar-btn account-group-launch" data-launch-group="${key}"${rows.length ? '' : ' disabled'}>启动分组</button>
           <span class="account-group-grip" title="上下拖动调整分组顺序" aria-hidden="true">⠿</span>
         </div>
         <div class="account-group-cards" id="account-group-${key}"${closed ? ' hidden' : ''}>${rows.length ? html(rows) : '<div class="account-sidebar-hint">暂无角色</div>'}</div>

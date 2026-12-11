@@ -165,8 +165,6 @@ function installFlashQuality(initialQuality, requestedMode) {
 
 if (typeof module !== 'undefined') module.exports = { installFlashQuality };
 if (typeof process !== 'undefined' && process.type === 'renderer') {
-  if(process.argv.includes('--easylauncher-login-storage')) require('./login-storage').restoreStorage(require('electron').ipcRenderer, window);
-  if(process.argv.includes('--easylauncher-login-memory')) require('./login-storage').installStorageMemory(require('electron').ipcRenderer, window);
   const settings = require('electron').ipcRenderer.sendSync('get-flash-preload-settings');
   if (settings) installFlashQuality(settings.quality, settings.renderMode);
 }

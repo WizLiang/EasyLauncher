@@ -1,47 +1,47 @@
 'use strict';
 const fs = require('fs').promises;
 const path = require('path');
+const { normalizeUin } = require('./credentials');
 
 function isTemporaryGamePartition(name) {
   return typeof name === 'string' && /^game-\d+-\d+-tab-\d{13}-\d+$/.test(name);
 }
 
+function isAccountPartition(partition) {
+  return typeof partition === 'string' && /^persist:(?:official-[0-9a-f]{32}|qq-\d{5,12}-zone-\d{1,8})$/.test(partition);
+}
+
+function matchesAccountPartition(partition, qq, zone) {
+  return isAccountPartition(partition) && (partition.startsWith('persist:official-') ||
+    partition === 'persist:qq-' + normalizeUin(qq) + '-zone-' + zone);
+}
+
+async function listAccountPartitions(profile) {
+  try {
+    const directory = path.join(profile, 'Partitions');
+    if (!(await fs.lstat(directory)).isDirectory()) throw new Error('游戏分区路径不是普通目录');
+    const entries = await fs.readdir(directory, { withFileTypes: true });
+    return entries.filter(entry => entry.isDirectory()).map(entry => 'persist:' + entry.name).filter(isAccountPartition);
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
 function isPersistentGamePartition(partition) {
+  if (isAccountPartition(partition)) return true;
   return typeof partition === 'string' && /^persist:(?:game-\d+-\d+(?:-[\w-]+)?|qq-\d{5,12}-zone-(?:\d+|default))$/.test(partition);
 }
 
-async function listQqPartitions(profile, qq, knownZones = []) {
-  if (typeof qq !== 'string' || !/^\d{5,12}$/.test(qq)) return [];
-  const partitions = new Set();
-  for (const zone of knownZones) {
-    if (/^\d{1,8}$/.test(String(zone || ''))) {
-      partitions.add(`persist:qq-${qq}-zone-${zone}`);
-    }
-  }
-  const directory = path.join(profile, 'Partitions');
-  const pattern = new RegExp(`^qq-${qq}-zone-\\d{1,8}$`);
-  try {
-    const entries = await fs.readdir(directory, { withFileTypes: true });
-    for (const entry of entries) {
-      if (entry.isDirectory() && pattern.test(entry.name)) {
-        partitions.add('persist:' + entry.name);
-      }
-    }
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  return [...partitions];
-}
-
-async function clearSessionAuthCookies(ses) {
-  if (!ses || typeof ses.clearStorageData !== 'function') throw new Error('浏览器会话不支持清理 Cookie');
-  await ses.clearStorageData({ storages: ['cookies'] });
+async function clearGameSessionStorage(ses) {
+  if (!ses || typeof ses.clearStorageData !== 'function') throw new Error('浏览器会话不支持清理存储');
+  await ses.clearStorageData();
   if (ses.cookies && typeof ses.cookies.flushStore === 'function') {
     await ses.cookies.flushStore();
   }
 }
 
-async function clearRestoredGameCookies(profile, fromPartition) {
+async function clearRestoredGameSessions(profile, fromPartition) {
   const directory = path.join(profile, 'Partitions');
   let entries;
   try {
@@ -55,7 +55,7 @@ async function clearRestoredGameCookies(profile, fromPartition) {
     const partition = 'persist:' + entry.name;
     if (!isPersistentGamePartition(partition)) continue;
     if (!entry.isDirectory()) throw new Error('游戏分区不是普通目录');
-    await clearSessionAuthCookies(fromPartition(partition));
+    await clearGameSessionStorage(fromPartition(partition));
   }
 }
 
@@ -113,4 +113,4 @@ async function clearPartitionCaches(profile, clearCache) {
   return report;
 }
 
-module.exports = { isTemporaryGamePartition, isPersistentGamePartition, listQqPartitions, clearSessionAuthCookies, clearRestoredGameCookies, clearPartitionCaches, clearSessionCache };
+module.exports = { isAccountPartition, matchesAccountPartition, listAccountPartitions, isTemporaryGamePartition, isPersistentGamePartition, clearGameSessionStorage, clearRestoredGameSessions, clearPartitionCaches, clearSessionCache };
