@@ -177,6 +177,7 @@
 
     // IPC 通信
     const ipcRenderer = window.easyIPC;
+    const awakeningPanel = window.EasyAwakeningPanel.install(ipcRenderer, activeGuestId);
     const shopPanel = window.EasyShopPanel.install({ container, activeGuestId, invoke: (...args) => ipcRenderer.invoke(...args) });
     ipcRenderer.on('shop-auto-purchase-enabled', (_event, enabled) => shopPanel.setEnabled(enabled));
     ipcRenderer.on('shop-visibility-changed', (_event, id, open) => shopPanel.setShopOpen(id, open));
@@ -1320,6 +1321,8 @@
           .catch(() => alert('标签栏设置保存失败，请重试'));
       } else if (act === 'meow-quiz' && !miMeowQuiz.hidden) {
         window.EasyMeowQuizPanel.open({ guestId: activeGuestId(), invoke: (...args) => ipcRenderer.invoke(...args), restoreFocus: btnMore });
+      } else if (act === 'awakening') {
+        awakeningPanel.open();
       } else if (act === 'replays') {
         window.EasyReplayPanel.open({guestId:activeGuestId(),invoke:(...args)=>ipcRenderer.invoke(...args),restoreFocus:btnMore});
       } else if (act === 'fps') {
@@ -1647,7 +1650,7 @@
       }
 
       if (action === 'escape') {
-        if (window.EasyDailyPanel.dismiss()) return;
+        if (awakeningPanel.dismiss() || window.EasyDailyPanel.dismiss()) return;
         const modal = document.querySelector('.add-account-modal');
         if (modal) {
           const cancel = document.getElementById('modalCancel');

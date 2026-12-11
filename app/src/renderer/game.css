@@ -358,6 +358,16 @@
       position: relative;
     }
     .empty-game { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:var(--bg1); }
+    #awakening-dialog { padding:20px; width:340px; max-width:80vw; color:var(--text); background:var(--bg1); border:1px solid var(--border); border-radius:12px; }
+    #awakening-dialog::backdrop { background:rgba(0,0,0,.32); }
+    #awakening-dialog h2 { font-size:16px; margin:0 0 12px; }
+    #awakening-dialog p { line-height:1.55; margin:0 0 16px; white-space:pre-line; }
+    #awakening-dialog div { display:flex; justify-content:flex-end; gap:8px; }
+    #awakening-dialog button { padding:5px 12px; color:inherit; background:var(--btnBg); border:1px solid var(--border); border-radius:5px; cursor:pointer; }
+    #awakening-dialog #start-awakening { background:var(--accent); color:#fff; }
+    #stop-awakening { width:auto; padding:0 9px; white-space:nowrap; }
+    #stop-awakening[hidden] { display:none; }
+    .webview-wrap.awakening-running webview { pointer-events:none; }
     .empty-game[hidden] { display:none; }
     .empty-game button { display:flex; align-items:center; justify-content:center; padding:0; width:64px; height:64px; border:1px solid var(--border); border-radius:16px; background:transparent; color:var(--sub); cursor:pointer; transition:background .15s,color .15s; }
     .empty-game button:hover { background:var(--btnHover); color:var(--text); }

@@ -21,6 +21,7 @@
       </div>
     </div>
     <div class="tb-right">
+      <button type="button" class="tbtn" id="stop-awakening" hidden>停止觉醒</button>
       <button type="button" class="tbtn toolbar-action" id="btn-map-players" hidden title="屏蔽其他玩家" aria-label="屏蔽其他玩家" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/><path class="map-players-slash" d="m4 4 16 16"/></svg></button>
       <button type="button" class="tbtn toolbar-action" id="btn-daily" hidden title="自动日常" aria-label="自动日常" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18M11 8h5M11 12h5M11 16h3"/></svg></button>
       <button type="button" class="tbtn toolbar-action" id="btn-operation-recording" title="鼠标记忆" aria-label="鼠标记忆" aria-expanded="false" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 2v7" stroke-linecap="round"/><path d="M6 10h12"/></svg></button>
@@ -38,6 +39,7 @@
       <div class="menu-backdrop" id="moreBackdrop"></div>
       <div class="menu-popover" id="moreMenu">
         <div class="mi" data-act="tabmode" id="miTabMode">标签栏：顶栏</div>
+        <div class="mi" data-act="awakening">批量觉醒</div>
         <div class="mi" data-act="replays">战斗录像</div>
         <div class="mi" data-act="fps" id="miFps">显示帧率</div>
         <div class="mi" data-act="meow-quiz" id="miMeowQuiz" hidden>喵问答辅助</div>
@@ -75,6 +77,12 @@
     <div class="account-sidebar-list" id="account-sidebar-list"></div>
   </div>
 
+  <dialog id="awakening-dialog" aria-labelledby="awakening-title" aria-describedby="awakening-message">
+    <h2 id="awakening-title">批量觉醒</h2>
+    <p id="awakening-message" role="status"></p>
+    <div><button type="button" id="close-awakening">关闭</button>
+      <button type="button" id="start-awakening" hidden>开始普通觉醒</button></div>
+  </dialog>
   <script src="scrollbars.js"></script>
   <script src="ui-common.js"></script>
   <script src="account-cards.js"></script>
@@ -86,6 +94,7 @@
   <script src="meow-quiz-panel.js"></script>
   <script src="replay-panel.js"></script>
   <script src="shop-panel.js"></script>
+  <script src="ninja-awakening-panel.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
