@@ -149,6 +149,14 @@ python3 scripts/delta/build.py /path/to/EasyLauncher-1.4.1-x64.zip dist/EasyLaun
 
 发布前请复核相对 1.4.1 新增代码与资源的授权范围，实测首次更新与跨版本更新；推送版本标签后，在 GitHub Actions 中手动触发 **Prepare release draft** 工作流（该工作流仅创建 Release 草稿，不自动构建或上传附件），再由维护者将本地构建好的增量 ZIP 手动附到该 GitHub Release 草稿后发布。开发流程与代码审查规范详见 [开发与审查指南 (AGENTS.md)](AGENTS.md)。
 
+## 反馈与参与贡献
+
+本项目利用业余时间维护，有空就会持续修复问题与更新，欢迎大家一起完善：
+
+- **提交 Issue**：使用中遇到 Bug 或有功能建议，欢迎前往 [Issues](https://github.com/WizLiang/EasyLauncher/issues) 反馈。反馈 Bug 时，欢迎附上复现步骤、运行环境（Windows 或 Linux + Wine 版本）、界面截图以及 `data/logs/EasyLauncher.log` 相关日志片段，方便定位排查。
+- **注意脱敏**：公开截图或日志前，请先隐去或删除 QQ 号、密码、Cookie、登录票据及本机敏感路径等个人信息；若涉及安全漏洞，请按 [安全策略 (SECURITY.md)](SECURITY.md) 私下报告。
+- **提交 Pull Request**：欢迎直接修改代码并提交 [Pull Request](https://github.com/WizLiang/EasyLauncher/pulls) 一起维护；提交前建议本地运行 `npm run check` 并参考 [开发与审查指南 (AGENTS.md)](AGENTS.md)。
+
 ## 项目声明与使用须知
 
 EasyLauncher 是出于个人兴趣、技术学习及软件维护目的开展的非官方、非商业社区维护项目，不代表游戏开发商、运营商或原启动器作者，亦不宣称获得其官方背书。
