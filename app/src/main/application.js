@@ -4,7 +4,7 @@ const path = require('path');
 const { version } = require('../../package.json');
 const { BrowserWindow, Menu, ipcMain, screen, Tray, shell, dialog, session, webContents, nativeTheme, globalShortcut } = require('electron');
 const viewport = require('../renderer/viewport-layout');
-const { toggleGameMaximize } = require('./wine-compat');
+const { runningInWine, toggleGameMaximize } = require('./wine-compat');
 const BossKey = require('./boss-key');
 const { GameRenderScale } = require('./game-render-scale');
 const { AudioVolume } = require('./audio-volume');
@@ -510,7 +510,7 @@ function start({ app, paths, settings, resource }) {
       if (result.error) pending.reject(new Error(result.error));
       else pending.resolve(result);
     });
-    handle('launcher-state', () => ({ version, settings: settings.all(), appearance: colors(), development, bossError, dataPath: paths.root, themes: Object.fromEntries(Object.entries(THEMES).map(([id, t]) => [id, t.name])), speedAvailable: speed.available(), usageNoticeTitle, usageNotice }));
+    handle('launcher-state', () => ({ version, runningInWine, settings: settings.all(), appearance: colors(), development, bossError, dataPath: paths.root, themes: Object.fromEntries(Object.entries(THEMES).map(([id, t]) => [id, t.name])), speedAvailable: speed.available(), usageNoticeTitle, usageNotice }));
     handle('open-data', () => shell.openPath(paths.root));
     handle('open-project-home', () => shell.openExternal('https://github.com/WizLiang/EasyLauncher'));
     handle('open-project-releases', () => shell.openExternal('https://github.com/WizLiang/EasyLauncher/releases'));
