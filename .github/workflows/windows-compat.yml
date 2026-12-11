@@ -1,0 +1,31 @@
+name: Windows compatibility
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-compat.yml'
+      - 'app/src/main/speed.js'
+      - 'app/src/main/settings.js'
+      - 'app/src/main/wine-compat.js'
+      - 'tests/speed-diagnostics.test.js'
+      - 'tests/settings.test.js'
+      - 'tests/wine-compat.test.js'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-compat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Windows settings and tab speed checks
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node --test tests/settings.test.js tests/wine-compat.test.js tests/speed-diagnostics.test.js

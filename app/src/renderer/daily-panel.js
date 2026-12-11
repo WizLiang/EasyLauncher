@@ -4,9 +4,9 @@ window.EasyDailyPanel=(()=>{
  const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const resultLabels={running:'运行中',success:'已完成',skipped:'已跳过',error:'已中止',stopped:'已停止'};
  const timeFormat=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
- let closeCurrent=null;
+ let currentPanel=null;
  function open({guestId,invoke,restoreFocus}){
-  if(closeCurrent)closeCurrent();
+  currentPanel?.close();
   const overlay=document.createElement('div');overlay.className='daily-overlay';
   overlay.innerHTML=`<section class="daily-page" role="dialog" aria-modal="true" aria-labelledby="dailyTitle">
    <header class="daily-header"><div><h2 id="dailyTitle">自动日常</h2><p>当前标签页的任务队列，按顺序执行</p></div><button type="button" class="daily-close" aria-label="关闭自动日常">×</button></header>
@@ -95,7 +95,17 @@ window.EasyDailyPanel=(()=>{
        <label><input type="checkbox" ${attributes} data-focus="${key}-${index}" value="${escape(choice.value)}" ${priority.includes(choice.value)?'checked':''}> ${escape(choice.label)}</label>`).join('')}</fieldset>
        ${selectedRows?`<fieldset class="daily-priority-field"><legend>避让优先级（越靠前越优先避开）</legend><ol>${selectedRows}</ol></fieldset>`:''}`;
      }
-     return `<label class="daily-field"><span>${field.label}</span><select ${attributes} data-focus="${key}" aria-label="${task.label} ${field.label}">${field.choices.map(choice=>`<option value="${escape(choice.value)}" ${choice.value===selected?'selected':''}>${choice.label}</option>`).join('')}</select></label>`;
+     const title=escape(task.label+' '+field.label);
+     const current=escape(field.choices.find(choice=>choice.value===selected).label);
+     // Keep the choices inside the page. A native select popup can be invisible under Wine.
+     const control=disabled ? `<button type="button" class="daily-choice-disabled" disabled aria-label="${title}：${current}">${current}</button>`
+      : `<details class="daily-choice">
+       <summary data-focus="${key}" aria-label="${title}：${current}">${current}</summary>
+       <div class="daily-choice-options" role="group" aria-label="${title}">
+        ${field.choices.map((choice,index)=>`<button type="button" ${attributes} data-choice="${index}" aria-pressed="${choice.value===selected}">${escape(choice.label)}</button>`).join('')}
+       </div>
+      </details>`;
+     return `<div class="daily-field daily-single-choice"><span>${escape(field.label)}</span>${control}</div>`;
     }).join('');
     return `<article class="daily-row ${status==='running'?'is-running':''}" data-type="${item.type}">
      <div class="daily-row-heading">
@@ -197,8 +207,24 @@ window.EasyDailyPanel=(()=>{
    if(input){input.focus();input.select();}
    else info.querySelector('.daily-config-cancel').focus();
   }
+  function closeChoice(choice){
+   choice.open=false;
+   choice.querySelector('summary').focus({preventScroll:true});
+  }
   overlay.addEventListener('click',event=>{
+   const openChoice=list.querySelector('.daily-choice[open]');
+   if(openChoice && !openChoice.contains(event.target))openChoice.open=false;
    const button=event.target.closest('button');if(!button)return;
+   if(button.hasAttribute('data-choice')){
+    if(locked() || !state)return;
+    const {type,field,choice}=button.dataset;
+    closeChoice(button.closest('.daily-choice'));
+    if(button.getAttribute('aria-pressed')!=='true'){
+     const definition=catalog.get(type).fields.find(entry=>entry.key===field);
+     saveField(type,field,definition.choices[Number(choice)].value);
+    }
+    return;
+   }
    if(button.hasAttribute('data-priority-step')){
     if(locked() || !state)return;
     const {priorityType,priorityField,priorityIndex,priorityStep}=button.dataset;
@@ -239,10 +265,7 @@ window.EasyDailyPanel=(()=>{
      saveField(task.type,field.key,control.valueAsNumber);
      return;
     }
-    const value=field.multiple
-     ? (control.checked?[...selected,control.value]:selected.filter(name=>name!==control.value))
-     : field.choices.find(choice=>String(choice.value)===control.value)?.value;
-    saveField(task.type,field.key,value);
+    if(field.multiple)saveField(task.type,field.key,control.checked?[...selected,control.value]:selected.filter(name=>name!==control.value));
    }
   });
   overlay.addEventListener('dragstart',event=>{
@@ -262,23 +285,42 @@ window.EasyDailyPanel=(()=>{
   query('.daily-run').onclick=()=>command('start',{expectedId:state?.configurationId});query('.daily-stop').onclick=()=>command('stop');query('.daily-clear').onclick=()=>command('clearActivity');
   function close(){
    if(closed)return;closed=true;request++;clearTimeout(timer);overlay.remove();
-   if(closeCurrent===close)closeCurrent=null;restoreFocus?.focus();
+   if(currentPanel?.close===close)currentPanel=null;restoreFocus?.focus();
   }
   query('.daily-close').onclick=close;overlay.addEventListener('click',event=>{if(event.target===overlay)close();});
+  function dismiss(){
+   const openChoice=list.querySelector('.daily-choice[open]');
+   if(info)info.querySelector('button').click();
+   else if(openChoice)closeChoice(openChoice);
+   else close();
+   return true;
+  }
   overlay.addEventListener('keydown',event=>{
-   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(info)info.querySelector('button').click();else close();return;}
+   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();dismiss();return;}
+   const choice=event.target.closest('.daily-choice');
+   if(choice && ['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
+    event.preventDefault();
+    const options=[...choice.querySelectorAll('[data-choice]')],index=options.indexOf(event.target);
+    let next=options.find(option=>option.getAttribute('aria-pressed')==='true');
+    if(event.key==='Home')next=options[0];
+    else if(event.key==='End')next=options[options.length-1];
+    else if(index>=0)next=options[Math.max(0,Math.min(options.length-1,index+(event.key==='ArrowDown'?1:-1)))];
+    const previous=list.querySelector('.daily-choice[open]');
+    if(previous && previous!==choice)previous.open=false;
+    choice.open=true;next.focus();return;
+   }
    const handle=event.target.closest('[data-drag]');
    if(handle && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key)){
     event.preventDefault();const index=state.items.findIndex(item=>item.type===handle.dataset.drag);move(handle.dataset.drag,index+(event.key==='ArrowUp'?-1:1));
    }
    if(event.key==='Tab'){
-    const controls=[...(info || overlay).querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled)')].filter(control=>control.getClientRects().length);
+    const controls=[...(info || overlay).querySelectorAll('button:not(:disabled),input:not(:disabled),summary')].filter(control=>control.getClientRects().length);
     const first=controls[0],last=controls[controls.length-1];
     if(event.shiftKey && document.activeElement===first){event.preventDefault();last?.focus();}
     else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}
    }
   });
-  closeCurrent=close;document.body.appendChild(overlay);query('.daily-close').focus();render();refresh();
+  currentPanel={close,dismiss};document.body.appendChild(overlay);query('.daily-close').focus();render();refresh();
  }
- return {open,close:()=>closeCurrent?.()};
+ return {open,close:()=>currentPanel?.close(),dismiss:()=>currentPanel?.dismiss()};
 })();

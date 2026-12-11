@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { clearFittedBounds } = require('./wine-compat');
 
 const layoutWindows = new WeakSet();
 function usesLayout(win) { return layoutWindows.has(win); }
@@ -45,6 +46,7 @@ async function openGame(context) {
       win.once('closed', closed);
     });
   }
+  clearFittedBounds(win);
   win.setFullScreen(false);
   if (win.isMinimized() || win.isMaximized()) win.restore();
   win.setContentSize(1920, 1032);

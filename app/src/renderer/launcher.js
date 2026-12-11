@@ -3,7 +3,10 @@ const api = window.easyIPC;
 const message = document.getElementById('message');
 const versionLink = document.getElementById('versionLink');
 const updateToast = document.getElementById('updateToast');
-function showError(error) { message.textContent = error.message || String(error); }
+function showError(error, target = message) {
+  const text = error.message || String(error);
+  target.textContent = text.replace(/^(?:Uncaught Error: )?Error invoking remote method 'set-setting': (?:Error: )?/, '');
+}
 function applyTheme(t) {
   for (const [key, value] of Object.entries({ accent:t.accent, 'accent-hover':t.accentHover, selection:t.selection, 'selection-hover':t.selectionHover, online:t.online, 'switch-off':t.switchOff, text:t.text, sub:t.sub, panel:t.panel, surface:t.surface, line:t.border })) document.documentElement.style.setProperty('--' + key, value);
   document.body.style.background = t.gradient;
@@ -144,7 +147,12 @@ async function initialize() {
     if (key === 'gameRenderDensity') continue;
     const input = document.getElementById(key); if (!input) continue;
     if (key === 'speedToggleRate' && ![...input.options].some(option => Number(option.value) === value)) input.add(new Option(String(value), String(value)));
+    if (state.runningInWine && (key === 'speedMode' || key === 'speedToggleRate')) {
+      // A multi-row select stays in the launcher window instead of opening a Wine popup.
+      input.size = input.options.length;
+    }
     if (input.type === 'checkbox') input.checked = value; else input.value = value;
+    const feedback = key === 'speedMode' ? document.getElementById('speedModeError') : message;
     input.addEventListener('change', async () => {
       const previous = state.settings[key];
       const numeric = key === 'speedToggleRate' || key === 'gameFrameRate' || (key === 'renderWidth' && input.value !== 'auto');
@@ -160,9 +168,12 @@ async function initialize() {
           if (!accepted) return;
           input.checked = next;
         }
-        state.settings = await api.invoke('set-setting', key, next); message.textContent = '';
+        state.settings = await api.invoke('set-setting', key, next); feedback.textContent = '';
       }
-      catch (error) { if (input.type === 'checkbox') input.checked = previous; else input.value = previous; showError(error); }
+      catch (error) {
+        if (input.type === 'checkbox') input.checked = previous; else input.value = previous;
+        showError(error, feedback);
+      }
       finally { input.disabled = false; theme.disabled = state.settings.followSystem; }
     });
   }

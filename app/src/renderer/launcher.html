@@ -27,7 +27,8 @@
 <label>软件渲染（兼容模式）<input id="softwareRender" type="checkbox"></label>
 </div></details>
 <details class="settings settings-panel" id="assistantPanel"><summary>辅助功能</summary><div class="panel-content">
-<label>变速设置<select id="speedMode"><option value="global">统一控制</option><option value="tab" selected>标签页单独控制</option></select></label>
+<label>变速设置<select id="speedMode" aria-describedby="speedModeError"><option value="global">统一控制</option><option value="tab" selected>标签页单独控制</option></select></label>
+<div id="speedModeError" role="alert"></div>
 <div id="speedShortcutSlot"><div class="shortcut-row speed-toggle-row"><span>1倍 / <select id="speedToggleRate" aria-label="切换目标倍率"><option>0.5</option><option>2</option><option>4</option><option>6</option><option>10</option><option>20</option></select> 倍速切换</span><span id="speedToggleControl"></span></div></div>
 <label>自动日常<input id="dailyTasks" type="checkbox"></label>
 <label>喵问答辅助<input id="meowQuizAssist" type="checkbox"></label>

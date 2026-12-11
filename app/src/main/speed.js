@@ -1,14 +1,16 @@
 'use strict';
 const fs = require('fs');
+const { runningInWine } = require('./wine-compat');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const RATES = [0.5, 1, 2, 4, 6, 10];
 function validRate(rate) { return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0.5 && rate <= 20; }
 class SpeedControl {
-  constructor(app, resource, temp, log) {
+  constructor(app, resource, temp, log, wine = runningInWine) {
+    this.wine = wine;
     this.app = app; this.log = log; this.rate = 1; this.stopped = false;
     this.executable = resource('native', 'easy-clockctl.exe'); this.dll = resource('native', 'easy-clock.dll'); this.temp = temp;
-    this.contents = new Set(); this.injected = new Set(); this.pending = new Set(); this.applied = new Map();
+    this.contents = new Set(); this.injected = new Map(); this.pending = new Set(); this.applied = new Map();
     this.rescans = new Set(); this.timer = null; this.queue = Promise.resolve(); this.scanTask = null;
     this.mode = 'global'; this.entries = new Map(); this.onUpdate = () => {};
   }
@@ -54,7 +56,30 @@ class SpeedControl {
     if (this.mode === 'global') { const result = await this.applyRate(rate); this.onUpdate(); return result; }
     const entry = this.entries.get(id);
     if (!entry || entry.contents.isDestroyed()) throw new Error('请先选择一个已打开的游戏标签');
-    if (this.scanTask) await this.scanTask;
+    let scanError;
+    if (this.scanTask) {
+      try { await this.scanTask; }
+      catch (error) {
+        if (!(this.wine && rate === 1 && entry.pid && this.injected.has(entry.pid))) throw error;
+        scanError = error;
+      }
+    }
+    if (this.wine && rate === 1 && entry.pid && this.injected.has(entry.pid)) {
+      const pid = entry.pid, token = entry.token;
+      if (this.hasUnboundDemand(this.targets())) {
+        if (scanError) throw scanError;
+        await this.resolveBindings();
+      }
+      if (this.entries.get(id) !== entry || entry.contents.isDestroyed() || entry.pid !== pid || entry.token !== token) {
+        throw new Error('游戏标签已关闭或正在重新加载，请稍后重试');
+      }
+      if (this.hasUnboundDemand(this.targets()) || [...this.entries.values()].some(other => other !== entry && other.pid === pid && other.rate !== 1)) {
+        throw new Error('其他标签仍可能使用这个 Flash 进程，请在标签就绪后再单独还原倍率');
+      }
+      if (!await this.restoreKnownRate(pid)) throw new Error('未能确认并还原当前标签的原倍率，请稍后重试');
+      entry.rate = 1;
+      this.updateTimer(); this.onUpdate(); return 1;
+    }
     await this.resolveBindings();
     if (!entry.pid) throw new Error('当前标签的 Flash 尚未就绪，请进入游戏后重试');
     const previous = entry.rate; entry.rate = rate;
@@ -74,14 +99,21 @@ class SpeedControl {
       catch (error) {
         this.mode = previous.mode; this.rate = previous.rate;
         for (const [id,rate] of previous.rates) if (this.entries.has(id)) this.entries.get(id).rate = rate;
-        await this.scan().catch(() => {}); throw error;
+        const restored = await this.scan().catch(() => false);
+        if (!restored) throw new Error('控制方式未切换。部分标签可能尚未恢复原倍率，请稍后重试。');
+        throw error;
       }
       this.updateTimer(); this.onUpdate();
     }); return this.queue;
   }
+  needsRefreshTimer() {
+    if (this.rate !== 1 || [...this.entries.values()].some(entry => entry.rate !== 1)) return true;
+    // A closed Wine tab can leave a previously applied rate waiting to be reset.
+    return this.wine && this.mode === 'tab' && [...this.applied.values()].some(rate => rate !== 1);
+  }
   updateTimer() {
     clearInterval(this.timer); this.timer = null;
-    if (!this.stopped && (this.rate !== 1 || [...this.entries.values()].some(e => e.rate !== 1))) {
+    if (!this.stopped && this.needsRefreshTimer()) {
       this.timer = setInterval(() => this.refresh(), 3000); this.timer.unref();
     }
     this.scheduleRescans();
@@ -119,20 +151,42 @@ class SpeedControl {
       if (!await this.mark(entry)) continue;
       if(entry.token!==token || !this.entries.has(entry.contents.id))throw new Error('标签正在重新加载，请稍后重试');
       const matches = [];
+      let failedChecks = 0;
       for (const pid of pids) {
         const state = await this.run(['identify',String(pid),String(process.pid),token],true);
-        if (state && state.found) matches.push(pid);
+        if (!state) failedChecks++;
+        else if (state.found) matches.push(pid);
       }
       if(entry.token!==token || !this.entries.has(entry.contents.id))throw new Error('标签正在重新加载，请稍后重试');
+      if (this.wine && (failedChecks || matches.length !== 1)) {
+        const detail = `候选 ${pids.size}，检查失败 ${failedChecks}，匹配 ${matches.length}`;
+        if (pids.size > 0 && failedChecks === 0 && matches.length === 0) {
+          throw new Error(`Wine 已检测到 Flash，但无法确认它属于哪个游戏标签（${detail}），本次未应用单标签倍速。只开一个账号时，可在启动器「辅助功能 → 变速设置」选择「统一控制」。此模式下所有游戏标签共用倍率。`);
+        }
+        throw new Error(`Wine 无法确认标签的 Flash 进程（${detail}），本次未应用单标签倍速`);
+      }
       if (matches.length !== 1) throw new Error('无法确认标签的 Flash 进程，未修改任何其他标签，请稍后重试');
       entry.pid = matches[0];
       this.log('标签变速关联：WebContents=' + entry.contents.id + ' Flash PID=' + entry.pid);
     }
   }
-  targets() {
+  pluginInstances() {
     // Only Flash plugin processes. Never scale a Chromium page, UI, GPU or network process.
-    return new Set(this.app.getAppMetrics().filter(m => m.pid > 0 && m.pid !== process.pid &&
-      /^(ppapi plugin|pepper plugin)$/i.test(m.type)).map(m => m.pid));
+    return new Map(this.app.getAppMetrics().filter(m => m.pid > 0 && m.pid !== process.pid &&
+      /^(ppapi plugin|pepper plugin)$/i.test(m.type)).map(m => [m.pid, m.creationTime]));
+  }
+  targets() { return new Set(this.pluginInstances().keys()); }
+  hasUnboundDemand(pids) {
+    return [...this.entries.values()].some(entry => entry.rate !== 1 && !pids.has(entry.pid));
+  }
+  async restoreKnownRate(pid) {
+    const created = this.injected.get(pid);
+    if (this.stopped || !Number.isFinite(created) || created <= 0 || this.pluginInstances().get(pid) !== created) return false;
+    if (this.applied.get(pid) === 1) return true;
+    const state = await this.run(['rate', String(pid), String(process.pid), '1']);
+    if (!state || state.rate !== 1) return false;
+    this.applied.set(pid, 1);
+    return true;
   }
   async applyRate(rate) {
     if (this.stopped) return this.rate;
@@ -187,9 +241,16 @@ class SpeedControl {
     this.refresh();
   }
   refresh() {
-    if (!this.stopped && (this.rate !== 1 || this.mode === 'tab')) this.scan().then(ok => {
-      if (!ok) this.log('Flash 变速未完全就绪，将稍后重试');
-    }).catch(() => this.log('Flash 进程扫描失败，将稍后重试'));
+    // Let a user-requested restore commit its new rate before a background refresh reads it.
+    const refreshIfNeeded = () => {
+      if (this.stopped || (this.rate === 1 && this.mode !== 'tab')) return;
+      return this.scan().then(ok => {
+        if (!ok) this.log('Flash 变速未完全就绪，将稍后重试');
+        else if (this.wine && this.mode === 'tab' && this.timer && !this.needsRefreshTimer()) this.updateTimer();
+      });
+    };
+    const refreshed = this.wine ? this.queue.then(refreshIfNeeded, refreshIfNeeded) : refreshIfNeeded();
+    return refreshed?.catch(() => this.log('Flash 进程扫描失败，将稍后重试'));
   }
   scheduleRescans() {
     for (const timer of this.rescans) clearTimeout(timer);
@@ -206,10 +267,14 @@ class SpeedControl {
   }
   async scanTargets() {
     if (this.stopped) return true;
-    const pids = this.targets();
-    for (const pid of this.injected) if (!pids.has(pid)) { this.injected.delete(pid); this.applied.delete(pid); }
+    const instances = this.pluginInstances(), pids = new Set(instances.keys());
+    for (const pid of this.injected.keys()) if (!pids.has(pid)) { this.injected.delete(pid); this.applied.delete(pid); }
     if (!this.available()) return this.rate === 1;
-    if(this.mode==='tab' && [...this.entries.values()].some(e=>e.rate!==1 && (!e.pid || !pids.has(e.pid)))) await this.resolveBindings();
+    if (this.mode === 'tab' && this.hasUnboundDemand(pids)) {
+      await this.resolveBindings();
+      // A partial Flash marker cannot prove that a running tab has stopped using an instance.
+      if (this.wine && this.hasUnboundDemand(pids)) throw new Error('Wine 尚未确认所有变速标签，请在标签就绪后重试');
+    }
     const rates = new Map([...pids].map(pid=>[pid,this.mode==='global'?this.rate:1]));
     if (this.mode==='tab') {
       const assigned = new Map();
@@ -228,7 +293,7 @@ class SpeedControl {
         try {
           const state = await this.run(['inject', String(pid), String(process.pid), this.dll]);
           if (!state) { if (this.targets().has(pid)) ok = false; continue; }
-          this.injected.add(pid); this.applied.set(pid, state.rate);
+          this.injected.set(pid, instances.get(pid)); this.applied.set(pid, state.rate);
         } finally { this.pending.delete(pid); }
       }
       const target = this.stopped ? 1 : rates.get(pid);
