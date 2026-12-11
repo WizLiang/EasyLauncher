@@ -214,6 +214,7 @@ function sendRosterInput(guest, page, width, height, kind, card) {
   const away = position(777, 450);
   const down = kind.endsWith('-down');
   if (kind.startsWith('wheel-')) {
+    // Electron 11 reverses the native delta when delivering the DOM wheel event.
     guest.sendInputEvent({ type:'mouseWheel', ...position(1111, 489), deltaX:0, deltaY: down ? -80 : 80, canScroll:true });
   } else {
     let point;

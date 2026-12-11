@@ -240,6 +240,16 @@ test('only the enabled orange one-click button on the awakening page authorizes 
   assert.equal(vision.materialState(frame, layout).state, 'unknown');
 });
 
+test('sends Electron 11 native wheel deltas that scroll the roster down and back up', () => {
+  const events = [], guest = { sendInputEvent(event) { events.push(event); } };
+  const page = {layout:{x0:0,y0:0,scale:1},frame:{width:1440,height:810}};
+  sendRosterInput(guest, page, 1440, 810, 'wheel-down');
+  sendRosterInput(guest, page, 1440, 810, 'wheel-up');
+  const wheels = events.filter(event => event.type === 'mouseWheel');
+  assert.deepEqual(wheels.map(({x, y, deltaX, deltaY}) => [x, y, deltaX, deltaY]),
+    [[1111, 489, 0, -80], [1111, 489, 0, 80]]);
+});
+
 test('clicks the orange one-click button and moves off the controls to dismiss Flash tooltips', () => {
   const events = [], guest = { sendInputEvent(event) { events.push(event); } };
   const page = {layout:{x0:0,y0:0,scale:1},frame:{width:1440,height:810}};
