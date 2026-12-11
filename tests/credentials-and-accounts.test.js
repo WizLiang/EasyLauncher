@@ -118,7 +118,7 @@ test('temporary tabs are isolated, always open, preserve card data and never per
   assert.equal(f.accounts.pick(role.id).deviceRemembered, false);
   assert.deepEqual(f.sessions.prepare({}, 'tab-300-1', role, role, undefined, OFFICIAL), { chooseLogin: true });
   assert.doesNotMatch(JSON.stringify(f.vault.read()), /guest-|persist:/);
-  f.sessions.release(a.ctx);
+  await f.sessions.release(a.ctx);
   assert.deepEqual(f.erased, [a.plan.partition]);
   assert.equal(f.accounts.pick(role.id).qqPwd, 'MANUAL_ONLY');
 });
@@ -208,13 +208,114 @@ test('identity lookup requests only a named identifier at the official game orig
   } } };
   const roles = [];
   const completed = new Promise((resolve, reject) => {
-    attachLoginMemory(guest, (...role) => { roles.push(role); return true; }, reject,
+    attachLoginMemory(guest, (uin, zone, name, matched) => { assert.equal(typeof matched, 'function'); roles.push([uin, zone, name]); return true; }, reject,
       { confirmLogin: async () => true, delay: 0, maxAttempts: 1, onLoginSaved: resolve });
   });
   guest.emit('did-navigate', {}, 'https://game.huoying.qq.com/main.html?sServerID=1&sServerName=one');
   await completed;
   assert.equal(requests.length, 2);
   assert.deepEqual(roles, [[qq, '1', 'one']]);
+});
+
+test('an explicit temporary choice stays isolated after another tab remembers the same card', async () => {
+  const f = fixture();
+  const first = f.open('remember', card);
+  assert.ok(f.sessions.confirm(first.ctx, qq, '1', '一区'));
+  const saved = f.accounts.findZone(qq, '1');
+  const second = f.open('temporary', saved);
+  assert.match(second.plan.partition, /^guest-/);
+  assert.equal(second.plan.url, OFFICIAL);
+  assert.notEqual(first.plan.partition, second.plan.partition);
+  await f.sessions.release(second.ctx);
+  assert.deepEqual(f.erased, [second.plan.partition]);
+  assert.equal(f.accounts.findZone(qq, '1').browserPartition, first.plan.partition);
+});
+
+test('temporary cleanup retries a failed cache clear without persisting its partition', async () => {
+  const f = fixture();
+  const {plan,ctx} = f.open('temporary');
+  let tries = 0;
+  f.fromPartition(plan.partition).clearCache = async () => { if (++tries === 1) throw Error('busy'); };
+  await f.sessions.release(ctx);
+  assert.ok(f.sessions.pendingTemporary.has(plan.partition));
+  assert.deepEqual(f.accounts.pendingPartitions, []);
+  await Promise.all([f.sessions.drain(), f.sessions.drain()]);
+  assert.equal(tries, 2);
+  assert.equal(f.sessions.pendingTemporary.size, 0);
+  clearTimeout(f.sessions.retry);
+});
+
+test('forget schedules cleanup even if publishing fails, and only after unlink commits', async () => {
+  const f = fixture();
+  const {plan,ctx} = f.open('remember');
+  f.sessions.confirm(ctx, qq, '1', '一区');
+  await f.sessions.release(ctx);
+  const role = f.accounts.findZone(qq, '1'), write = f.vault.write;
+  f.vault.write = () => { throw Error('disk full'); };
+  assert.throws(() => f.sessions.forget(role, false), /disk full/);
+  assert.equal(f.accounts.findZone(qq, '1').browserPartition, plan.partition);
+  assert.deepEqual(f.erased, []);
+  f.vault.write = write;
+  f.sessions.changed = () => { throw Error('catalog unavailable'); };
+  assert.throws(() => f.sessions.forget(role, false), /catalog unavailable/);
+  await f.sessions.drain();
+  assert.deepEqual(f.erased, [plan.partition]);
+});
+
+test('a blank temporary tab follows its current role while a card tab stays bound to its zone', () => {
+  const f = fixture(), blank = f.open('temporary');
+  assert.ok(f.sessions.confirm(blank.ctx, qq, '1', '一区'));
+  assert.ok(f.sessions.confirm(blank.ctx, qq, '2', '二区'));
+  assert.equal(blank.ctx.zone, '2');
+  assert.ok(f.accounts.findZone(qq, '2'));
+  assert.ok(!f.accounts.items.some(account => account.browserPartition));
+  const bound = f.open('temporary', f.accounts.findZone(qq, '1'));
+  assert.equal(f.sessions.confirm(bound.ctx, qq, '2', '二区'), false);
+});
+
+test('cancelling a crashed host releases its unclaimed plans and preserves another host', async () => {
+  const f = fixture(), first = {}, other = {};
+  const abandoned = f.sessions.prepare(first, 'tab-200-1', null, null, 'remember', OFFICIAL);
+  const started = f.sessions.prepare(first, 'tab-200-2', null, null, 'temporary', OFFICIAL);
+  const keep = f.sessions.prepare(other, 'tab-200-1', null, null, 'temporary', OFFICIAL);
+  f.sessions.authorize(first, started.partition, started.url);
+  f.sessions.cancel(first);
+  await f.sessions.drain();
+  assert.deepEqual(new Set(f.erased), new Set([abandoned.partition, started.partition]));
+  assert.equal(f.sessions.attach(first, f.fromPartition(started.partition)), null);
+  assert.ok(f.sessions.authorize(other, keep.partition, keep.url));
+});
+
+test('a verified role is usable once while a failed account write retries', {timeout:2000}, async () => {
+  const f = fixture(), tab = f.open('remember');
+  const original = f.vault.write;
+  let writes = 0, notifications = 0, clears = 0;
+  f.vault.write = data => { if (++writes === 1) throw Error('busy'); original(data); };
+  const guest = new EventEmitter();
+  guest.isDestroyed = () => false;
+  guest.session = { cookies: { async get({name}) { return [{name, domain:'.qq.com', value:qq}]; } } };
+  const done = new Promise(resolve => {
+    attachLoginMemory(guest, (...args) => f.sessions.confirm(tab.ctx, ...args), () => {}, {
+      confirmLogin: () => true, delay:0, retryDelay:1, maxAttempts:4,
+      onAuthenticated: () => {
+        notifications++;
+        assert.equal(f.accounts.findZone(qq, '1')?.browserPartition, undefined);
+      },
+      onRoleReset: () => { clears++; },
+      onLoginSaved: resolve
+    });
+  });
+  const url = 'https://game.huoying.qq.com/main.html?sServerID=1';
+  guest.emit('did-frame-navigate', {}, url, 200, 'OK', false, 3, 5);
+  await done;
+  assert.equal(notifications, 1);
+  assert.equal(writes, 2);
+  assert.equal(f.accounts.findZone(qq, '1').browserPartition, tab.ctx.partition);
+  guest.emit('did-start-navigation', {}, OFFICIAL, false, false, 3, 6);
+  assert.equal(clears, 0);
+  guest.emit('did-start-navigation', {}, OFFICIAL, false, false, 3, 5);
+  assert.equal(clears, 1);
+  guest.emit('destroyed');
 });
 
 test('profile migration enumerates only supported game directories', async () => {

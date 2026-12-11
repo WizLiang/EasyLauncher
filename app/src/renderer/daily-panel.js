@@ -165,7 +165,7 @@ window.EasyDailyPanel=(()=>{
   function saveField(type,key,value){
    return save(state.items.map(item=>item.type===type?{...item,options:{...item.options,[key]:value}}:item));
   }
-  function configure(action,id,name){return command(action,{id,name,expectedId:state?.configurationId});}
+  function configure(action,id,name){return command(action,{id,name,expectedId:state?.configurationId,expectedRevision:state?.planRevision});}
   function move(type,target){
    if(locked() || !state)return;
    const items=state.items.slice(),from=items.findIndex(item=>item.type===type);
@@ -282,7 +282,7 @@ window.EasyDailyPanel=(()=>{
   query('.daily-config-create').onclick=()=>configure('create');
   query('.daily-config-rename').onclick=event=>editConfiguration('rename',event.currentTarget);
   query('.daily-config-delete').onclick=event=>editConfiguration('delete',event.currentTarget);
-  query('.daily-run').onclick=()=>command('start',{expectedId:state?.configurationId});query('.daily-stop').onclick=()=>command('stop');query('.daily-clear').onclick=()=>command('clearActivity');
+  query('.daily-run').onclick=()=>command('start',{expectedId:state?.configurationId,expectedRevision:state?.planRevision});query('.daily-stop').onclick=()=>command('stop');query('.daily-clear').onclick=()=>command('clearActivity');
   function close(){
    if(closed)return;closed=true;request++;clearTimeout(timer);overlay.remove();
    if(currentPanel?.close===close)currentPanel=null;restoreFocus?.focus();

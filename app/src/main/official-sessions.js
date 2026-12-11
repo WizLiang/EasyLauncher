@@ -12,6 +12,7 @@ class OfficialSessions {
     this.live = new Map();
     this.plans = new Map();
     this.clearing = new Map();
+    this.pendingTemporary = new Set();
     this.revocations = new Map();
     this.serial = 0;
     this.retry = null;
@@ -24,7 +25,7 @@ class OfficialSessions {
     const role = qq ? this.accounts.findZone(qq, zone) : card;
     const plans = this.plans.get(owner) || new Map();
     if (plans.has(tabId)) throw new Error('游戏标签已准备');
-    let partition = role?.browserPartition;
+    let partition = mode === 'temporary' ? undefined : role?.browserPartition;
     if (!partition && mode === undefined) return { chooseLogin: true };
     if (mode !== undefined && !['temporary', 'remember'].includes(mode)) throw new Error('登录方式无效');
     const remembered = !!partition || mode === 'remember';
@@ -36,13 +37,13 @@ class OfficialSessions {
     }
     let ctx = this.live.get(partition);
     if (!ctx) {
-      ctx = { partition, remembered, qq, zone, serial: this.serial, uses: 0, revoked: false };
+      ctx = { partition, remembered, fixedRole: !!card || remembered, qq, zone, serial: this.serial, uses: 0, revoked: false };
       this.live.set(partition, ctx);
     }
     if (ctx.revoked) throw new Error('该会话已清除，请重新打开账号卡');
     let url = entry;
     // Native Chromium cookies accompany the official request for this role. Never put tokens in the URL.
-    if (role?.browserPartition && zone) {
+    if (partition === role?.browserPartition && zone) {
       const game = new URL('https://game.huoying.qq.com/main.html');
       game.searchParams.set('sFrom', isQQGameHall(entry) ? 'qqgame' : 'website');
       game.searchParams.set('sServerID', zone);
@@ -88,11 +89,11 @@ class OfficialSessions {
     if (!plans.size) this.plans.delete(owner);
   }
 
-  confirm(ctx, qq, zone, name) {
+  confirm(ctx, qq, zone, name, onMatched) {
     if (!ctx || ctx.revoked) return false;
     const owner = this.accounts.findZone(qq, zone);
-    if ((ctx.qq && ctx.qq !== qq) || (ctx.zone && ctx.zone !== zone) ||
-        (this.revocations.get(qq + '/' + zone) || 0) > ctx.serial) {
+    const mismatch = ctx.fixedRole && ((ctx.qq && ctx.qq !== qq) || (ctx.zone && ctx.zone !== zone));
+    if (mismatch || (this.revocations.get(qq + '/' + zone) || 0) > ctx.serial) {
       // The provider may switch identities within a profile. Do not reopen that profile under the previous role.
       const linked = this.accounts.items.find(a => a.browserPartition === ctx.partition);
       if (linked) this.accounts.clearLogin(linked.id, linked.zoneId);
@@ -100,10 +101,13 @@ class OfficialSessions {
       if (linked) this.changed();
       return false;
     }
-    const canLink = ctx.remembered && (!owner?.browserPartition || owner.browserPartition === ctx.partition);
-    if (this.accounts.recordRole(qq, zone, name, canLink ? ctx.partition : undefined)) this.changed();
     ctx.qq = qq;
     ctx.zone = zone;
+    // The provider has already confirmed this role. A failed disk write can be retried
+    // without delaying its in-memory features or marking an uncommitted profile as remembered.
+    if (onMatched) onMatched();
+    const canLink = ctx.remembered && (!owner?.browserPartition || owner.browserPartition === ctx.partition);
+    if (this.accounts.recordRole(qq, zone, name, canLink ? ctx.partition : undefined)) this.changed();
     return true;
   }
 
@@ -116,28 +120,32 @@ class OfficialSessions {
     for (const ctx of this.live.values()) {
       if ((ctx.qq === qq && ctx.zone === card.zoneId) || ctx.partition === card.browserPartition) ctx.revoked = true;
     }
-    this.changed();
+    try { this.changed(); }
+    finally { this.drain(); }
     return true;
   }
 
   release(ctx) {
     if (!ctx || --ctx.uses > 0) return;
     this.live.delete(ctx.partition);
-    if (!ctx.remembered) {
-      const ses = this.fromPartition(ctx.partition);
-      Promise.all([ses.clearStorageData(), ses.clearCache()]).catch(() => this.log('清理临时游戏会话失败'));
-    } else {
-      this.drain();
-    }
+    if (!ctx.remembered) this.pendingTemporary.add(ctx.partition);
+    return this.drain();
   }
 
   async drain() {
-    await Promise.all(this.accounts.pendingPartitions.map(partition => {
+    const pending = new Set([...this.accounts.pendingPartitions, ...this.pendingTemporary]);
+    await Promise.all([...pending].map(partition => {
       if (this.live.has(partition)) return;
       if (!this.clearing.has(partition)) {
         const clear = Promise.resolve().then(async () => {
-          await clearGameSessionStorage(this.fromPartition(partition));
-          this.accounts.acknowledgeClear(partition);
+          const ses = this.fromPartition(partition);
+          await clearGameSessionStorage(ses);
+          if (this.pendingTemporary.has(partition)) {
+            await ses.clearCache();
+            this.pendingTemporary.delete(partition);
+          } else {
+            this.accounts.acknowledgeClear(partition);
+          }
         }).catch(() => {
           this.log('清理已放弃的浏览器会话失败，稍后重试');
           if (!this.retry) {

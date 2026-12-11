@@ -38,6 +38,29 @@ test('loading and switching saved plans recover valid rows without rewriting the
   assert.deepEqual(profile.configurations[0].items, state.items);
 });
 
+test('switching roles invalidates pending bindings and commands from the previous role', async () => {
+  let finish;
+  const store = {
+    readProfile: key => ({activeId:'default',configurations:[{id:'default',name:key,items:[]}]}),
+    writeProfile() { assert.fail('a stale command wrote a profile'); }
+  };
+  const queue = new DailyQueue({escort:{stop:() => new Promise(resolve => {finish=resolve;})}});
+  await queue.bindProfile(store, 'first');
+  const first = queue.state();
+  queue.active = true; queue.current = {type:'escort'};
+  const obsolete = queue.bindProfile(store, 'obsolete');
+  const cleared = queue.unbindProfile();
+  assert.equal(queue.profile, null);
+  assert.equal(queue.state().configurationId, null);
+  const active = queue.bindProfile(store, 'second');
+  finish();
+  await Promise.all([obsolete, cleared, active]);
+  assert.equal(queue.profile.key, 'second');
+  assert.throws(() => queue.save([], false, 'default', first.planRevision), /更新/);
+  assert.throws(() => queue.configure('create', {expectedId:'default', expectedRevision:first.planRevision}), /更新/);
+  assert.throws(() => queue.start('default', first.planRevision), /更新/);
+});
+
 test('a stale panel cannot overwrite a plan saved in another window', async () => {
   let profile = {activeId: 'old', configurations: [{id: 'old', name: '旧配置', items: []}]};
   const store = {

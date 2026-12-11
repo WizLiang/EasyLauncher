@@ -125,7 +125,10 @@ function start({ app, paths, settings, resource }) {
   app.once('will-quit', () => nativeTheme.removeListener('updated', updateTheme));
   app.once('will-quit', () => clearTimeout(officialSessions?.retry));
   const publishCards = () => easyplusplusControl.publish(paths.root, easyplusplusControl.catalog(accounts));
-  const changed = () => { publishCards(); broadcast('accounts-changed'); };
+  const changed = () => {
+    try { publishCards(); } catch (_) { log('刷新账号目录失败'); }
+    broadcast('accounts-changed');
+  };
   const cardView = a => a || null;
   function trusted(event) { return hosts.has(BrowserWindow.fromWebContents(event.sender)); }
   function failure(event, error) {
@@ -157,7 +160,10 @@ function start({ app, paths, settings, resource }) {
     win.webContents.on('new-window', e => e.preventDefault());
     if (game) win.once('ready-to-show', () => win.show());
     win.once('closed', () => hosts.delete(win));
-    win.webContents.on('render-process-gone', () => log('界面渲染进程已退出'));
+    win.webContents.on('render-process-gone', () => {
+      officialSessions?.cancel(win);
+      log('界面渲染进程已退出');
+    });
     return win;
   }
   function showLauncher() {
@@ -288,8 +294,16 @@ function start({ app, paths, settings, resource }) {
       replayController.battleReplays=new (require('./battle-replay-capture').BattleReplayCapture)(replayController,replayStore,()=>settings.get('battleReplayCapture'),log);
       guest.once('destroyed', () => qualityControllers.delete(guest));
       guest.once('destroyed', () => visibilityControllers.delete(guest));
-      attachLoginMemory(guest, (qq, zone, name) => officialSessions.confirm(loginContext, qq, zone, name), log, {
+      attachLoginMemory(guest, (qq, zone, name, matched) => officialSessions.confirm(loginContext, qq, zone, name, matched), log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && controller.hasAuthenticatedPlayer(); },
+        onRoleReset: () => {
+          const controller = visibilityControllers.get(guest);
+          if (!controller) return;
+          controller.loginConfirmed = false;
+          controller.resetMerchantPreference();
+          controller.dailyProfileReady = controller.dailyQueue.unbindProfile();
+          controller.dailyProfileReady.catch(() => log('停止旧角色的日常队列失败'));
+        },
         onAuthenticated: (qq, zoneId) => {
           const card = accounts.findZone(qq, zoneId);
           const controller=visibilityControllers.get(guest);
@@ -300,15 +314,15 @@ function start({ app, paths, settings, resource }) {
               try { controller.bindMerchantPreference(qq, zoneId, merchantPotions.get(key), enabled => merchantPotions.set(key, enabled)); }
               catch (_) { log('商人体力药水：读取角色勾选状态失败'); }
             }
-            controller.dailyProfileReady=Promise.resolve().then(()=>{
+            controller.confirmLogin();
+            controller.dailyProfileReady=(async()=>{
               dailyPlans=dailyPlans || new (require('./daily-plans').DailyPlans)(path.join(paths.root,'daily-plans.json'));
               return controller.dailyQueue.bindProfile(dailyPlans,dailyPlans.key(qq,zoneId));
-            });
+            })();
             controller.dailyProfileReady.catch(error=>log('自动日常配置加载失败：'+error.message));
           }
           if (!win.isDestroyed()) win.webContents.send('game-authenticated', guest.id, { qq, zoneId, windowName: card?.windowName });
-        },
-        onLoginSaved: () => visibilityControllers.get(guest)?.confirmLogin()
+        }
       });
       guest.on('render-process-gone', (_event, details) => {
         log(`游戏标签 ${guest.id}：渲染进程退出 ${details.reason} (${details.exitCode})`);
@@ -569,7 +583,7 @@ function start({ app, paths, settings, resource }) {
       if (action === 'stop') return queue.stop();
       if (!controller.hasAuthenticatedPlayer()) throw new Error('请先进入游戏');
       requireMeowIdle(controller);
-      return queue.start(payload?.expectedId);
+      return queue.start(payload?.expectedId,payload?.expectedRevision);
     });
     handle('meow-quiz', async (event, action, id) => {
       const win = BrowserWindow.fromWebContents(event.sender);
