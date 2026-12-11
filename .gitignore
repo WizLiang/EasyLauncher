@@ -8,3 +8,31 @@
 *.dll
 *.exe
 *.zip
+
+# Local account data, logs and databases
+data/
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Local credentials and environment configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Runtime backups and local development
+*.asar.before-*
+*.bak
+__pycache__/
+.venv/
