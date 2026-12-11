@@ -19,10 +19,16 @@ class OfficialSessions {
     this.retry = null;
   }
 
-  prepare(owner, tabId, card, destination, mode, entry) {
+  wasRevoked(qq, zone, remembered, serial) {
+    const cutoff = this.revocations.get(qq + '/' + zone);
+    return (remembered ? cutoff?.forgotten : cutoff?.removed) > serial;
+  }
+
+  prepare(owner, tabId, card, destination, mode, entry, requestSerial = this.serial) {
     if (typeof tabId !== 'string' || !/^tab-\d+-\d+$/.test(tabId)) throw new Error('游戏标签无效');
     const qq = normalizeUin(card?.qq);
     const zone = destination?.zoneId || '';
+    if (this.wasRevoked(qq, zone, mode !== 'temporary', requestSerial)) throw new Error('账号卡或登录状态已变更，请重新打开');
     const role = qq ? this.accounts.findZone(qq, zone) : card;
     const plans = this.plans.get(owner) || new Map();
     if (plans.has(tabId)) throw new Error('游戏标签已准备');
@@ -34,12 +40,13 @@ class OfficialSessions {
     if (!partition) {
       const suffix = crypto.randomBytes(16).toString('hex');
       partition = (remembered ? 'persist:official-' : 'guest-') + suffix;
-      // Record an unfinished opt-in before Chromium can write anything. A crash or cancelled scan is cleaned up.
-      if (remembered) this.accounts.queuePartition(partition);
     }
     let ctx = this.live.get(partition);
     if (!ctx) {
-      ctx = { partition, remembered, fixedRole: !!card || remembered, qq, zone, serial: this.serial, uses: 0, revoked: false };
+      // Arm recovery before Chromium can change the profile. A clean last close disarms it.
+      if (remembered) this.accounts.queuePartition(partition);
+      ctx = { partition, remembered, fixedRole: !!card || remembered, qq, zone, serial: requestSerial,
+        uses: 0, revoked: false, resetTabs: new Set() };
       this.live.set(partition, ctx);
     }
     if (ctx.revoked) throw new Error('该会话已清除，请重新打开账号卡');
@@ -67,7 +74,7 @@ class OfficialSessions {
     return true;
   }
 
-  attach(owner, ses) {
+  attach(owner, ses, resetRole) {
     const plans = this.plans.get(owner);
     if (!plans) return null;
     for (const [tabId, plan] of plans) {
@@ -75,6 +82,7 @@ class OfficialSessions {
         plans.delete(tabId);
         if (!plans.size) this.plans.delete(owner);
         if (plan.ctx.revoked) { this.release(plan.ctx); return null; }
+        if (resetRole) plan.ctx.resetTabs.add(resetRole);
         return plan.ctx;
       }
     }
@@ -92,15 +100,21 @@ class OfficialSessions {
     if (!plans.size) this.plans.delete(owner);
   }
 
+  revoke(ctx) {
+    if (ctx.revoked) return;
+    ctx.revoked = true;
+    for (const reset of ctx.resetTabs) {
+      try { reset(); } catch (_) { this.log('通知标签重置角色状态失败'); }
+    }
+  }
+
   confirm(ctx, qq, zone, name, onMatched) {
     if (!ctx || ctx.revoked) return false;
     const owner = this.accounts.findZone(qq, zone);
     const mismatch = ctx.fixedRole && ((ctx.qq && ctx.qq !== qq) || (ctx.zone && ctx.zone !== zone));
-    const cutoffs = this.revocations.get(qq + '/' + zone);
-    const cutoff = ctx.remembered ? cutoffs?.forgotten : cutoffs?.removed;
-    if (mismatch || (cutoff || 0) > ctx.serial) {
+    if (mismatch || this.wasRevoked(qq, zone, ctx.remembered, ctx.serial)) {
       // The provider may switch identities within a profile. Do not reopen that profile under the previous role.
-      ctx.revoked = true;
+      this.revoke(ctx);
       if (this.accounts.items.some(a => a.browserPartition === ctx.partition)) {
         this.pendingUnlinks.add(ctx.partition);
         this.retryUnlinks();
@@ -128,15 +142,17 @@ class OfficialSessions {
     this.revocations.set(key, { forgotten: version, removed: remove ? version : this.revocations.get(key)?.removed });
     for (const ctx of this.live.values()) {
       const sameRole = ctx.qq === qq && ctx.zone === card.zoneId;
-      if ((remove || ctx.remembered) && (sameRole || ctx.partition === card.browserPartition)) ctx.revoked = true;
+      if ((remove || ctx.remembered) && (sameRole || ctx.partition === card.browserPartition)) this.revoke(ctx);
     }
     try { this.changed(); }
     finally { this.drain(); }
     return true;
   }
 
-  release(ctx) {
-    if (!ctx || --ctx.uses > 0) return;
+  release(ctx, resetRole) {
+    if (!ctx) return;
+    if (resetRole) ctx.resetTabs.delete(resetRole);
+    if (--ctx.uses > 0) return;
     this.live.delete(ctx.partition);
     if (!ctx.remembered) this.pendingTemporary.add(ctx.partition);
     return this.drain();
@@ -167,6 +183,13 @@ class OfficialSessions {
     const pending = new Set([...this.accounts.pendingPartitions, ...this.pendingTemporary, ...this.pendingUnlinks]);
     await Promise.all([...pending].map(partition => {
       if (this.live.has(partition)) return;
+      // The final tab closed normally with its role still linked. On restart Accounts
+      // already detached any profile whose guard was left on disk.
+      if (!this.pendingUnlinks.has(partition) && this.accounts.items.some(card => card.browserPartition === partition)) {
+        try { this.accounts.acknowledgeClear(partition); }
+        catch (_) { this.log('无法保存浏览器会话的关闭状态，稍后重试'); this.scheduleRetry(); }
+        return;
+      }
       if (!this.clearing.has(partition)) {
         const clear = Promise.resolve().then(async () => {
           const ses = this.fromPartition(partition);

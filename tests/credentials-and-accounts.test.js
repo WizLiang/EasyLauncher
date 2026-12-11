@@ -34,11 +34,11 @@ function fixture(saved = [], disk = []) {
   }
   const sessions = new OfficialSessions(accounts, fromPartition, () => {}, () => {});
   let counter = 0;
-  function open(mode, role, owner = {}) {
+  function open(mode, role, owner = {}, resetRole) {
     const plan = sessions.prepare(owner, 'tab-1000-' + (++counter), role, role, mode, OFFICIAL);
     assert.ok(sessions.authorize(owner, plan.partition, plan.url));
     assert.equal(sessions.authorize(owner, plan.partition, plan.url), false);
-    return { plan, ctx: sessions.attach(owner, fromPartition(plan.partition)) };
+    return { plan, ctx: sessions.attach(owner, fromPartition(plan.partition), resetRole) };
   }
   return { accounts, sessions, vault, erased, profiles, fromPartition, open };
 }
@@ -91,30 +91,36 @@ test('all supported account formats drop reusable QR tickets, preserve roles and
   }
 });
 
-test('legacy folders require an explicit new session while earlier clear requests are honored', async () => {
+test('migration clears all legacy QQ profiles once, irrespective of old deadlines and protected zones', async () => {
   const p = z => 'persist:qq-' + qq + '-zone-' + z;
   const input = { format: 4, groups: [group], accounts: [1, 2, 3].map(n => ({ ...card, id: String(n), zoneId: String(n) })),
     qqLogins: { [qq]: { savedAt: 1, protectedZones: ['1'] } }, pendingClears: [qq],
-    partitionDeadlines: { [p(1)]: 100, [p(2)]: 0, [p(3)]: 100 } };
-  const f = fixture(input, [p(1), p(2), p(3)]);
+    partitionDeadlines: { [p(1)]: 100, [p(2)]: 0, [p(3)]: Date.now() / 1000 + DAY } };
+  const legacy = [p(1), p(2), p(3), p('default')];
+  const f = fixture(input, legacy);
   await f.sessions.drain();
-  assert.deepEqual(f.erased.sort(), [p(2), p(3)]);
+  assert.deepEqual(f.erased.sort(), legacy);
   assert.equal(f.accounts.pick('1').deviceRemembered, false);
   assert.equal(f.accounts.pick('2').deviceRemembered, false);
   assert.deepEqual(f.vault.read().pendingPartitions, []);
+  const cleaned = fixture(f.vault.read(), legacy);
+  await cleaned.sessions.drain();
+  assert.deepEqual(cleaned.erased, []);
   const other = fixture({ ...input, pendingClears: [], qqLogins: {}, partitionDeadlines: { [p(2)]: 1 } }, [p(2)]);
   assert.equal(other.accounts.pick('2').deviceRemembered, false);
-  assert.deepEqual(other.accounts.pendingPartitions, []);
+  assert.deepEqual(other.accounts.pendingPartitions, [p(2)]);
   const oldCard = other.accounts.find('2');
   assert.deepEqual(other.sessions.prepare({}, 'tab-2-2', oldCard, oldCard, undefined, OFFICIAL), {chooseLogin: true});
   const remembered = other.open('remember', oldCard);
   assert.notEqual(remembered.plan.partition, p(2));
   assert.equal(remembered.plan.url, OFFICIAL);
   assert.ok(other.sessions.confirm(remembered.ctx, qq, '2', '二区'));
+  await other.sessions.release(remembered.ctx);
   const restarted = fixture(other.vault.read(), [p(2), remembered.plan.partition]);
   assert.equal(restarted.accounts.find('2').browserPartition, remembered.plan.partition);
   const oldPreview = fixture({format:4, nativeSessions:1, accounts:[{...card, browserPartition:p(1)}]}, [p(1)]);
   assert.equal(oldPreview.accounts.pick(card.id).deviceRemembered, false);
+  assert.deepEqual(oldPreview.accounts.pendingPartitions, [p(1)]);
 });
 
 test('temporary tabs are isolated, always open, preserve card data and never persist their browser partition', async () => {
@@ -141,6 +147,8 @@ test('remembered role survives restart, has its own partition, and clearing wait
   const b = f.open('remember');
   assert.ok(f.sessions.confirm(b.ctx, qq, '2', '二区'));
   assert.notEqual(a.plan.partition, b.plan.partition);
+  await f.sessions.release(a.ctx);
+  await f.sessions.release(b.ctx);
   const restart = fixture(f.vault.read(), [a.plan.partition, b.plan.partition]);
   const role = restart.accounts.findZone(qq, '1');
   const first = restart.open(undefined, role), second = restart.open(undefined, role);
@@ -215,6 +223,66 @@ test('a mismatched remembered profile stays unavailable through a failed unlink 
   assert.equal(f.sessions.pendingUnlinks.size, 0);
   assert.equal(f.accounts.pick(role.id).deviceRemembered, false);
   clearTimeout(f.sessions.retry);
+});
+
+test('failed unlink followed by process loss cannot restore the wrong profile or affect a cleanly closed role', async () => {
+  const f = fixture();
+  const first = f.open('remember'), other = f.open('remember');
+  f.sessions.confirm(first.ctx, qq, '1', '一区');
+  f.sessions.confirm(other.ctx, qq, '2', '二区');
+  await f.sessions.release(other.ctx);
+  await f.sessions.release(first.ctx);
+  const reopened = f.open(undefined, f.accounts.findZone(qq, '1'));
+  f.vault.write = () => { throw Error('disk full'); };
+  assert.equal(f.sessions.confirm(reopened.ctx, '987654321', '1', '一区'), false);
+  const restart = fixture(f.vault.read(), [first.plan.partition, other.plan.partition]);
+  assert.equal(restart.accounts.findZone(qq, '1').browserPartition, undefined);
+  assert.equal(restart.accounts.findZone(qq, '2').browserPartition, other.plan.partition);
+  await restart.sessions.drain();
+  assert.deepEqual(restart.erased, [first.plan.partition]);
+  clearTimeout(f.sessions.retry);
+});
+
+test('a late zone lookup cannot recreate a deleted role, while a new login after forget or delete can', () => {
+  const f = fixture();
+  for (const zone of ['1', '2']) f.sessions.confirm(f.open('remember').ctx, qq, zone, zone);
+  const source = f.accounts.findZone(qq, '1'), target = f.accounts.findZone(qq, '2');
+  const beforeForget = f.sessions.serial;
+  f.sessions.forget(target, false);
+  assert.throws(() => f.sessions.prepare({}, 'tab-200-1', source, target, 'remember', OFFICIAL, beforeForget), /已变更/);
+  const fresh = f.open('remember', f.accounts.find(target.id));
+  assert.ok(f.sessions.confirm(fresh.ctx, qq, '2', '二区'));
+  const beforeRemoval = f.sessions.serial;
+  f.sessions.forget(f.accounts.find(target.id), true);
+  for (const mode of [undefined, 'remember', 'temporary']) {
+    assert.throws(() => f.sessions.prepare({}, 'tab-200-1', source, target, mode, OFFICIAL, beforeRemoval), /已变更/);
+  }
+  assert.equal(f.accounts.findZone(qq, '2'), undefined);
+  const newTab = f.open('remember');
+  assert.ok(f.sessions.confirm(newTab.ctx, qq, '2', '二区'));
+  assert.notEqual(f.accounts.findZone(qq, '2').id, target.id);
+});
+
+test('revocation resets every attached tab sharing the profile and waits for the last tab before erasing', async () => {
+  for (const cause of ['mismatch', 'forget', 'delete']) {
+    const f = fixture(), resets = [];
+    const tab = id => () => resets.push(id);
+    const one = tab(1), two = tab(2), closed = tab(3);
+    const first = f.open('remember', card, {}, one);
+    f.sessions.confirm(first.ctx, qq, '1', '一区');
+    const role = f.accounts.findZone(qq, '1');
+    const second = f.open(undefined, role, {}, two), third = f.open(undefined, role, {}, closed);
+    f.open('remember', undefined, {}, tab(4));
+    f.sessions.release(third.ctx, closed);
+    if (cause === 'mismatch') assert.equal(f.sessions.confirm(first.ctx, '987654321', '1', '一区'), false);
+    else f.sessions.forget(role, cause === 'delete');
+    assert.deepEqual(resets, [1, 2]);
+    assert.equal(f.sessions.confirm(second.ctx, qq, '1', '一区'), false);
+    await f.sessions.release(second.ctx, two);
+    assert.deepEqual(f.erased, []);
+    await f.sessions.release(first.ctx, one);
+    assert.deepEqual(f.erased, [first.plan.partition]);
+  }
 });
 
 test('forgetting a device preserves the independent temporary tab, but deleting the card revokes it', async () => {

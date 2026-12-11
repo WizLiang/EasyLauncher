@@ -226,7 +226,20 @@ function start({ app, paths, settings, resource }) {
         dedicated?'auto':settings.get('renderWidth')).zoom;
     });
     win.webContents.on('did-attach-webview', (_event, guest) => {
-      const loginContext = officialSessions.attach(win, guest.session);
+      let roleActive = false;
+      function resetRole() {
+        if (!roleActive) return;
+        roleActive = false;
+        const controller = visibilityControllers.get(guest);
+        if (controller) {
+          controller.loginConfirmed = false;
+          controller.resetMerchantPreference();
+          controller.dailyProfileReady = controller.dailyQueue.unbindProfile();
+          controller.dailyProfileReady.catch(() => log('停止旧角色的日常队列失败'));
+        }
+        if (!win.isDestroyed() && !guest.isDestroyed()) win.webContents.send('game-authenticated', guest.id, null);
+      }
+      const loginContext = officialSessions.attach(win, guest.session, resetRole);
       if (!loginContext) { guest.destroy(); return; }
       loginContexts.set(guest, loginContext);
       const set = guests.get(win); set.add(guest);
@@ -247,7 +260,7 @@ function start({ app, paths, settings, resource }) {
       requestRouter.attach(guest.session);
       guest.once('destroyed', () => {
         set.delete(guest);
-        officialSessions.release(loginContext);
+        officialSessions.release(loginContext, resetRole);
         if (selectedGuests.get(win) === guest.id) selectedGuests.delete(win);
         if (fpsGuests.get(win) === guest) syncFpsMonitor(win);
         scheduler?.schedule();
@@ -300,16 +313,9 @@ function start({ app, paths, settings, resource }) {
       guest.once('destroyed', () => visibilityControllers.delete(guest));
       attachLoginMemory(guest, (qq, zone, name, matched) => officialSessions.confirm(loginContext, qq, zone, name, matched), log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && controller.hasAuthenticatedPlayer(); },
-        onRoleReset: () => {
-          if (!win.isDestroyed()) win.webContents.send('game-authenticated', guest.id, null);
-          const controller = visibilityControllers.get(guest);
-          if (!controller) return;
-          controller.loginConfirmed = false;
-          controller.resetMerchantPreference();
-          controller.dailyProfileReady = controller.dailyQueue.unbindProfile();
-          controller.dailyProfileReady.catch(() => log('停止旧角色的日常队列失败'));
-        },
+        onRoleReset: resetRole,
         onAuthenticated: (qq, zoneId) => {
+          roleActive = true;
           const card = accounts.findZone(qq, zoneId);
           const controller=visibilityControllers.get(guest);
           if(controller){
@@ -793,12 +799,13 @@ function start({ app, paths, settings, resource }) {
       const win = BrowserWindow.fromWebContents(event.sender);
       if (!games.has(win)) throw new Error('请在游戏窗口操作');
       const generation = hostGeneration.get(win);
+      const requestSerial = officialSessions.serial;
       const destination = target ? await resolveAccountZone(target) : null;
       if (win.isDestroyed() || hostGeneration.get(win) !== generation) throw new Error('游戏窗口已关闭或重新加载');
       const card = accountId ? accounts.find(accountId) : null;
       if ((accountId || target) && !card) throw new Error('账号卡不存在');
       const entry = settings.get('gameEntry') === 'qqgame' ? QQGAME : OFFICIAL;
-      return officialSessions.prepare(win, tabId, card, destination || card, mode, entry);
+      return officialSessions.prepare(win, tabId, card, destination || card, mode, entry, requestSerial);
     });
     on('cancel-account-tab', (event, tabId) => officialSessions.cancel(BrowserWindow.fromWebContents(event.sender), tabId));
     handle('open-official-login', async (event, id, entry) => {

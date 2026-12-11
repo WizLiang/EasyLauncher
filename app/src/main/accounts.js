@@ -1,7 +1,7 @@
 'use strict';
 const crypto = require('crypto');
 const { normalizeUin } = require('./credentials');
-const { isAccountPartition, isRememberedPartition } = require('./game-partitions');
+const { NATIVE_SESSION_FORMAT, isAccountPartition, isLegacyAccountPartition, isRememberedPartition } = require('./game-partitions');
 
 const id = () => crypto.randomBytes(12).toString('hex');
 const groupNameKey = name => name.normalize('NFKC').toLowerCase();
@@ -23,15 +23,9 @@ class Accounts {
     const groupIds = new Set(groups.map(g => g.id));
     const disk = new Set(existingPartitions);
     const pending = new Set((saved.pendingPartitions || []).filter(isAccountPartition));
-    // Complete previously requested clears. A positive deadline alone never expires a browser session.
-    const deadlines = saved.partitionDeadlines || {};
-    const clearedOwners = new Set((saved.pendingClears || []).map(normalizeUin));
-    for (const partition of new Set([...disk, ...Object.keys(deadlines)])) {
-      const match = /^persist:qq-(\d{5,12})-zone-(\d{1,8})$/.exec(partition);
-      if (!match) continue;
-      const [, qq, zone] = match;
-      if (deadlines[partition] === 0 || (clearedOwners.has(qq) && !(deadlines[partition] > Date.now() / 1000) &&
-          !(saved.qqLogins?.[qq]?.protectedZones || []).includes(zone))) pending.add(partition);
+    const hasNativeSessions = saved.nativeSessions === 1 || saved.nativeSessions === NATIVE_SESSION_FORMAT;
+    if (saved.nativeSessions !== NATIVE_SESSION_FORMAT) {
+      for (const partition of disk) if (isLegacyAccountPartition(partition)) pending.add(partition);
     }
     const claimed = new Set();
     const items = list.flatMap(a => {
@@ -49,7 +43,7 @@ class Accounts {
           groupId: groupIds.has(a.groupId) ? a.groupId : groups[0].id, autoSaved: a.autoSaved === true };
         // A legacy directory was named before the official page confirmed the account.
         // Only a new-format, explicitly linked profile proves that this role was remembered.
-        const partition = saved.nativeSessions === 1 ? a.browserPartition : undefined;
+        const partition = hasNativeSessions ? a.browserPartition : undefined;
         if (isRememberedPartition(partition) && disk.has(partition) && !pending.has(partition) && !claimed.has(partition)) {
           card.browserPartition = partition;
           claimed.add(partition);
@@ -62,7 +56,7 @@ class Accounts {
     this.pendingPartitions = [...pending];
     const payload = this.payload(items, passwords, this.groups, this.pendingPartitions);
     if (JSON.stringify(payload) !== JSON.stringify(saved)) {
-      if (saved.nativeSessions !== 1 && list.length && vault.backup) vault.backup('browser-environments');
+      if (!hasNativeSessions && list.length && vault.backup) vault.backup('browser-environments');
       this.commit(items, passwords, this.groups, this.pendingPartitions);
     }
   }
@@ -70,7 +64,7 @@ class Accounts {
   payload(items, passwords, groups, pending) {
     const owners = new Set(items.map(card => card.qq));
     const retained = Object.fromEntries(Object.entries(passwords).filter(([qq]) => owners.has(qq)));
-    return { format: 4, nativeSessions: 1, accounts: items, groups, passwords: retained,
+    return { format: 4, nativeSessions: NATIVE_SESSION_FORMAT, accounts: items, groups, passwords: retained,
       pendingPartitions: [...new Set(pending)] };
   }
 
@@ -213,7 +207,6 @@ class Accounts {
         !this.items.some(a => a !== old && a.browserPartition === partition)) {
       if (old?.browserPartition && old.browserPartition !== partition) pending = [...pending, old.browserPartition];
       card.browserPartition = partition;
-      pending = pending.filter(p => p !== partition);
     }
     if (old && JSON.stringify(old) === JSON.stringify(card)) return false;
     this.commit(old ? this.items.map(a => a === old ? card : a) : [...this.items, card], this.passwords, this.groups, pending);
