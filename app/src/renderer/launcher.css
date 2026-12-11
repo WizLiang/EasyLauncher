@@ -4,6 +4,8 @@
 #usageNotice p{margin:0 0 10px}
 #usageNotice p:last-child{margin-bottom:0}
 #speedToggleRate{width:52px;min-width:0;border:1px solid var(--line);border-radius:7px;padding:4px 2px;background:var(--panel);color:var(--text);font:inherit;text-align:center}
+#assistantPanel select[size]{margin:4px 0;padding:2px}
+#assistantPanel select[size] option{padding:2px 6px}
 .speed-toggle-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 0;border-top:1px solid var(--line);font-size:13px}
 .speed-toggle-row>span:first-child{display:flex;align-items:center;gap:4px;white-space:nowrap}
 *{box-sizing:border-box}body{margin:0;color:var(--text);background:var(--bg);font:14px 'Segoe UI','Microsoft YaHei',sans-serif}button,select{font:inherit}button{cursor:pointer;color:inherit}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
