@@ -6,6 +6,10 @@ function isTemporaryGamePartition(name) {
   return typeof name === 'string' && /^game-\d+-\d+-tab-\d{13}-\d+$/.test(name);
 }
 
+function isPersistentGamePartition(partition) {
+  return typeof partition === 'string' && /^persist:(?:game-\d+-\d+(?:-[\w-]+)?|qq-\d{5,12}-zone-(?:\d+|default))$/.test(partition);
+}
+
 async function listQqPartitions(profile, qq, knownZones = []) {
   if (typeof qq !== 'string' || !/^\d{5,12}$/.test(qq)) return [];
   const partitions = new Set();
@@ -30,10 +34,28 @@ async function listQqPartitions(profile, qq, knownZones = []) {
 }
 
 async function clearSessionAuthCookies(ses) {
-  if (!ses || typeof ses.clearStorageData !== 'function') return;
+  if (!ses || typeof ses.clearStorageData !== 'function') throw new Error('浏览器会话不支持清理 Cookie');
   await ses.clearStorageData({ storages: ['cookies'] });
   if (ses.cookies && typeof ses.cookies.flushStore === 'function') {
     await ses.cookies.flushStore();
+  }
+}
+
+async function clearRestoredGameCookies(profile, fromPartition) {
+  const directory = path.join(profile, 'Partitions');
+  let entries;
+  try {
+    if (!(await fs.lstat(directory)).isDirectory()) throw new Error('游戏分区路径不是普通目录');
+    entries = await fs.readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+    throw error;
+  }
+  for (const entry of entries) {
+    const partition = 'persist:' + entry.name;
+    if (!isPersistentGamePartition(partition)) continue;
+    if (!entry.isDirectory()) throw new Error('游戏分区不是普通目录');
+    await clearSessionAuthCookies(fromPartition(partition));
   }
 }
 
@@ -91,4 +113,4 @@ async function clearPartitionCaches(profile, clearCache) {
   return report;
 }
 
-module.exports = { isTemporaryGamePartition, listQqPartitions, clearSessionAuthCookies, clearPartitionCaches, clearSessionCache };
+module.exports = { isTemporaryGamePartition, isPersistentGamePartition, listQqPartitions, clearSessionAuthCookies, clearRestoredGameCookies, clearPartitionCaches, clearSessionCache };

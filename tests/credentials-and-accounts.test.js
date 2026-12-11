@@ -16,7 +16,8 @@ const {
   applyTicket
 } = require('../app/src/main/credentials');
 const { Accounts } = require('../app/src/main/accounts');
-const { listQqPartitions, clearSessionAuthCookies } = require('../app/src/main/game-partitions');
+const { Vault } = require('../app/src/main/vault');
+const { listQqPartitions, clearSessionAuthCookies, clearRestoredGameCookies } = require('../app/src/main/game-partitions');
 
 const DAY = 24 * 60 * 60;
 
@@ -400,4 +401,145 @@ test('deleting the last card prevents stale tabs from recreating it across resta
   }
   assert.equal(open().rememberLogin(qq, '1', '', buildOfficial7DayTicket(qq, '1', now, 'NEW')), true);
   assert.ok(open().findZone(qq, '1'));
+});
+
+test('migration backups retain encrypted recovery metadata but no reusable credentials or passwords', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'easylauncher-backup-'));
+  try {
+    const file = path.join(dir, 'accounts.enc');
+    const protect = input => input; // Test-only substitute for Windows DPAPI.
+    const vault = new Vault(file, protect);
+    const now = 1_800_000_000;
+    const qq = '123456789';
+    const original = { format: 3, accounts: [
+      { id: 'a', qq, zoneId: 1, groupId: 'g', windowName: '角色', qqPwd: 'SYNTHETIC_PASSWORD',
+        directLogin: { ...buildOfficial7DayTicket(qq, '1', now, 'BACKUP_SECRET'), savedAt: now } },
+      { id: 'b', qq, lastZoneId: '3', groupId: 'g', credentials: {
+        '2': { zone_id: 2, zone_name: '二区', access_token: 'SYNTHETIC_TOKEN' },
+        '3': { zone_id: '3', zone_name: '三区', cookies: [{ value: 'SYNTHETIC_COOKIE' }] }
+      } }
+    ], passwords: { [qq]: 'SYNTHETIC_PASSWORD' }, groups: [{ id: 'g', name: '分组' }] };
+    vault.write(original);
+    const originalBytes = fs.readFileSync(file);
+    vault.backup('shared-qq-logins');
+    assert.deepEqual(fs.readFileSync(file), originalBytes);
+    const backupName = fs.readdirSync(dir).find(name => name.endsWith('.bak'));
+    const envelope = vault.readEncrypted(path.join(dir, backupName));
+    assert.equal(envelope.format, 'account-migration-backup');
+    const backup = envelope.data;
+    const serialized = JSON.stringify(backup);
+    assert.doesNotMatch(serialized, /SYNTHETIC_|BACKUP_SECRET|directLogin|qqPwd/);
+    assert.deepEqual(backup.groups, original.groups);
+    assert.equal(backup.accounts[0].zoneId, '1');
+    assert.equal(backup.accounts[0].windowName, '角色');
+    assert.deepEqual(backup.accounts[1].credentials, {
+      '2': { zone_id: '2', zone_name: '二区' }, '3': { zone_id: '3', zone_name: '三区' }
+    });
+    const accounts = new Accounts(vault, undefined, { now: () => now });
+    assert.ok(accounts.loginFor(qq));
+    const restoredFile = path.join(dir, 'restored.enc');
+    fs.copyFileSync(path.join(dir, backupName), restoredFile);
+    fs.copyFileSync(vault.keyFile, restoredFile + '.key');
+    const restoredVault = new Vault(restoredFile, protect);
+    const saved = await restoredVault.readForStartup(() => clearRestoredGameCookies(dir, () => assert.fail('empty profile')));
+    const restored = new Accounts(restoredVault, undefined, { now: () => now }, saved);
+    assert.deepEqual(restored.items.map(card => card.zoneId), ['1', '3', '2']);
+    assert.deepEqual(restored.groups, original.groups);
+    assert.equal(restored.loginFor(qq), undefined);
+    assert.deepEqual(restored.passwords, {});
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('startup backup sanitizer rewrites only recognized encrypted migration files and reports failures', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'easylauncher-backup-sanitize-'));
+  try {
+    const file = path.join(dir, 'accounts.enc');
+    const vault = new Vault(file, input => input);
+    const qq = '123456789';
+    const data = { format: 4, accounts: [{ id: 'a', qq, zoneId: '1' }],
+      groups: [{ id: 'default', name: '默认分组' }],
+      passwords: { [qq]: 'SYNTHETIC_PASSWORD' }, qqLogins: { [qq]: { skey: 'SYNTHETIC_TICKET' } } };
+    vault.write(data);
+    const mainBytes = fs.readFileSync(file);
+    const legacy = file + '.before-browser-environments-1234abcd.bak';
+    const corrupt = file + '.before-shared-qq-logins-abcdef12.bak';
+    const unrelated = file + '.manual.bak';
+    const linked = file + '.before-account-split-abcdef34.bak';
+    fs.copyFileSync(file, legacy);
+    fs.copyFileSync(file, unrelated);
+    fs.linkSync(unrelated, linked);
+    fs.writeFileSync(corrupt, 'corrupt backup');
+    assert.deepEqual(vault.sanitizeMigrationBackups(), { sanitized: 1, failed: 2 });
+    assert.deepEqual(vault.readEncrypted(legacy), {
+      format: 'account-migration-backup',
+      data: { format: 4, accounts: data.accounts, groups: data.groups, passwords: {}, qqLogins: {} }
+    });
+    assert.deepEqual(fs.readFileSync(file), mainBytes);
+    assert.deepEqual(fs.readFileSync(unrelated), mainBytes);
+    assert.deepEqual(fs.readFileSync(linked), mainBytes);
+    assert.equal(fs.readFileSync(corrupt, 'utf8'), 'corrupt backup');
+    const sanitizedBytes = fs.readFileSync(legacy);
+    assert.deepEqual(vault.sanitizeMigrationBackups(), { sanitized: 0, failed: 2 });
+    assert.deepEqual(fs.readFileSync(legacy), sanitizedBytes);
+    assert.equal(fs.readdirSync(dir).some(name => name.endsWith('.tmp')), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('restoring format 3 or 4 backups clears old profile cookies before opening cards, including after a failed flush', async () => {
+  const qq = '123456789';
+  const now = 1_800_000_000;
+  const expiredAt = now - 6 * DAY;
+  const card = { id: 'card', qq, zoneId: '1' };
+  const old = { ...buildOfficial7DayTicket(qq, '1', expiredAt, 'OFFLINE'), savedAt: expiredAt };
+  const formats = [
+    { format: 3, accounts: [{ ...card, directLogin: old }] },
+    { format: 4, accounts: [card], passwords: {}, qqLogins: {}, pendingClears: ['987654321'] }
+  ];
+  for (const original of formats) {
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'easylauncher-restore-'));
+    try {
+      const directory = path.join(profile, 'Partitions');
+      const games = ['qq-123456789-zone-1', 'qq-123456789-zone-8', 'qq-987654321-zone-default', 'game-1-2-tab-1700000000000-1'];
+      const cookies = new Set([...games, 'unrelated']);
+      for (const name of cookies) fs.mkdirSync(path.join(directory, name), { recursive: true });
+      const file = path.join(profile, 'accounts.enc');
+      const openVault = () => new Vault(file, bytes => bytes);
+      const vault = openVault();
+      vault.write(original);
+      const backup = file + '.before-browser-environments-1234abcd.bak';
+      fs.copyFileSync(file, backup);
+      assert.deepEqual(vault.sanitizeMigrationBackups(), { sanitized: 1, failed: 0 });
+      await vault.readForStartup(() => assert.fail('ordinary startup must keep active sessions'));
+      fs.copyFileSync(backup, file);
+      const marked = fs.readFileSync(file);
+      let interrupt = true;
+      const flushed = new Set();
+      const clearProfile = () => clearRestoredGameCookies(profile, partition => {
+        assert.ok(partition.startsWith('persist:'));
+        const name = partition.slice('persist:'.length);
+        assert.ok(games.includes(name));
+        return {
+          clearStorageData: async options => {
+            assert.deepEqual(options, { storages: ['cookies'] });
+            cookies.delete(name);
+          },
+          cookies: { flushStore: async () => {
+            if (interrupt && name === games[0]) throw new Error('test flush interrupted');
+            flushed.add(name);
+          } }
+        };
+      });
+      await assert.rejects(openVault().readForStartup(clearProfile), /恢复中止/);
+      assert.deepEqual(fs.readFileSync(file), marked);
+      interrupt = false;
+      const restoredVault = openVault();
+      const saved = await restoredVault.readForStartup(clearProfile);
+      const restored = new Accounts(restoredVault, undefined, { now: () => now }, saved);
+      assert.deepEqual(flushed, new Set(games));
+      assert.deepEqual([...cookies], ['unrelated']);
+      assert.equal(restored.items[0].id, card.id);
+      assert.equal(restored.loginFor(qq), undefined);
+      await openVault().readForStartup(() => assert.fail('a completed restore must not clear new sessions'));
+    } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+  }
 });

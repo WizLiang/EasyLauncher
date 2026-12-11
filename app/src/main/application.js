@@ -12,7 +12,7 @@ const { Vault, protectWindows } = require('./vault');
 const { prepareTicket, normalizeUin } = require('./credentials');
 const { Accounts } = require('./accounts');
 const { resolveAccountZone } = require('./account-zones');
-const { isTemporaryGamePartition, listQqPartitions, clearSessionAuthCookies, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
+const { isTemporaryGamePartition, listQqPartitions, clearSessionAuthCookies, clearRestoredGameCookies, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
 const { SpeedControl } = require('./speed');
 const ForegroundScheduler = require('./foreground-scheduler');
 const { FlashQuality } = require('./flash-quality');
@@ -1013,6 +1013,9 @@ function start({ app, paths, settings, resource }) {
   }
   let resolveAutomationReady;
   const automationReady = new Promise(resolve => { resolveAutomationReady = resolve; });
+  function showLauncherWhenReady() {
+    automationReady.then(() => { if (!quitting) showLauncher(); });
+  }
   function launchAutomation(launch) {
     automationQueue = automationQueue.then(async () => {
       await automationReady;
@@ -1032,10 +1035,10 @@ function start({ app, paths, settings, resource }) {
     if (!app.isReady()) return;
     const launch = easyplusplus.request(args);
     if (launch) launchAutomation(launch);
-    else showLauncher();
+    else showLauncherWhenReady();
   });
   app.on('window-all-closed', () => {});
-  app.on('activate', () => { if (app.isReady()) showLauncher(); });
+  app.on('activate', showLauncherWhenReady);
   let quitting = false;
   app.on('before-quit', () => {
     quitting = true;
@@ -1051,8 +1054,10 @@ function start({ app, paths, settings, resource }) {
     } catch (_) { log('奥义缓存：预置资源不可用，使用官方原片'); }
     requestRouter = new RequestRouter(videoCache);
     const dpapi = resource('native', 'easy-dpapi.exe');
+    const vault = new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi));
+    const saved = await vault.readForStartup(() => clearRestoredGameCookies(paths.profile, name => session.fromPartition(name)));
     accounts = new Accounts(
-      new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi)),
+      vault,
       () => false,
       {
         onPurge: qqs => {
@@ -1065,8 +1070,19 @@ function start({ app, paths, settings, resource }) {
         onLoginSaved: qq => {
           if (accounts.pendingPartitionOwners.includes(qq)) purgeQqPartitions(qq).catch(() => schedulePartitionClearRetry());
         }
-      }
+      }, saved
     );
+    try {
+      const backups = vault.sanitizeMigrationBackups();
+      if (backups.sanitized) log('已清理历史账号迁移备份中的登录凭证及密码');
+      if (backups.failed) {
+        log('部分账号迁移备份无法安全处理，请检查本地备份');
+        dialog.showMessageBoxSync({ type: 'warning', message: '部分账号迁移备份无法安全处理', detail: '这些备份可能仍包含旧登录凭证或密码。请妥善保管，不要交给他人。' });
+      }
+    } catch (_) {
+      log('检查历史账号迁移备份失败');
+      dialog.showMessageBoxSync({ type: 'warning', message: '无法检查历史账号迁移备份', detail: '旧备份可能仍包含登录凭证或密码，请妥善保管。' });
+    }
     if (accounts.initialPurgedQQs.length) {
       log('已自动清除超过 5 天保留期的本地登录凭证');
     }
