@@ -20,9 +20,18 @@
           save({ ...current, [d.id]: value });
         };
         const clear = document.createElement('button'); clear.type = 'button'; clear.textContent = '×'; clear.setAttribute('aria-label', '清除' + d.label); clear.onclick = () => save({ ...current, [d.id]: '' });
-        control.append(window.EasyHelp.button(d.id, d.label), input, clear);
-        if (d.id === 'toggle-speed') speedSlot.append(control);
-        else { label.append(title, control); list.append(label); }
+        control.append(window.EasyHelp.button(d.id, d.label));
+        if (d.id === 'toggle-speed') {
+          const keyLabel = document.createElement('label');
+          keyLabel.className = 'speed-shortcut-key';
+          keyLabel.append('快捷键', input);
+          control.append(keyLabel, clear);
+          speedSlot.append(control);
+        } else {
+          control.append(input, clear);
+          label.append(title, control);
+          list.append(label);
+        }
       }
     }
     async function save(next) {
