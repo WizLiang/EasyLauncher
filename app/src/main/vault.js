@@ -25,12 +25,14 @@ function backupMetadata(saved) {
     const result = {};
     for (const key of ['id', 'qq', 'zoneId', 'lastZoneId', 'zoneName', 'windowName', 'groupId']) {
       if (typeof card[key] === 'string') result[key] = card[key];
+      else if (['zoneId', 'lastZoneId'].includes(key) && Number.isSafeInteger(card[key]) && card[key] >= 0) result[key] = String(card[key]);
     }
     if (typeof card.autoSaved === 'boolean') result.autoSaved = card.autoSaved;
     function zoneMetadata(entry) {
       const result = {};
       for (const key of ['zone_id', 'zone_name']) {
         if (typeof entry?.[key] === 'string') result[key] = entry[key];
+        else if (key === 'zone_id' && Number.isSafeInteger(entry?.[key]) && entry[key] >= 0) result[key] = String(entry[key]);
       }
       return result;
     }
