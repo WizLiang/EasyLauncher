@@ -153,10 +153,10 @@ class SpeedControl {
       if(entry.token!==token || !this.entries.has(entry.contents.id))throw new Error('标签正在重新加载，请稍后重试');
       if (this.wine && (failedChecks || matches.length !== 1)) {
         const detail = `候选 ${pids.size}，检查失败 ${failedChecks}，匹配 ${matches.length}`;
-        const reason = pids.size > 0 && failedChecks === 0 && matches.length === 0
-          ? 'Wine 已检测到 Flash，但无法确认它属于哪个游戏标签'
-          : 'Wine 无法确认标签的 Flash 进程';
-        throw new Error(`${reason}（${detail}），本次未应用单标签倍速`);
+        if (pids.size > 0 && failedChecks === 0 && matches.length === 0) {
+          throw new Error(`Wine 已检测到 Flash，但无法确认它属于哪个游戏标签（${detail}），本次未应用单标签倍速。只开一个账号时，可在启动器「辅助功能 → 变速设置」选择「统一控制」。此模式下所有游戏标签共用倍率。`);
+        }
+        throw new Error(`Wine 无法确认标签的 Flash 进程（${detail}），本次未应用单标签倍速`);
       }
       if (matches.length !== 1) throw new Error('无法确认标签的 Flash 进程，未修改任何其他标签，请稍后重试');
       entry.pid = matches[0];

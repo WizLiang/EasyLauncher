@@ -23,7 +23,9 @@ for (const [responses, detail] of [
     const candidates = new Set(responses.map((_, index) => index+10));
     await assert.rejects(control.resolveBindings(null,candidates), error => {
       assert.ok(error.message.includes(detail));
-      assert.equal(error.message.includes('已检测到 Flash'), responses.length > 0 && responses.every(result => result?.found === false));
+      const detectedWithoutMatch = responses.length > 0 && responses.every(result => result?.found === false);
+      assert.equal(error.message.includes('已检测到 Flash'), detectedWithoutMatch);
+      assert.equal(error.message.includes('统一控制'), detectedWithoutMatch);
       return true;
     });
     assert.equal(entry.pid,null);
