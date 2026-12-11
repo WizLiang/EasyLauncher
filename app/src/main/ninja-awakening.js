@@ -80,21 +80,19 @@ async function runBatch(io) {
     }
 
     // Always visit the roster in display order, even when the user opened the panel halfway down.
-    for (;;) {
-      const up = await scroll(page, -1);
-      page = up.page;
-      if (!up.moved) break;
+    async function rewind() {
+      for (;;) {
+        const up = await scroll(page, -1);
+        page = up.page;
+        if (!up.moved) break;
+      }
+      offset = 0;
     }
+    await rewind();
     for (;;) {
       checkPage(page, buttons);
-      const card = page.cards.find(candidate => {
-        const previous = seen.find(entry => entry.col === candidate.col &&
-          Math.abs(entry.top - (candidate.top + offset)) < 12);
-        if (previous && !sameNinja(previous.portrait, candidate.portrait)) {
-          throw Error('忍者列表的顺序已变化，本轮已停止。');
-        }
-        return !previous;
-      });
+      const card = page.cards.find(candidate => !seen.some(entry => entry.col === candidate.col &&
+        Math.abs(entry.top - (candidate.top + offset)) < 12 && sameNinja(entry.card, candidate.portrait)));
       if (!card) {
         const down = await scroll(page, 1);
         page = down.page;
@@ -115,7 +113,7 @@ async function runBatch(io) {
         page = await read();
         if (samePosition(page, card) && page.tab && page.tab !== 'awakening') {
           // Some roster selections return to another training tab. Only reopen the lit roster's
-          // ordinary Awakening page after the same character and subpage appear twice.
+          // Awakening page after the same character and subpage appear twice.
           if (!reopened && otherTab === page.tab) {
             act(page, 'awakening-tab', card);
             reopened = true;
@@ -135,35 +133,54 @@ async function runBatch(io) {
         }
         previous = page.material;
       }
-      if (!stable) throw Error('未能确认所选忍者和材料，已停止。');
+      if (!stable) throw Error('未能确认所选忍者及其「一键觉醒」按钮，已停止。');
       // Record before submitting. A slow response or stale exclamation mark must never cause a second click.
-      const repeated = seen.some(entry => sameNinja(entry.portrait, card.portrait) &&
-        (vision.distance(entry.label, stable.label) < .0005 || vision.rankChanged(entry.label, stable.label)));
-      seen.push({ col: card.col, top: card.top + offset, portrait: card.portrait, label: stable.label });
+      const repeated = seen.some(entry => vision.distance(entry.portrait, stable.portrait) < 8 &&
+        (vision.distance(entry.label, stable.label) < .0005 || vision.distance(entry.afterLabel, stable.label) < .0005));
+      const visit = { col: card.col, top: card.top + offset, card: card.portrait, portrait: stable.portrait, label: stable.label };
+      seen.push(visit);
       if (repeated) continue;
-      if (stable.state === 'missing' || !page.cards.some(current => current.col === card.col &&
+      if (stable.state !== 'ready' || !page.cards.some(current => current.col === card.col &&
           Math.abs(current.top - card.top) < 7 && sameNinja(current.portrait, card.portrait))) {
         result.skipped++; io.progress(result); continue;
       }
 
       io.check();
       awaitingResult = true;
-      act(page, 'ordinary', card);
+      const beforeClick = page;
+      act(page, 'quick-awaken', card);
       let evidence = null;
       for (let attempt = 0; attempt < 26; attempt++) {
         await sleep(300);
         page = await read();
-        if (page.material.state === 'unknown' || !samePosition(page, card) || !vision.rankChanged(stable.label, page.material.label) ||
+        // Flash may scroll or reorder the right-hand grid as soon as the rank changes.
+        // Confirm the character from the large portrait, then check the material change
+        // together with a rank, quality-color or button-state change.
+        const next = page.material;
+        const gradeChanged = stable.grade && next.grade && vision.distance(stable.grade, next.grade) > 28;
+        const promoted = next.state === 'disabled' || gradeChanged || vision.rankChanged(stable.label, next.label);
+        if (next.state === 'unknown' || vision.distance(stable.portrait, next.portrait) >= 8 || !promoted ||
             !page.material.amounts || vision.distance(stable.amounts, page.material.amounts) < .007) {
           evidence = null; continue;
         }
         checkPage(page, buttons);
         if (evidence && sameMaterials(page.material, evidence) && vision.distance(page.material.label, evidence.label) < .0005) {
+          visit.afterLabel = page.material.label;
           awaitingResult = false; result.confirmed++; io.progress(result); break;
         }
         evidence = page.material;
       }
-      if (awaitingResult) throw Error('普通觉醒已点击，结果尚未确认，请核对该忍者。');
+      if (awaitingResult) throw Error('已点击「一键觉醒」，结果尚未确认，请核对该忍者。');
+      if (!samePosition(page, card)) {
+        // On success Flash often nudges the roster upwards by less than one row.
+        // When the same portraits overlap, keep the already checked positions.
+        const up = vision.scrollDistance(beforeClick.strip(), page.strip(), -1);
+        if (up > 0 && up <= offset && beforeClick.thumb && page.thumb && page.thumb.start <= beforeClick.thumb.start) {
+          offset -= up;
+        } else {
+          await rewind();
+        }
+      }
     }
   } catch (error) {
     if (awaitingResult) result.unconfirmed++;
@@ -182,6 +199,33 @@ function officialGuest(guest) {
     }
     return url.hostname === 'game.huoying.qq.com' || url.hostname === 'huoying.qq.com';
   } catch (_) { return false; }
+}
+
+function sendRosterInput(guest, page, width, height, kind, card) {
+  function position(x, y) {
+    const { layout, frame } = page;
+    const pos = {
+      x: Math.round((layout.x0 + x * layout.scale) * width / frame.width),
+      y: Math.round((layout.y0 + y * layout.scale) * height / frame.height)
+    };
+    if (pos.x < 0 || pos.y < 0 || pos.x >= width || pos.y >= height) throw Error('目标已移出游戏区域。');
+    return pos;
+  }
+  const away = position(777, 450);
+  const down = kind.endsWith('-down');
+  if (kind.startsWith('wheel-')) {
+    guest.sendInputEvent({ type:'mouseWheel', ...position(1111, 489), deltaX:0, deltaY: down ? -80 : 80, canScroll:true });
+  } else {
+    let point;
+    if (kind === 'quick-awaken') point = position(650, 565);
+    else if (kind === 'awakening-tab') point = position(513, 687);
+    else if (kind === 'select') point = position(908 + 165 * card.col, card.top + 38);
+    else if (kind === 'arrow-up' || kind === 'arrow-down') point = position(1349, down ? 773 : 234);
+    else throw Error('无效的觉醒操作');
+    for (const type of ['mouseDown','mouseUp']) guest.sendInputEvent({type,...point,button:'left',clickCount:1});
+  }
+  // Flash opens a skill tooltip over adjacent cards while the pointer remains on the portrait.
+  guest.sendInputEvent({type:'mouseMove',...away});
 }
 
 function createAwakeningService(isActive, measureGuest) {
@@ -225,23 +269,7 @@ function createAwakeningService(isActive, measureGuest) {
     }
     function act(page, kind, card) {
       check();
-      const scroll = kind.endsWith('-up') || kind.endsWith('-down');
-      const down = kind.endsWith('-down');
-      let x, y;
-      if (kind === 'ordinary') { x = 550; y = 565; }
-      else if (kind === 'awakening-tab') { x = 513; y = 687; }
-      else if (kind === 'select') { x = 837 + 165 * card.col + 71; y = card.top + 38; }
-      else if (scroll) { x = kind.startsWith('wheel') ? 1111 : 1349; y = kind.startsWith('wheel') ? 489 : (down ? 773 : 234); }
-      else throw Error('无效的觉醒操作');
-      const pos = { x: Math.round((layout.x0 + x * layout.scale) * width / page.frame.width),
-        y: Math.round((layout.y0 + y * layout.scale) * height / page.frame.height) };
-      if (pos.x < 0 || pos.y < 0 || pos.x >= width || pos.y >= height) throw Error('目标已移出游戏区域。');
-      if (kind.startsWith('wheel')) {
-        guest.sendInputEvent({ type: 'mouseWheel', ...pos, deltaX: 0, deltaY: down ? -80 : 80, canScroll: true });
-      } else {
-        guest.sendInputEvent({ type: 'mouseDown', ...pos, button: 'left', clickCount: 1 });
-        guest.sendInputEvent({ type: 'mouseUp', ...pos, button: 'left', clickCount: 1 });
-      }
+      sendRosterInput(guest, page, width, height, kind, card);
     }
     try {
       if (action === 'preview') {
@@ -261,4 +289,4 @@ function createAwakeningService(isActive, measureGuest) {
   return { handle, foregroundChanged, stop };
 }
 
-module.exports = { createAwakeningService, runBatch, pageFromFrame, officialGuest };
+module.exports = { createAwakeningService, runBatch, pageFromFrame, officialGuest, sendRosterInput };

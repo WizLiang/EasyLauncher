@@ -29,7 +29,7 @@ window.EasyAwakeningPanel = {
         if (!dialog.open || request !== revision) return;
         if (id !== activeGuestId()) { display('游戏标签已切换，请重新打开批量觉醒。'); return; }
         previewId = id;
-        message.textContent = '当前可见 ' + visible + ' 名带感叹号的忍者。将从列表顶部开始，每人普通觉醒一次，按顺序消耗共用材料。材料不足时跳过。';
+        message.textContent = '当前可见 ' + visible + ' 名带感叹号的忍者。将从列表顶部按顺序检查，只点可用的橙色「一键觉醒」，每人一次。游戏按自己的规则消耗共用材料，灰色按钮会跳过。';
         start.hidden = false;
       } catch (error) {
         if (dialog.open && request === revision) display(reason(error));

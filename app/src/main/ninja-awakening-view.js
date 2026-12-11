@@ -144,13 +144,20 @@ function candidates(f, l) {
 }
 
 function selected(f, l, card) {
-  // The selected card has a continuous cream rim above the portrait. Prove that
-  // this specific card is highlighted before looking at its material quantities.
-  const x = 837 + 165 * card.col + 21;
+  // Verify the selection rim on this card before reading the detail panel.
+  const x = 837 + 165 * card.col;
+  const rim = (r, g, b) => r > 198 && g > 155 && b > 67;
+  let top = 0;
   for (let dy = -6; dy <= 5; dy++) {
-    if (count(f, l, x, card.top + dy, 109, 1, (r, g, b) => r > 198 && g > 155 && b > 67, 3) > 26) return true;
+    top = Math.max(top, count(f, l, x + 21, card.top + dy, 109, 1, rim, 3));
   }
-  return false;
+  if (top > 26) return true;
+  // The selection glow can move entirely onto the vertical edges. Requiring both
+  // sides keeps the bright edge of a neighboring selected card from matching.
+  const side = dx => count(f, l, x + dx, card.top + 10, 1, 52, rim, 2);
+  const threshold = top < 10 ? 21 : 17;
+  return Math.max(side(1), side(2), side(3)) >= threshold &&
+    Math.max(side(162), side(163), side(164)) >= threshold;
 }
 
 function trainingTab(frame, layout) {
@@ -160,27 +167,44 @@ function trainingTab(frame, layout) {
   return lit.length === 1 ? lit[0][0] : null;
 }
 
+function nameColor(frame, layout) {
+  const sums = [0, 0, 0];
+  let samples = 0;
+  // Only saturated lettering belongs to the quality-colored name. The white level
+  // prefix and the dark teal background stay out of this comparison.
+  const pixels = signature(frame, layout, 157, 582, 331, 26, 2);
+  for (let i = 0; i < pixels.length; i += 3) {
+    const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+    const high = Math.max(r, g, b);
+    if (high <= 185 || high - Math.min(r, g, b) <= 80) continue;
+    sums[0] += r;
+    sums[1] += g;
+    sums[2] += b;
+    samples++;
+  }
+  return samples >= 6 ? Uint8Array.from(sums.map(value => Math.round(value / samples))) : null;
+}
+
 function materialState(f, l, tab = trainingTab(f, l)) {
-  const states = [], amounts = [];
   if (tab !== 'awakening') return { state: 'unknown' };
   const help = count(f, l, 710, 551, 28, 26, blue, 2) > 85;
   const heading = count(f, l, 554, 210, 120, 23, white, 2) > 24;
-  if (!help || !heading) return { state: 'unknown' };
-  for (const y of [388, 493]) for (const x of [550, 630]) {
-    const positive = count(f, l, x, y, 64, 16, green), negative = count(f, l, x, y, 64, 16, red);
-    const denominator = count(f, l, x, y, 64, 16, white);
-    if (denominator < 9 || (positive >= 7) === (negative >= 7)) return { state: 'unknown' };
-    states.push(positive >= 7);
-    amounts.push(...signature(f, l, x, y, 64, 16, 2, (r, g, b) => green(r, g, b) || red(r, g, b) || white(r, g, b)));
-  }
-  const ordinary = count(f, l, 514, 556, 76, 17, blue, 2);
-  const multi = count(f, l, 610, 556, 78, 17, orange, 2);
-  const ordinaryText = count(f, l, 527, 554, 48, 20, white);
-  if (ordinaryText < 36) return { state: 'unknown' };
+  const quickText = count(f, l, 615, 554, 66, 21, white) > 70;
+  if (!help || !heading || !quickText) return { state: 'unknown' };
+
+  const color = count(f, l, 610, 556, 78, 17, orange, 2);
+  const grayButton = count(f, l, 610, 556, 78, 17, gray, 2);
   let state = 'unknown';
-  if (states.every(Boolean) && ordinary > 77 && multi > 67) state = 'ready';
-  if (states.includes(false) && ordinary < 15 && count(f, l, 514, 556, 76, 17, gray, 2) > 90) state = 'missing';
-  return { state, amounts: Uint8Array.from(amounts),
+  if (color > 67 && grayButton < 80) state = 'ready';
+  if (color < 15 && grayButton > 90) state = 'disabled';
+
+  // The game enables the orange button. The counters serve only as a visual receipt.
+  // Depending on the rank, the material cards occupy a centered row or a two-row grid.
+  const quantityInk = (r, g, b) => green(r, g, b) || red(r, g, b) || white(r, g, b);
+  const amounts = [388, 441, 493].flatMap(y =>
+    Array.from(signature(f, l, 541, y, 162, 16, 2, quantityInk)));
+  return { state, amounts: Uint8Array.from(amounts), grade: nameColor(f, l),
+    portrait: signature(f, l, 122, 260, 273, 235, 10),
     label: signature(f, l, 96, 582, 396, 26, 1, rankInk) };
 }
 
