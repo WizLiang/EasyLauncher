@@ -99,7 +99,9 @@ class SpeedControl {
       catch (error) {
         this.mode = previous.mode; this.rate = previous.rate;
         for (const [id,rate] of previous.rates) if (this.entries.has(id)) this.entries.get(id).rate = rate;
-        await this.scan().catch(() => {}); throw error;
+        const restored = await this.scan().catch(() => false);
+        if (!restored) throw new Error('控制方式未切换。部分标签可能尚未恢复原倍率，请稍后重试。');
+        throw error;
       }
       this.updateTimer(); this.onUpdate();
     }); return this.queue;

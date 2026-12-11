@@ -111,6 +111,29 @@ test('a known 1x restore can proceed after a failed scan once no active peer is 
   assert.equal(control.getRate(5), 1);
 });
 
+for (const rollback of ['complete', 'partial', 'throws']) {
+  test('failed mode switch reports the rollback outcome: ' + rollback, async () => {
+    const control = new SpeedControl({}, () => '', '', () => {}, true);
+    control.mode = 'tab';
+    control.entries.set(1, {rate: 2});
+    control.entries.set(2, {rate: 4});
+    const attempts = [];
+    control.scanTargets = async () => {
+      attempts.push([control.mode, control.getRate(1), control.getRate(2)]);
+      if (control.mode === 'global') return false;
+      if (rollback === 'throws') throw new Error('Simulated restore failure');
+      return rollback === 'complete';
+    };
+
+    const expected = rollback === 'complete' ? /还原部分标签倍率失败，控制方式未切换/ : /部分标签可能尚未恢复原倍率/;
+    await assert.rejects(control.setMode('global'), expected);
+    assert.deepEqual(attempts, [['global', 1, 1], ['tab', 2, 4]]);
+    assert.equal(control.mode, 'tab');
+    assert.equal(control.getRate(1), 2);
+    assert.equal(control.getRate(2), 4);
+  });
+}
+
 test('a background refresh waits for the requested 1x restore before reading tab state', async () => {
   const control = new SpeedControl({getAppMetrics:() => [{pid:15, type:'Pepper Plugin', creationTime:1000}]}, (...parts) => parts.join('/'), '', () => {}, true);
   control.mode = 'tab';
