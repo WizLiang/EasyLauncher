@@ -12,7 +12,7 @@ const { Vault, protectWindows } = require('./vault');
 const { prepareTicket, normalizeUin } = require('./credentials');
 const { Accounts } = require('./accounts');
 const { resolveAccountZone } = require('./account-zones');
-const { isTemporaryGamePartition, listQqPartitions, clearSessionAuthCookies, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
+const { isTemporaryGamePartition, listQqPartitions, clearSessionAuthCookies, clearRestoredGameCookies, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
 const { SpeedControl } = require('./speed');
 const ForegroundScheduler = require('./foreground-scheduler');
 const { FlashQuality } = require('./flash-quality');
@@ -1013,6 +1013,9 @@ function start({ app, paths, settings, resource }) {
   }
   let resolveAutomationReady;
   const automationReady = new Promise(resolve => { resolveAutomationReady = resolve; });
+  function showLauncherWhenReady() {
+    automationReady.then(() => { if (!quitting) showLauncher(); });
+  }
   function launchAutomation(launch) {
     automationQueue = automationQueue.then(async () => {
       await automationReady;
@@ -1032,10 +1035,10 @@ function start({ app, paths, settings, resource }) {
     if (!app.isReady()) return;
     const launch = easyplusplus.request(args);
     if (launch) launchAutomation(launch);
-    else showLauncher();
+    else showLauncherWhenReady();
   });
   app.on('window-all-closed', () => {});
-  app.on('activate', () => { if (app.isReady()) showLauncher(); });
+  app.on('activate', showLauncherWhenReady);
   let quitting = false;
   app.on('before-quit', () => {
     quitting = true;
@@ -1052,6 +1055,7 @@ function start({ app, paths, settings, resource }) {
     requestRouter = new RequestRouter(videoCache);
     const dpapi = resource('native', 'easy-dpapi.exe');
     const vault = new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi));
+    const saved = await vault.readForStartup(() => clearRestoredGameCookies(paths.profile, name => session.fromPartition(name)));
     accounts = new Accounts(
       vault,
       () => false,
@@ -1066,7 +1070,7 @@ function start({ app, paths, settings, resource }) {
         onLoginSaved: qq => {
           if (accounts.pendingPartitionOwners.includes(qq)) purgeQqPartitions(qq).catch(() => schedulePartitionClearRetry());
         }
-      }
+      }, saved
     );
     try {
       const backups = vault.sanitizeMigrationBackups();

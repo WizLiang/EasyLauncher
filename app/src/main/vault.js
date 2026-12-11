@@ -4,6 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { atomicWrite } = require('./settings');
+const MIGRATION_BACKUP = 'account-migration-backup';
 
 // Electron 11 predates safeStorage. DPAPI protects the AES key for the current Windows user.
 // Secrets travel through stdin, never command arguments, environment variables or plaintext files.
@@ -60,6 +61,11 @@ function backupMetadata(saved) {
   return result;
 }
 
+function migrationBackup(saved) {
+  const data = saved?.format === MIGRATION_BACKUP ? saved.data : saved;
+  return { format: MIGRATION_BACKUP, data: backupMetadata(data) };
+}
+
 class Vault {
   constructor(file, protect = protectWindows) { this.file = file; this.keyFile = file + '.key'; this.protect = protect; this.key = null; }
   getKey() {
@@ -87,6 +93,16 @@ class Vault {
     if (!fs.existsSync(this.file)) return [];
     return this.readEncrypted(this.file);
   }
+  async readForStartup(clearGameCookies) {
+    const saved = this.read();
+    if (saved?.format !== MIGRATION_BACKUP) return saved;
+    const data = backupMetadata(saved.data);
+    try { await clearGameCookies(); }
+    catch (_) { throw new Error('账号备份恢复中止，无法清理旧游戏 Cookie。请检查 data/profile/Partitions 后重新启动。'); }
+    // Keep the backup marker on disk until every cookie store has been cleared.
+    this.write(data);
+    return data;
+  }
   encrypt(accounts) {
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', this.getKey(), iv);
@@ -101,7 +117,7 @@ class Vault {
     if (!fs.existsSync(this.file)) return;
     const target = this.file + '.before-' + label + '-' + crypto.randomBytes(4).toString('hex') + '.bak';
     // Never write the original secret-bearing payload to a backup, even temporarily.
-    this.writeBackup(target, backupMetadata(this.read()), false);
+    this.writeBackup(target, migrationBackup(this.read()), false);
   }
   writeBackup(target, metadata, replace) {
     const temporary = target + '.' + crypto.randomBytes(8).toString('hex') + '.tmp';
@@ -128,7 +144,7 @@ class Vault {
         // Do not follow links or modify user-created hard-link targets.
         if (!stat.isFile() || stat.nlink !== 1) { result.failed++; continue; }
         const original = this.readEncrypted(target);
-        const metadata = backupMetadata(original);
+        const metadata = migrationBackup(original);
         if (JSON.stringify(original) === JSON.stringify(metadata)) continue;
         this.writeBackup(target, metadata, true);
         result.sanitized++;

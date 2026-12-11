@@ -13,7 +13,7 @@ const groupNameKey = name => name.normalize('NFKC').toLowerCase();
 
 
 class Accounts {
-  constructor(vault, loginStatus = () => false, options = {}) {
+  constructor(vault, loginStatus = () => false, options = {}, saved = vault.read()) {
     this.vault = vault;
     this.loginStatus = loginStatus;
     this.now = options.now || (() => Date.now() / 1000);
@@ -21,7 +21,6 @@ class Accounts {
     this.onLoginSaved = typeof options.onLoginSaved === 'function' ? options.onLoginSaved : null;
 
     this.initialPurgedQQs = [];
-    const saved = vault.read();
     this.sessionHistory = new Map(Object.entries(saved.sessionHistory || {}).map(([qq, entries]) => [qq, new Map(Object.entries(entries))]));
     this.partitionDeadlines = { ...saved.partitionDeadlines };
     const current = !Array.isArray(saved) && saved && [2, 3, 4].includes(saved.format);

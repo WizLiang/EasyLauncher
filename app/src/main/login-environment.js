@@ -1,5 +1,6 @@
 'use strict';
 const { normalizeUin, SELECT } = require('./credentials');
+const { isPersistentGamePartition } = require('./game-partitions');
 
 function qqDomain(domain) { return /(^|\.)qq\.com$/.test(String(domain || '').replace(/^\./, '').toLowerCase()); }
 function cookieDetails(cookie, now = Date.now() / 1000) {
@@ -60,7 +61,7 @@ class LoginEnvironments {
   write() { this.vault.write({format:1,logins:this.logins}); }
   has(qq) { return !!this.logins[normalizeUin(qq)]; }
   registerSession(ses,partition){if(this.validPartition(partition))this.partitionNames.set(ses,partition);}
-  validPartition(p){return typeof p==='string' && /^persist:(?:game-\d+-\d+(?:-[\w-]+)?|qq-\d{5,12}-zone-(?:\d+|default))$/.test(p);}
+  validPartition(p){return isPersistentGamePartition(p);}
   profileFor(qq,zone){const saved=this.logins[normalizeUin(qq)],p=saved&&saved.profiles&&saved.profiles[String(zone)];return this.validPartition(p)?p:null;}
   bindProfile(guest,qq,zone){
     qq=normalizeUin(qq);zone=String(zone);const partition=this.partitionNames.get(guest.session),saved=this.logins[qq];
