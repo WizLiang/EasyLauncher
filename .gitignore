@@ -11,16 +11,20 @@
 
 # Local account data, logs and databases
 data/
+accounts.enc
 *.log
 *.sqlite
 *.sqlite3
 *.db
 *.db-wal
 *.db-shm
+*.db-journal
 *.sqlite-wal
 *.sqlite-shm
+*.sqlite-journal
 *.sqlite3-wal
 *.sqlite3-shm
+*.sqlite3-journal
 
 # Local credentials and environment configuration
 .env
