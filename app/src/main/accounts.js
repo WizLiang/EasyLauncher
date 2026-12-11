@@ -1,7 +1,7 @@
 'use strict';
 const crypto = require('crypto');
 const { normalizeUin } = require('./credentials');
-const { isAccountPartition, matchesAccountPartition } = require('./game-partitions');
+const { isAccountPartition, isRememberedPartition } = require('./game-partitions');
 
 const id = () => crypto.randomBytes(12).toString('hex');
 const groupNameKey = name => name.normalize('NFKC').toLowerCase();
@@ -47,8 +47,10 @@ class Accounts {
         const card = { id: index ? id() : a.id, qq: a.qq, zoneId: zone, lastZoneId: zone,
           zoneName: String(roles[zone]?.zone_name || a.zoneName || ''), windowName: String(a.windowName || ''),
           groupId: groupIds.has(a.groupId) ? a.groupId : groups[0].id, autoSaved: a.autoSaved === true };
-        const partition = saved.nativeSessions === 1 ? a.browserPartition : 'persist:qq-' + normalizeUin(a.qq) + '-zone-' + zone;
-        if (disk.has(partition) && matchesAccountPartition(partition, a.qq, zone) && !pending.has(partition) && !claimed.has(partition)) {
+        // A legacy directory was named before the official page confirmed the account.
+        // Only a new-format, explicitly linked profile proves that this role was remembered.
+        const partition = saved.nativeSessions === 1 ? a.browserPartition : undefined;
+        if (isRememberedPartition(partition) && disk.has(partition) && !pending.has(partition) && !claimed.has(partition)) {
           card.browserPartition = partition;
           claimed.add(partition);
         }
@@ -207,7 +209,7 @@ class Accounts {
     const card = { ...(old || { id: id(), qq, windowName: '', autoSaved: true, groupId: this.groups[0].id }),
       zoneId: zone, lastZoneId: zone, zoneName: String(zoneName || old?.zoneName || zone).slice(0, 80) };
     let pending = this.pendingPartitions;
-    if (partition && matchesAccountPartition(partition, qq, zone) &&
+    if (isRememberedPartition(partition) &&
         !this.items.some(a => a !== old && a.browserPartition === partition)) {
       if (old?.browserPartition && old.browserPartition !== partition) pending = [...pending, old.browserPartition];
       card.browserPartition = partition;

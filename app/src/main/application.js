@@ -51,6 +51,8 @@ function start({ app, paths, settings, resource }) {
   const guests = new Map();
   const selectedGuests = new Map();
   const visibleGuests = new WeakMap();
+  const loginContexts = new WeakMap();
+  const hostGeneration = new WeakMap();
   let recorder;
   let updateCheck, updateShown = false;
   const activeGuest = () => {
@@ -161,6 +163,7 @@ function start({ app, paths, settings, resource }) {
     if (game) win.once('ready-to-show', () => win.show());
     win.once('closed', () => hosts.delete(win));
     win.webContents.on('render-process-gone', () => {
+      hostGeneration.set(win, (hostGeneration.get(win) || 0) + 1);
       officialSessions?.cancel(win);
       log('界面渲染进程已退出');
     });
@@ -225,6 +228,7 @@ function start({ app, paths, settings, resource }) {
     win.webContents.on('did-attach-webview', (_event, guest) => {
       const loginContext = officialSessions.attach(win, guest.session);
       if (!loginContext) { guest.destroy(); return; }
+      loginContexts.set(guest, loginContext);
       const set = guests.get(win); set.add(guest);
       guest.setAudioMuted(true);
       const pageHost = url => {
@@ -297,6 +301,7 @@ function start({ app, paths, settings, resource }) {
       attachLoginMemory(guest, (qq, zone, name, matched) => officialSessions.confirm(loginContext, qq, zone, name, matched), log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && controller.hasAuthenticatedPlayer(); },
         onRoleReset: () => {
+          if (!win.isDestroyed()) win.webContents.send('game-authenticated', guest.id, null);
           const controller = visibilityControllers.get(guest);
           if (!controller) return;
           controller.loginConfirmed = false;
@@ -787,14 +792,23 @@ function start({ app, paths, settings, resource }) {
     handle('prepare-account', async (event, tabId, accountId, target, mode) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       if (!games.has(win)) throw new Error('请在游戏窗口操作');
+      const generation = hostGeneration.get(win);
       const destination = target ? await resolveAccountZone(target) : null;
+      if (win.isDestroyed() || hostGeneration.get(win) !== generation) throw new Error('游戏窗口已关闭或重新加载');
       const card = accountId ? accounts.find(accountId) : null;
       if ((accountId || target) && !card) throw new Error('账号卡不存在');
-      if (win.isDestroyed()) throw new Error('游戏窗口已关闭');
       const entry = settings.get('gameEntry') === 'qqgame' ? QQGAME : OFFICIAL;
       return officialSessions.prepare(win, tabId, card, destination || card, mode, entry);
     });
     on('cancel-account-tab', (event, tabId) => officialSessions.cancel(BrowserWindow.fromWebContents(event.sender), tabId));
+    handle('open-official-login', async (event, id, entry) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const guest = [...(guests.get(win) || [])].find(item => !item.isDestroyed() && item.id === id);
+      const ctx = guest && loginContexts.get(guest);
+      if (!ctx || ![OFFICIAL, QQGAME].includes(entry)) throw new Error('请先选择游戏标签');
+      if (ctx.revoked) throw new Error('此标签的登录已撤销，请关闭标签，从原账号卡重新打开。');
+      await guest.loadURL(entry);
+    });
     handle('clear-login-environment', async (_event, id, zone) => {
       const card = accounts.find(id);
       if (!card || (zone && card.zoneId !== String(zone))) return false;

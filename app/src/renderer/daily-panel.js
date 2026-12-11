@@ -183,6 +183,7 @@ window.EasyDailyPanel=(()=>{
   function editConfiguration(action,button){
    const selected=state?.configurations.find(config=>config.id===state.configurationId);
    if(!selected || locked())return;
+   const expectedRevision=state.planRevision;
    const renaming=action==='rename';
    info=document.createElement('div');info.className='daily-info-overlay';
    info.innerHTML=`<form class="daily-info-dialog daily-config-dialog" role="dialog" aria-modal="true" aria-labelledby="dailyConfigTitle">
@@ -201,7 +202,7 @@ window.EasyDailyPanel=(()=>{
     event.preventDefault();
     const name=input?.value.trim();
     if(input && !name){input.focus();return;}
-    closeDialog();configure(action,selected.id,name);
+    closeDialog();command(action,{id:selected.id,name,expectedId:selected.id,expectedRevision});
    };
    overlay.appendChild(info);
    if(input){input.focus();input.select();}

@@ -14,6 +14,7 @@ class OfficialSessions {
     this.clearing = new Map();
     this.pendingTemporary = new Set();
     this.revocations = new Map();
+    this.pendingUnlinks = new Set();
     this.serial = 0;
     this.retry = null;
   }
@@ -26,6 +27,7 @@ class OfficialSessions {
     const plans = this.plans.get(owner) || new Map();
     if (plans.has(tabId)) throw new Error('游戏标签已准备');
     let partition = mode === 'temporary' ? undefined : role?.browserPartition;
+    if (this.pendingUnlinks.has(partition)) partition = undefined;
     if (!partition && mode === undefined) return { chooseLogin: true };
     if (mode !== undefined && !['temporary', 'remember'].includes(mode)) throw new Error('登录方式无效');
     const remembered = !!partition || mode === 'remember';
@@ -72,6 +74,7 @@ class OfficialSessions {
       if (plan.started && this.fromPartition(plan.ctx.partition) === ses) {
         plans.delete(tabId);
         if (!plans.size) this.plans.delete(owner);
+        if (plan.ctx.revoked) { this.release(plan.ctx); return null; }
         return plan.ctx;
       }
     }
@@ -93,12 +96,15 @@ class OfficialSessions {
     if (!ctx || ctx.revoked) return false;
     const owner = this.accounts.findZone(qq, zone);
     const mismatch = ctx.fixedRole && ((ctx.qq && ctx.qq !== qq) || (ctx.zone && ctx.zone !== zone));
-    if (mismatch || (this.revocations.get(qq + '/' + zone) || 0) > ctx.serial) {
+    const cutoffs = this.revocations.get(qq + '/' + zone);
+    const cutoff = ctx.remembered ? cutoffs?.forgotten : cutoffs?.removed;
+    if (mismatch || (cutoff || 0) > ctx.serial) {
       // The provider may switch identities within a profile. Do not reopen that profile under the previous role.
-      const linked = this.accounts.items.find(a => a.browserPartition === ctx.partition);
-      if (linked) this.accounts.clearLogin(linked.id, linked.zoneId);
       ctx.revoked = true;
-      if (linked) this.changed();
+      if (this.accounts.items.some(a => a.browserPartition === ctx.partition)) {
+        this.pendingUnlinks.add(ctx.partition);
+        this.retryUnlinks();
+      }
       return false;
     }
     ctx.qq = qq;
@@ -106,7 +112,8 @@ class OfficialSessions {
     // The provider has already confirmed this role. A failed disk write can be retried
     // without delaying its in-memory features or marking an uncommitted profile as remembered.
     if (onMatched) onMatched();
-    const canLink = ctx.remembered && (!owner?.browserPartition || owner.browserPartition === ctx.partition);
+    const canLink = ctx.remembered && (!owner?.browserPartition || owner.browserPartition === ctx.partition ||
+      this.pendingUnlinks.has(owner.browserPartition));
     if (this.accounts.recordRole(qq, zone, name, canLink ? ctx.partition : undefined)) this.changed();
     return true;
   }
@@ -116,9 +123,12 @@ class OfficialSessions {
     if (remove) this.accounts.remove(card.id);
     else this.accounts.clearLogin(card.id, card.zoneId);
     const qq = normalizeUin(card.qq);
-    this.revocations.set(qq + '/' + card.zoneId, ++this.serial);
+    const key = qq + '/' + card.zoneId;
+    const version = ++this.serial;
+    this.revocations.set(key, { forgotten: version, removed: remove ? version : this.revocations.get(key)?.removed });
     for (const ctx of this.live.values()) {
-      if ((ctx.qq === qq && ctx.zone === card.zoneId) || ctx.partition === card.browserPartition) ctx.revoked = true;
+      const sameRole = ctx.qq === qq && ctx.zone === card.zoneId;
+      if ((remove || ctx.remembered) && (sameRole || ctx.partition === card.browserPartition)) ctx.revoked = true;
     }
     try { this.changed(); }
     finally { this.drain(); }
@@ -132,26 +142,44 @@ class OfficialSessions {
     return this.drain();
   }
 
+  scheduleRetry() {
+    if (this.retry) return;
+    this.retry = setTimeout(() => { this.retry = null; this.drain(); }, 60000);
+    this.retry.unref();
+  }
+
+  retryUnlinks() {
+    for (const partition of this.pendingUnlinks) {
+      const card = this.accounts.items.find(item => item.browserPartition === partition);
+      try {
+        if (card) this.accounts.clearLogin(card.id, card.zoneId);
+        this.pendingUnlinks.delete(partition);
+        if (card) this.changed();
+      } catch (_) {
+        this.log('撤销的登录会话无法保存，稍后重试');
+        this.scheduleRetry();
+      }
+    }
+  }
+
   async drain() {
-    const pending = new Set([...this.accounts.pendingPartitions, ...this.pendingTemporary]);
+    this.retryUnlinks();
+    const pending = new Set([...this.accounts.pendingPartitions, ...this.pendingTemporary, ...this.pendingUnlinks]);
     await Promise.all([...pending].map(partition => {
       if (this.live.has(partition)) return;
       if (!this.clearing.has(partition)) {
         const clear = Promise.resolve().then(async () => {
           const ses = this.fromPartition(partition);
           await clearGameSessionStorage(ses);
+          await ses.clearCache();
           if (this.pendingTemporary.has(partition)) {
-            await ses.clearCache();
             this.pendingTemporary.delete(partition);
           } else {
             this.accounts.acknowledgeClear(partition);
           }
         }).catch(() => {
           this.log('清理已放弃的浏览器会话失败，稍后重试');
-          if (!this.retry) {
-            this.retry = setTimeout(() => { this.retry = null; this.drain(); }, 60000);
-            this.retry.unref();
-          }
+          this.scheduleRetry();
         }).finally(() => this.clearing.delete(partition));
         this.clearing.set(partition, clear);
       }

@@ -11,8 +11,9 @@
     const state = {configurationId: 'default', configurations: [{id:'default', name:'测试'}],
       planRevision: 1, items: ['escort', 'wanted', 'survival', 'team-dungeon'].map(type => ({type, enabled: true,
         options: window.EasyDailyTasks.normalize(type)})), results: {}, activity: []};
-    let saves = 0;
+    let saves = 0, deletion;
     async function invoke(channel, action, id, payload) {
+      if (action === 'delete') deletion = payload;
       if (action === 'save') {
         state.items = payload.items;
         state.planRevision++;
@@ -65,6 +66,14 @@
         await open(type);
         check(difficulty().textContent === label && state.items.find(item => item.type === type).options.difficulty === 3, 'reopen difficulty for ' + type);
       }
+      state.configurations.push({id:'other', name:'第二项'});
+      await open('escort');
+      get('.daily-config-delete').click();
+      const verifiedRevision = state.planRevision;
+      state.planRevision++;
+      get('.daily-config-dialog button[type="submit"]').click();
+      await tick();
+      check(deletion.expectedId === 'default' && deletion.expectedRevision === verifiedRevision, 'delete uses the revision shown when the dialog opened');
       state.active = true;
       await open('wanted');
       check(!get('.daily-choice') && !!get('.daily-choice-disabled:disabled'), 'running queue locks fields');

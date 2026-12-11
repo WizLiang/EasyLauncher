@@ -1,7 +1,6 @@
 'use strict';
 const fs = require('fs').promises;
 const path = require('path');
-const { normalizeUin } = require('./credentials');
 
 function isTemporaryGamePartition(name) {
   return typeof name === 'string' && /^game-\d+-\d+-tab-\d{13}-\d+$/.test(name);
@@ -11,9 +10,8 @@ function isAccountPartition(partition) {
   return typeof partition === 'string' && /^persist:(?:official-[0-9a-f]{32}|qq-\d{5,12}-zone-\d{1,8})$/.test(partition);
 }
 
-function matchesAccountPartition(partition, qq, zone) {
-  return isAccountPartition(partition) && (partition.startsWith('persist:official-') ||
-    partition === 'persist:qq-' + normalizeUin(qq) + '-zone-' + zone);
+function isRememberedPartition(partition) {
+  return typeof partition === 'string' && /^persist:official-[0-9a-f]{32}$/.test(partition);
 }
 
 async function listAccountPartitions(profile) {
@@ -113,4 +111,4 @@ async function clearPartitionCaches(profile, clearCache) {
   return report;
 }
 
-module.exports = { isAccountPartition, matchesAccountPartition, listAccountPartitions, isTemporaryGamePartition, isPersistentGamePartition, clearGameSessionStorage, clearRestoredGameSessions, clearPartitionCaches, clearSessionCache };
+module.exports = { isAccountPartition, isRememberedPartition, listAccountPartitions, isTemporaryGamePartition, isPersistentGamePartition, clearGameSessionStorage, clearRestoredGameSessions, clearPartitionCaches, clearSessionCache };

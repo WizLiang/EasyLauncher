@@ -25,6 +25,7 @@ invoke.add('update-account-group');
 invoke.add('reorder-account-group-cards');
 invoke.add('account-context-menu');
 invoke.add('resolve-account-zone');
+invoke.add('open-official-login');
 receive.add('daily-tasks-enabled');
 receive.add('meow-quiz-enabled');
 receive.add('meow-quiz-changed');

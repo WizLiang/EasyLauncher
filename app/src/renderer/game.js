@@ -1284,7 +1284,8 @@
         const tab = tabs.find(t => t.id === activeTabId);
         if (tab?._webview && tab._officialEntry) {
           tab._pendingAccount = tab._account;
-          tab._webview.loadURL(tab._officialEntry);
+          ipcRenderer.invoke('open-official-login', guestIdFor(tab), tab._officialEntry)
+            .catch(error => alert(error.message || '打开官方登录页失败'));
         }
       } else if (act === 'tabmode') {
         ipcRenderer.invoke('set-setting', 'tabDisplayMode', tabDisplayMode === 'sidebar' ? 'taskbar' : 'sidebar')
@@ -1471,8 +1472,9 @@
     ipcRenderer.on('game-authenticated', (_event, guestId, identity) => {
       const tab = tabs.find(tab => guestIdFor(tab) === guestId);
       if (!tab) return;
-      tab._authenticated = true;
+      tab._authenticated = !!identity;
       if (guestId === activeGuestId()) refreshMapPlayers();
+      if (!identity) return;
       const name = accountTabName(identity);
       if (tab.name === name) return;
       tab.name = name;

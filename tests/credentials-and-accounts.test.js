@@ -91,7 +91,7 @@ test('all supported account formats drop reusable QR tickets, preserve roles and
   }
 });
 
-test('native sessions ignore elapsed time and honor previously requested clears', async () => {
+test('legacy folders require an explicit new session while earlier clear requests are honored', async () => {
   const p = z => 'persist:qq-' + qq + '-zone-' + z;
   const input = { format: 4, groups: [group], accounts: [1, 2, 3].map(n => ({ ...card, id: String(n), zoneId: String(n) })),
     qqLogins: { [qq]: { savedAt: 1, protectedZones: ['1'] } }, pendingClears: [qq],
@@ -99,12 +99,22 @@ test('native sessions ignore elapsed time and honor previously requested clears'
   const f = fixture(input, [p(1), p(2), p(3)]);
   await f.sessions.drain();
   assert.deepEqual(f.erased.sort(), [p(2), p(3)]);
-  assert.equal(f.accounts.pick('1').deviceRemembered, true);
+  assert.equal(f.accounts.pick('1').deviceRemembered, false);
   assert.equal(f.accounts.pick('2').deviceRemembered, false);
   assert.deepEqual(f.vault.read().pendingPartitions, []);
   const other = fixture({ ...input, pendingClears: [], qqLogins: {}, partitionDeadlines: { [p(2)]: 1 } }, [p(2)]);
-  assert.equal(other.accounts.pick('2').deviceRemembered, true);
+  assert.equal(other.accounts.pick('2').deviceRemembered, false);
   assert.deepEqual(other.accounts.pendingPartitions, []);
+  const oldCard = other.accounts.find('2');
+  assert.deepEqual(other.sessions.prepare({}, 'tab-2-2', oldCard, oldCard, undefined, OFFICIAL), {chooseLogin: true});
+  const remembered = other.open('remember', oldCard);
+  assert.notEqual(remembered.plan.partition, p(2));
+  assert.equal(remembered.plan.url, OFFICIAL);
+  assert.ok(other.sessions.confirm(remembered.ctx, qq, '2', '二区'));
+  const restarted = fixture(other.vault.read(), [p(2), remembered.plan.partition]);
+  assert.equal(restarted.accounts.find('2').browserPartition, remembered.plan.partition);
+  const oldPreview = fixture({format:4, nativeSessions:1, accounts:[{...card, browserPartition:p(1)}]}, [p(1)]);
+  assert.equal(oldPreview.accounts.pick(card.id).deviceRemembered, false);
 });
 
 test('temporary tabs are isolated, always open, preserve card data and never persist their browser partition', async () => {
@@ -185,6 +195,56 @@ test('cancelled or crashed remember choice is cleaned while unauthorized guests 
   f.sessions.cancel(owner, 'tab-100-1');
   await f.sessions.drain();
   assert.deepEqual(f.erased, [plan.partition]);
+});
+
+test('a mismatched remembered profile stays unavailable through a failed unlink and release', async () => {
+  const f = fixture();
+  const tab = f.open('remember');
+  f.sessions.confirm(tab.ctx, qq, '1', '一区');
+  const role = f.accounts.findZone(qq, '1'), write = f.vault.write;
+  f.vault.write = () => { throw Error('disk full'); };
+  assert.equal(f.sessions.confirm(tab.ctx, '987654321', '1', '一区'), false);
+  assert.equal(tab.ctx.revoked, true);
+  assert.ok(f.sessions.pendingUnlinks.has(tab.plan.partition));
+  assert.deepEqual(f.sessions.prepare({}, 'tab-300-1', role, role, undefined, OFFICIAL), {chooseLogin:true});
+  await f.sessions.release(tab.ctx);
+  assert.ok(f.erased.includes(tab.plan.partition));
+  assert.deepEqual(f.sessions.prepare({}, 'tab-300-2', role, role, undefined, OFFICIAL), {chooseLogin:true});
+  f.vault.write = write;
+  await f.sessions.drain();
+  assert.equal(f.sessions.pendingUnlinks.size, 0);
+  assert.equal(f.accounts.pick(role.id).deviceRemembered, false);
+  clearTimeout(f.sessions.retry);
+});
+
+test('forgetting a device preserves the independent temporary tab, but deleting the card revokes it', async () => {
+  const f = fixture();
+  const saved = f.open('remember', card);
+  f.sessions.confirm(saved.ctx, qq, '1', '一区');
+  const role = f.accounts.findZone(qq, '1'), temp = f.open('temporary', role), pending = f.open('remember');
+  assert.ok(f.sessions.confirm(temp.ctx, qq, '1', '一区'));
+  f.sessions.forget(role, false);
+  assert.ok(f.sessions.confirm(temp.ctx, qq, '1', '一区'));
+  assert.equal(f.sessions.confirm(pending.ctx, qq, '1', '一区'), false);
+  f.sessions.forget(f.accounts.findZone(qq, '1'), true);
+  assert.equal(f.sessions.confirm(temp.ctx, qq, '1', '一区'), false);
+  assert.equal(f.accounts.items.length, 0);
+  await Promise.all([saved, temp, pending].map(({ctx}) => f.sessions.release(ctx)));
+});
+
+test('a remembered partition stays queued until its HTTP cache clears as well', async () => {
+  const f = fixture();
+  const tab = f.open('remember');
+  f.sessions.confirm(tab.ctx, qq, '1', '一区');
+  let tries = 0;
+  f.fromPartition(tab.plan.partition).clearCache = async () => { if (++tries === 1) throw Error('busy'); };
+  f.sessions.forget(f.accounts.findZone(qq, '1'), false);
+  await f.sessions.release(tab.ctx);
+  assert.deepEqual(f.accounts.pendingPartitions, [tab.plan.partition]);
+  await f.sessions.drain();
+  assert.deepEqual(f.accounts.pendingPartitions, []);
+  assert.equal(tries, 2);
+  clearTimeout(f.sessions.retry);
 });
 
 test('storage write failure leaves the prior account and password intact', () => {
