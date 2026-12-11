@@ -4,8 +4,19 @@
 #usageNotice p{margin:0 0 10px}
 #usageNotice p:last-child{margin-bottom:0}
 #speedToggleRate{width:52px;min-width:0;border:1px solid var(--line);border-radius:7px;padding:4px 2px;background:var(--panel);color:var(--text);font:inherit;text-align:center}
-#assistantPanel select[size]{margin:4px 0;padding:2px}
-#assistantPanel select[size] option{padding:2px 6px}
+#settingChoices {
+  position:fixed; z-index:5; overflow:auto; width:max-content; max-width:calc(100vw - 8px); padding:3px;
+  border:1px solid var(--line); border-radius:8px; background:var(--panel);
+  color:var(--text); box-shadow:0 4px 14px #0002; font-size:13px;
+}
+#settingChoices button {
+  display:block; width:100%; padding:5px 8px; text-align:left;
+  border:0; border-radius:4px; background:transparent;
+}
+#settingChoices [aria-selected="true"] { color:var(--accent); }
+#settingChoices button:hover, #settingChoices button:focus { background:var(--selection, var(--line)); outline:0; }
+#speedToggleControl .speed-shortcut-key { display:flex; align-items:center; gap:5px; font-size:12px; color:var(--sub); min-height:0; border:0; }
+#speedToggleControl .speed-shortcut-key input { flex:1; min-width:0; color:var(--text); }
 #speedModeError:not(:empty){margin:0 0 8px;font-size:12px}
 .speed-toggle-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 0;border-top:1px solid var(--line);font-size:13px}
 .speed-toggle-row>span:first-child{display:flex;align-items:center;gap:4px;white-space:nowrap}

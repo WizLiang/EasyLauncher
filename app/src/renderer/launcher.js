@@ -147,10 +147,6 @@ async function initialize() {
     if (key === 'gameRenderDensity') continue;
     const input = document.getElementById(key); if (!input) continue;
     if (key === 'speedToggleRate' && ![...input.options].some(option => Number(option.value) === value)) input.add(new Option(String(value), String(value)));
-    if (state.runningInWine && (key === 'speedMode' || key === 'speedToggleRate')) {
-      // A multi-row select stays in the launcher window instead of opening a Wine popup.
-      input.size = input.options.length;
-    }
     if (input.type === 'checkbox') input.checked = value; else input.value = value;
     const feedback = key === 'speedMode' ? document.getElementById('speedModeError') : message;
     input.addEventListener('change', async () => {
@@ -177,6 +173,7 @@ async function initialize() {
       finally { input.disabled = false; theme.disabled = state.settings.followSystem; }
     });
   }
+  if (state.runningInWine) window.enableSettingChoices();
   applyTheme(state.appearance);
   if(state.bossError)showError(state.bossError);
   api.invoke('check-for-update').then(update => {

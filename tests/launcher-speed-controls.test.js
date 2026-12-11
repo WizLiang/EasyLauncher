@@ -1,3 +1,4 @@
+/* eslint-env browser */
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,7 +11,99 @@ const { pathToFileURL } = require('node:url');
 const browser = process.env.CHROME_BIN || ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/microsoft-edge']
   .find(file => fs.existsSync(file));
 
-test('launcher shows platform-specific speed choices and reports a failed mode switch at the selector', {
+function launcherFixture() {
+  const wine = location.hash === '#wine';
+  const settings = { followSystem: true, speedMode: 'global', speedToggleRate: 3.5,
+    renderWidth: 'auto', gameRenderDensity: 'auto', shortcuts: {} };
+  let rejectModeChange = true;
+  window.easyIPC = {
+    on() {},
+    async invoke(channel, key, value) {
+      if (channel === 'launcher-state') return {
+        version: '1.4.2', runningInWine: wine, themes: {light: '浅色', dark: '暗色'},
+        appearance: {mode: 'light', followSystem: true}, usageNotice: [], settings: {...settings}
+      };
+      if (channel === 'set-setting') {
+        if (key === 'speedMode' && rejectModeChange) {
+          rejectModeChange = false;
+          const prefix = wine ? 'Uncaught Error: ' : '';
+          throw new Error(prefix + "Error invoking remote method 'set-setting': Error: Simulated mode switch failure");
+        }
+        settings[key] = value;
+        return {...settings};
+      }
+    }
+  };
+  addEventListener('load', async () => {
+    const output = document.createElement('output');
+    output.id = 'observed';
+    document.body.append(output);
+    try {
+      const byId = id => document.getElementById(id);
+      byId('assistantPanel').open = byId('preferencesPanel').open = true;
+      const selects = [...document.querySelectorAll('main select')];
+      const mode = byId('speedMode');
+      const rate = byId('speedToggleRate');
+      const feedback = byId(mode.getAttribute('aria-describedby'));
+      const picker = () => byId('settingChoices');
+      const sendKey = (element, key) => element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      async function choose(select, value) {
+        if (wine) {
+          select.click();
+          const name = [...select.options].find(option => option.value === value).label;
+          [...picker().children].find(button => button.textContent === name).click();
+        } else {
+          select.value = value;
+          select.dispatchEvent(new Event('change'));
+        }
+        await Promise.resolve();
+      }
+      const result = {
+        version: byId('appVersion').textContent,
+        collapsed: selects.every(select => !select.size) && !picker(),
+        enhanced: selects.filter(select => select.getAttribute('aria-expanded') === 'false').length,
+        total: selects.length,
+        rate: rate.value,
+        keyLabel: document.querySelector('.speed-shortcut-key').textContent,
+        binding: byId('speedToggleControl').querySelector('input').value
+      };
+      if (wine) {
+        result.choices = selects.filter(select => !select.disabled).every(select => {
+          select.click();
+          const menu = picker();
+          const options = [...menu.querySelectorAll('[role=option]')];
+          const matches = select.getAttribute('aria-expanded') === 'true'
+            && options.length === select.options.length
+            && options.every((button, index) => button.textContent === select.options[index].label)
+            && document.activeElement === options[select.selectedIndex];
+          sendKey(menu, 'Escape');
+          return matches && !picker() && document.activeElement === select;
+        });
+        byId('theme').click();
+        result.disabled = !picker();
+        sendKey(rate, 'ArrowDown');
+        sendKey(picker(), 'Home');
+        result.firstOption = document.activeElement.textContent;
+        sendKey(picker(), 'End');
+        result.lastOption = document.activeElement.textContent;
+        sendKey(picker(), 'Escape');
+        result.cancelled = rate.value === '3.5' && !picker();
+      }
+      await choose(mode, 'tab');
+      result.failure = [mode.value, feedback.textContent];
+      await choose(mode, 'tab');
+      result.retry = [mode.value, feedback.textContent];
+      await choose(rate, '2');
+      await choose(byId('renderWidth'), '1600');
+      await choose(byId('gameRenderDensity'), 'custom');
+      result.saved = [settings.speedToggleRate, settings.renderWidth];
+      result.custom = !byId('customRenderDensityForm').hidden && document.activeElement === byId('customRenderDensity');
+      output.textContent = JSON.stringify(result);
+    } catch (error) { output.textContent = JSON.stringify({error: String(error.stack)}); }
+  });
+}
+
+test('launcher setting choices use in-page menus on Wine and save through the original controls', {
   skip: !browser && 'Set CHROME_BIN to a Chromium-based browser to run the renderer test'
 }, t => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'easy-launcher-speed-'));
@@ -19,47 +112,7 @@ test('launcher shows platform-specific speed choices and reports a failed mode s
   fs.cpSync(path.join(__dirname, '../app/src/renderer'), renderer, { recursive: true });
   const home = path.join(renderer, 'launcher.html');
   fs.writeFileSync(home, fs.readFileSync(home, 'utf8').replace('<body>', '<body><script src="fixture.js"></script>'));
-  fs.writeFileSync(path.join(renderer, 'fixture.js'), `
-    let rejectModeChange = true;
-    window.easyIPC = {
-      on() {}, async invoke(channel, key, value) {
-        if (channel === 'launcher-state') return {
-          version: 'test', runningInWine: location.hash === '#wine', themes: {}, appearance: {mode: 'light'},
-          usageNotice: [], settings: {speedMode: 'global', speedToggleRate: 3.5, shortcuts: {}}
-        };
-        if (channel === 'set-setting' && key === 'speedMode') {
-          if (rejectModeChange) {
-            rejectModeChange = false;
-            const prefix = location.hash === '#wine' ? 'Uncaught Error: ' : '';
-            throw new Error(prefix + "Error invoking remote method 'set-setting': Error: Simulated mode switch failure");
-          }
-          return {speedMode: value, speedToggleRate: 3.5, shortcuts: {}};
-        }
-      }
-    };
-    addEventListener('load', async () => {
-      document.getElementById('assistantPanel').open = true;
-      const state = ['speedMode','speedToggleRate','flashChoice'].map(id => {
-        const select = document.getElementById(id);
-        const visible = Array.from(select.options).filter(option => option.getBoundingClientRect().height > 0);
-        return [select.value, select.size, visible.length];
-      });
-      const mode = document.getElementById('speedMode');
-      const feedback = document.getElementById(mode.getAttribute('aria-describedby'));
-      async function changeMode() {
-        mode.value = 'tab';
-        mode.dispatchEvent(new Event('change'));
-        await Promise.resolve();
-        return [mode.value, feedback?.textContent];
-      }
-      const failure = await changeMode();
-      const retry = await changeMode();
-      const output = document.createElement('output');
-      output.id = 'observed';
-      output.textContent = JSON.stringify({state, failure, retry});
-      document.body.append(output);
-    });
-  `);
+  fs.writeFileSync(path.join(renderer, 'fixture.js'), '(' + launcherFixture.toString() + ')();');
   for (const wine of [false, true]) {
     const url = pathToFileURL(home);
     url.hash = wine ? 'wine' : 'windows';
@@ -70,11 +123,25 @@ test('launcher shows platform-specific speed choices and reports a failed mode s
     assert.equal(run.status, 0, run.stderr);
     const match = run.stdout.match(/<output id="observed">([^<]+)<\/output>/);
     assert.ok(match, 'Launcher fixture did not finish');
-    const {state: [mode, rate, flash], failure, retry} = JSON.parse(match[1]);
-    assert.deepEqual(mode, ['global', wine ? 2 : 0, wine ? 2 : 0]);
-    assert.deepEqual(rate, ['3.5', wine ? 7 : 0, wine ? 7 : 0]);
-    assert.equal(flash[1], 0);
-    assert.deepEqual(failure, ['global', 'Simulated mode switch failure']);
-    assert.deepEqual(retry, ['tab', '']);
+    const result = JSON.parse(match[1]);
+    assert.ok(!result.error, result.error);
+    assert.equal(result.version, 'v1.4.2');
+    assert.equal(result.collapsed, true);
+    assert.equal(result.enhanced, wine ? result.total : 0);
+    assert.ok(result.total >= 11);
+    assert.equal(result.rate, '3.5');
+    assert.equal(result.keyLabel, '快捷键');
+    assert.equal(result.binding, '空格');
+    if (wine) {
+      assert.equal(result.choices, true);
+      assert.equal(result.disabled, true);
+      assert.equal(result.firstOption, '0.5');
+      assert.equal(result.lastOption, '3.5');
+      assert.equal(result.cancelled, true);
+    }
+    assert.deepEqual(result.failure, ['global', 'Simulated mode switch failure']);
+    assert.deepEqual(result.retry, ['tab', '']);
+    assert.deepEqual(result.saved, [2, 1600]);
+    assert.equal(result.custom, true);
   }
 });
