@@ -286,7 +286,16 @@ function start({ app, paths, settings, resource }) {
         if (activeGuest() === guest.id) scheduler?.schedule();
       };
       guest.on('did-frame-finish-load', scheduleActiveFlash);
-      guest.on('plugin-crashed', scheduleActiveFlash);
+      const reportCrash=kind=>{
+        if(guest.isDestroyed() || win.isDestroyed())return;
+        const queue=visibilityControllers.get(guest)?.dailyQueue;
+        if(queue?.active)queue.stop('游戏异常退出，日常已停止，请核对进度').catch(()=>log('异常退出后停止队列失败'));
+        win.webContents.send('guest-crash',guest.id,kind);
+      };
+      guest.on('plugin-crashed',()=>{scheduleActiveFlash();reportCrash('plugin');});
+      guest.on('render-process-gone',(_event,details)=>{
+        if(details.reason!=='clean-exit')reportCrash('renderer');
+      });
       qualityControllers.set(guest, new FlashQuality(guest, settings.display('flashQuality'), log, settings.get('flashRenderMode')));
       renderScales.set(guest,new GameRenderScale(guest,log,easyplusplus.usesLayout(win)||settings.get('renderWidth')==='auto',settings.get('gameRenderDensity')));
       guest.once('destroyed',()=>renderScales.delete(guest));
