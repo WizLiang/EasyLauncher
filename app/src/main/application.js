@@ -610,10 +610,11 @@ function start({ app, paths, settings, resource }) {
       }
       return controller.abundance.stop();
     });
+    const sampleResources = require('./tab-resources').sampler(()=>app.getAppMetrics());
     handle('tab-resources', event => {
       const win = BrowserWindow.fromWebContents(event.sender);
       if (!games.has(win) || !win.isVisible() || win.isMinimized()) return [];
-      return require('./tab-resources')(guests.get(win),app.getAppMetrics());
+      return sampleResources(guests.get(win));
     });
     handle('daily-queue', async (event, action, id, payload) => {
       if (!settings.get('dailyTasks') && !['state','stop'].includes(action)) throw new Error('自动日常未开启');

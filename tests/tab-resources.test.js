@@ -31,3 +31,29 @@ test('collapsed panel never polls and ignores a pending result',async()=>{
   assert.equal(timer,2500);
   assert.equal(output,'暂无数据');
 });
+
+test('main shares the sampling budget across windows',()=>{
+  let now=0,calls=0;
+  const sample=rows.sampler(()=>{ calls++;return []; },()=>now);
+  sample([]);sample([]);
+  assert.equal(calls,1);
+  now=2000;
+  sample([]);
+  assert.equal(calls,2);
+});
+
+test('audio changes apply immediately to existing tabs and respect mute and minimize',()=>{
+  const code=require('node:fs').readFileSync(require.resolve('../app/src/renderer/game.js'),'utf8');
+  const handlers={}, muted=[];
+  const ctx={tabs:[1,2].map(id=>({id,_webview:{setAudioMuted:value=>{muted[id-1]=value;},classList:{add(){},remove(){}}}})),
+    activeTabId:1,isMuted:false,isWindowMinimized:false,foregroundAudioOnly:true,
+    ipcRenderer:{on:(name,fn)=>{handlers[name]=fn;}},syncMuteLabel(){},setTabThrottle(){},refreshResources(){}};
+  require('node:vm').runInNewContext(code.slice(code.indexOf('function syncTabMute'),code.indexOf('function toggleMute'))+
+    code.slice(code.indexOf('function markWindowActive'),code.indexOf("ipcRenderer.on('window-restored'")),ctx);
+  const change=value=>handlers['foreground-audio'](null,value);
+  change(false);assert.deepEqual(muted,[false,false]);
+  change(true);assert.deepEqual(muted,[false,true]);
+  ctx.applyMute(true);change(false);assert.deepEqual(muted,[true,true]);
+  ctx.applyMute(false);handlers['window-minimized']();assert.deepEqual(muted,[true,true]);
+  ctx.markWindowActive();assert.deepEqual(muted,[false,false]);
+});

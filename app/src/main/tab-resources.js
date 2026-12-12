@@ -21,3 +21,16 @@ module.exports = function resourceRows(guests,metrics) {
   if(plugins.length)rows.set('plugins',{ids:[],cpu:sum('cpu'),kb:sum('kb')});
   return [...rows.values()];
 };
+
+module.exports.sampler = function(read,now=()=>require('perf_hooks').performance.now()){
+  let last=-Infinity,metrics=[];
+  return guests=>{
+    const time=now();
+    if(time-last>=2000){
+      last=time;
+      metrics=[];
+      metrics=read();
+    }
+    return module.exports(guests,metrics);
+  };
+};
