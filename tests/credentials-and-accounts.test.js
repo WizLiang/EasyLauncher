@@ -786,3 +786,19 @@ test('residual IndexedDB blocks both restore and acknowledgement after storage A
     fs.rmSync(profile,{recursive:true,force:true});
   }
 });
+
+test('deleting a zoneless source card invalidates a failed first binding before retry', async () => {
+  const f = fixture([{ ...card, zoneId:'' }]);
+  const source = f.accounts.find(card.id);
+  const tab = f.open('remember', source);
+  const write = f.vault.write;
+  f.vault.write = () => { throw Error('disk full'); };
+  assert.throws(() => f.sessions.confirm(tab.ctx,qq,'2','二区'), /disk full/);
+  f.vault.write = write;
+  f.sessions.forget(source,true);
+  assert.equal(tab.ctx.revoked,true);
+  assert.equal(f.sessions.confirm(tab.ctx,qq,'2','二区'),false);
+  assert.deepEqual(f.accounts.all(),[]);
+  await f.sessions.release(tab.ctx);
+  assert.deepEqual(f.erased,[tab.plan.partition]);
+});
