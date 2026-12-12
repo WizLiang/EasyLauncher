@@ -1031,7 +1031,11 @@ function start({ app, paths, settings, resource }) {
   function launchAutomation(launch) {
     automationQueue = automationQueue.then(async () => {
       await automationReady;
-      if(clearing)throw Error('正在清理缓存，请稍后启动游戏');
+      if(clearing){
+        const message='正在清理缓存，请在清理结束后重新启动 Easy++。';
+        if(!launch.receipt)dialog.showErrorBox('暂时无法启动 Easy++',message);
+        throw Error(message);
+      }
       launching=true;
       try {
         await easyplusplus.openGame({
