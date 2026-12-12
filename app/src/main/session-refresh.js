@@ -41,7 +41,8 @@ function createRefreshHandler({ resolve, confirm, log }) {
   const busy = new WeakSet();
   return async (event, id) => {
     const target = resolve(event, id);
-    if (!target || busy.has(target.guest)) return;
+    if (!target) return 'cancel';
+    if (busy.has(target.guest)) return 'busy';
     const { guest, ctx, authenticated } = target;
     const zone = ctx.zone, initial = guest.getURL();
     let changed = false;
@@ -51,14 +52,17 @@ function createRefreshHandler({ resolve, confirm, log }) {
     busy.add(guest);
     guest.on('did-start-navigation', navigation);
     try {
-      if (authenticated && isQQGameHall(initial)) {
-        const status = await refreshHall(guest, zone, valid);
+      if (isQQGameHall(initial)) {
+        const status = authenticated ? await refreshHall(guest, zone, valid) : 'ask';
         log('游戏刷新：' + ({frame:'已请求刷新游戏内页',uncertain:'内页刷新结果待确认，未重试',cancel:'页面已变化',ask:'未能定位唯一游戏内页'})[status]);
-        if (status !== 'ask' || !valid() || !await confirm(target.win)) return;
+        if (status !== 'ask') return status;
+        if (!valid()) return 'cancel';
+        if (!await confirm(target.win)) return 'declined';
       }
-      if (!valid()) return;
+      if (!valid()) return 'cancel';
       log('游戏刷新：普通页面重载');
       guest.reload();
+      return 'outer';
     } finally {
       guest.removeListener('did-start-navigation', navigation);
       busy.delete(guest);

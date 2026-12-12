@@ -523,6 +523,8 @@
       });
 
       webview.addEventListener('did-stop-loading', () => {
+        tab._loadSerial=(tab._loadSerial||0)+1;
+        clearTimeout(tab._loadTimer);
         tryPendingInject(tab);
         // Navigation can reset guest zoom; synchronize the viewport after loading.
         syncGuestResize();
@@ -536,6 +538,7 @@
       });
 
       webview.addEventListener('did-start-loading', () => {
+        if(tab.id===activeTabId)setTabThrottle(tab,!isWindowActive);
         clearTimeout(tab._viewportLoadTimer);
         syncTabMute(tab);
       });
@@ -546,9 +549,18 @@
         canAuto:()=>!webview.isCrashed(),
         reload:manual=>{
           if(manual && !webview.isCrashed()){
-            ipcRenderer.invoke('refresh-game',guestIdFor(tab)).catch(()=>{
+            if(tab.id!==activeTabId || tab._refreshPending)return;
+            setTabThrottle(tab,false);
+            tab._refreshPending=true;
+            const started=tab._loadSerial;
+            ipcRenderer.invoke('refresh-game',guestIdFor(tab)).then(result=>{
+              if(!tabs.includes(tab)||tab._webview!==webview||tab._loadSerial!==started)return;
+              if(result==='cancel')setGameLoadError(tab,'当前页面已变化，请重新选择游戏标签后刷新。');
+              else if(result==='declined')setGameLoadError(tab,'已取消刷新大厅。');
+              else if(result!=='busy')watchGameLoad(tab);
+            }).catch(()=>{
               if(tabs.includes(tab)&&tab._webview===webview)setGameLoadError(tab,'刷新失败，请稍后重试。');
-            });
+            }).finally(()=>{tab._refreshPending=false;});
             return;
           }
           watchGameLoad(tab);

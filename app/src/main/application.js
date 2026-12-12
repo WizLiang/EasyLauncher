@@ -240,7 +240,11 @@ function start({ app, paths, settings, resource }) {
         if (loginContext.revoked && !win.isDestroyed() && !guest.isDestroyed()) {
           win.webContents.send('game-authenticated', guest.id, null, true);
         }
-        if (!roleActive) return;
+        if (!roleActive) {
+          if (!loginContext.revoked && loginContext.unverified.has(guest) && !win.isDestroyed() && !guest.isDestroyed())
+            win.webContents.send('game-authenticated', guest.id, null, false, true);
+          return;
+        }
         roleActive = false;
         stopPower?.();
         stopPower = null;
@@ -948,7 +952,10 @@ function start({ app, paths, settings, resource }) {
       const ctx = guest && loginContexts.get(guest);
       if (!ctx || ![OFFICIAL, QQGAME].includes(entry)) throw new Error('请先选择游戏标签');
       if (ctx.revoked) throw new Error('此标签的登录已撤销，请关闭标签，从原账号卡重新打开。');
-      if (ctx.remembered) ctx.unverified.add(guest);
+      if (ctx.remembered) {
+        ctx.unverified.add(guest);
+        win.webContents.send('game-authenticated', guest.id, null, false, true);
+      }
       await guest.loadURL(entry);
     });
     handle('clear-login-environment', async (_event, id, zone) => {

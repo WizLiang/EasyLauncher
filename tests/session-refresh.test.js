@@ -61,3 +61,11 @@ test('declining to close a pending tab keeps the webview and recovery handler in
   close(1);
   assert.doesNotMatch(text,/tab\._webview\.src = 'about:blank'/);
 });
+
+test('a pending hall needs consent even when no child frame can be inspected',async()=>{
+  const f=setup();f.authenticated=false;
+  assert.equal(await f.refresh(),'declined');
+  f.accept=true;
+  assert.equal(await f.refresh(),'outer');
+  assert.deepEqual(f.actions,['ask','ask','outer']);
+});
