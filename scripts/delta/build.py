@@ -13,8 +13,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-TEMPLATES = Path(__file__).resolve().parent
-BASE = 'e9d9972'
+BASE = 'e9d99720deebc376ea4f0f3e3e5c6c84ec5956f8'
 SOURCE_HASH = '8f4b03afb28faf2ae5ca457b765c4c066cb9e5b5b27cf1d3fcc0c282613cd57a'
 
 
@@ -87,9 +86,11 @@ def read_base(base_zip):
     return old
 
 
-def build(base_zip, output):
+def build(base_zip, output, commit=None):
+    if commit is None:
+        commit = git('rev-parse', 'HEAD').decode().strip()
     old = read_base(base_zip)
-    changed = [p[4:] for p in git('diff', '--name-only', '--no-renames', '-z', BASE, 'HEAD', '--', 'app').decode().split('\0') if p]
+    changed = [p[4:] for p in git('diff', '--name-only', '--no-renames', '-z', BASE, commit, '--', 'app').decode().split('\0') if p]
     asar = ROOT / 'node_modules/@electron/asar/bin/asar.js'
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
@@ -100,12 +101,12 @@ def build(base_zip, output):
             if Path(name).suffix not in {'.js', '.css', '.html', '.json', '.md'} or 'node_modules' in Path(name).parts:
                 raise ValueError(f'需复核的资源或依赖改动：{name}')
             file = tree/name
-            tracked = subprocess.run(['git', 'cat-file', '-e', f'HEAD:app/{name}'], cwd=ROOT, stderr=subprocess.DEVNULL)
+            tracked = subprocess.run(['git', 'cat-file', '-e', f'{commit}:app/{name}'], cwd=ROOT, stderr=subprocess.DEVNULL)
             if tracked.returncode:
                 file.unlink(missing_ok=True)
             else:
                 file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_bytes(git('show', f'HEAD:app/{name}'))
+                file.write_bytes(git('show', f'{commit}:app/{name}'))
         original = json.loads(git('show', f'{BASE}:app/package.json'))
         if json.loads((tree/'package.json').read_bytes()).get('dependencies') != original.get('dependencies'):
             raise ValueError('运行时依赖已变更，需要先适配增量构建')
@@ -116,7 +117,7 @@ def build(base_zip, output):
         with zipfile.ZipFile(tmp/'update.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
             # Stable timestamps make a retry of the same draft byte-identical.
             for name in ('Update.cmd', 'update.js'):
-                archive.writestr(zipfile.ZipInfo(name), (TEMPLATES/name).read_bytes(), zipfile.ZIP_DEFLATED)
+                archive.writestr(zipfile.ZipInfo(name), git('show', f'{commit}:scripts/delta/{name}'), zipfile.ZIP_DEFLATED)
             archive.writestr(zipfile.ZipInfo('delta.json'), json.dumps(manifest, separators=(',', ':')), zipfile.ZIP_DEFLATED)
         shutil.copyfile(tmp/'update.zip', output)
         print(f'{output}  app.asar SHA-256 {manifest["outputHash"]}')

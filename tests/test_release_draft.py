@@ -47,12 +47,29 @@ class DraftTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.run_draft(['{"sha":"abc"}', '[]', json.dumps([self.release]), '', json.dumps(done), refs])
 
+    def test_resume_only_for_matching_draft_on_main_history(self):
+        head = ['{"sha":"new"}', '[]', json.dumps([self.release])]
+        done = json.dumps(dict(self.release, assets=[self.asset]))
+        calls = self.run_draft(head + ['{"status":"ahead"}', '', done, '[]'])
+        self.assertIn('compare/abc...new', calls[3][1])
+        self.assertEqual(calls[4][:2], ('release', 'upload'))
+        with self.assertRaises(ValueError):
+            self.run_draft(head + ['{"status":"diverged"}'])
+
+    def test_reject_changed_notes_even_with_identical_digest(self):
+        changed = dict(self.release, body='old notes' + self.release['body'])
+        head = ['{"sha":"abc"}', '[]']
+        with self.assertRaises(ValueError):
+            self.run_draft(head + [json.dumps([changed])])
+        with self.assertRaises(ValueError):
+            self.run_draft(head + [json.dumps([self.release]), '', json.dumps(dict(changed, assets=[self.asset])), '[]'])
+
     def test_reject_conflicts_before_upload(self):
         for changes in [dict(draft=False), dict(target_commitish='other'), dict(body='different')]:
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.run_draft(['{"sha":"abc"}', '[]', json.dumps([dict(self.release, **changes)])])
         with self.assertRaises(ValueError):
-            self.run_draft(['{"sha":"other"}'])
+            self.run_draft(['{"sha":"other"}', '[]', '[]'])
         with self.assertRaises(ValueError):
             self.run_draft(['{"sha":"abc"}', '[{"ref":"refs/tags/v2.0.0"}]'])
 

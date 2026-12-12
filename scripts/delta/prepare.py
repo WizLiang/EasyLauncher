@@ -79,12 +79,18 @@ def check_tag(tag):
 
 
 def draft(tag, commit, patch, notes):
-    if api('commits/main')['sha'] != commit:
-        raise ValueError('远程 main 与已验证提交不同，请同步后重试')
+    remote = api('commits/main')['sha']
+    expected = notes.read_text(encoding='utf-8').rstrip('\n')
+    def matches_notes(release):
+        return (release.get('body') or '').replace('\r\n', '\n').rstrip('\n') == expected
+
     check_tag(tag)
     digest = sha(patch)
     releases = api('releases?per_page=100')
     matches = [r for r in releases if r['tag_name'] == tag]
+    if remote != commit:
+        if not matches or api(f'compare/{commit}...{remote}')['status'] != 'ahead':
+            raise ValueError('仅允许从当前 main 创建草稿或续传 main 历史上的已有草稿')
     if not matches:
         gh('release', 'create', tag, '--repo', REPO, '--draft', '--target', commit,
            '--title', 'EasyLauncher ' + tag, '--notes-file', str(notes))
@@ -94,8 +100,8 @@ def draft(tag, commit, patch, notes):
     release = matches[0]
     if not release['draft'] or release['target_commitish'] != commit:
         raise ValueError('同名版本已发布或指向不同提交')
-    if digest not in (release['body'] or ''):
-        raise ValueError('同名草稿的校验值不同，请检查已有草稿')
+    if digest not in expected or not matches_notes(release):
+        raise ValueError('同名草稿的说明或校验值不同，请核对草稿正文后重试')
     if not release['assets']:
         gh('release', 'upload', tag, str(patch), '--repo', REPO)
     current = api(f"releases/{release['id']}")
@@ -103,7 +109,7 @@ def draft(tag, commit, patch, notes):
     check_tag(tag)
     if (current['tag_name'] != tag or current['target_commitish'] != commit or not current['draft']
             or len(assets) != 1 or assets[0]['name'] != patch.name
-            or assets[0].get('digest') != 'sha256:' + digest or digest not in (current['body'] or '')):
+            or assets[0].get('digest') != 'sha256:' + digest or not matches_notes(current)):
         raise ValueError('草稿目标、附件或说明不一致，请检查草稿及未完成的上传')
     print('草稿已验证，确认后点击 Publish', current['html_url'])
 
@@ -118,7 +124,7 @@ def main():
     commit = git('rev-parse', 'HEAD').decode().strip()
     if git('status', '--porcelain'):
         raise ValueError('请先提交或暂存到工作区之外，再运行发版检查')
-    version = json.loads(git('show', 'HEAD:app/package.json'))['version']
+    version = json.loads(git('show', f'{commit}:app/package.json'))['version']
     if not re.fullmatch(r'\d+\.\d+\.\d+', version):
         raise ValueError('需要正式版本号')
     tag = 'v' + version
@@ -129,9 +135,13 @@ def main():
     last = git('describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', '--exclude', '*-*', commit).decode().strip()
     if tuple(map(int, last[1:].split('.'))) >= tuple(map(int, version.split('.'))):
         raise ValueError('请先提交新的 app 版本号')
-    notes_path = args.notes or ROOT / 'docs' / 'releases' / (tag + '.md')
-    summary = (notes_path.read_text(encoding='utf-8').strip() if args.notes or notes_path.exists() else
-               git('log', '--no-merges', '--format=- %s', last + '..' + commit, '--', 'app').decode().strip())
+    notes_path = f'docs/releases/{tag}.md'
+    if args.notes:
+        summary = args.notes.read_text(encoding='utf-8').strip()
+    elif git('ls-tree', '--name-only', commit, '--', notes_path):
+        summary = git('show', f'{commit}:{notes_path}').decode().strip()
+    else:
+        summary = git('log', '--no-merges', '--format=- %s', last + '..' + commit, '--', 'app').decode().strip()
     if not summary:
         raise ValueError('请用 --notes 提供更新摘要')
     subprocess.run([shutil.which('npm') or 'npm', 'run', 'check'], cwd=ROOT, check=True)
@@ -141,7 +151,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=dist) as temp:
         work = Path(temp)
         patch = work / f'EasyLauncher-1.4.1-update-{tag}.zip'
-        build(args.base, patch)
+        build(args.base, patch, commit)
         output_hash = verify(args.base, args.previous, patch, work)
         if git('rev-parse', 'HEAD').decode().strip() != commit or git('status', '--porcelain'):
             raise ValueError('构建期间代码发生变化，请重试')
