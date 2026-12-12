@@ -1,0 +1,78 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {EventEmitter}=require('events');
+const {QQGAME,OFFICIAL}=require('../app/src/main/game-runtime');
+const {createRefreshHandler}=require('../app/src/main/session-refresh');
+
+function setup(){
+  const guest=new EventEmitter(), frames=[{frame:{id:'game',url:'https://game.huoying.qq.com/main.html?sServerID=1'}}];
+  const f={guest,ctx:{zone:'1'},url:QQGAME,authenticated:true,frames,actions:[],logs:[],isReady:()=>true};
+  guest.isDestroyed=()=>false;
+  guest.getURL=()=>f.url;
+  guest.reload=()=>f.actions.push('outer');
+  guest.debugger={async sendCommand(method,args){
+    if(method==='Page.getFrameTree')return {frameTree:{frame:{url:QQGAME},childFrames:frames}};
+    if(method==='Page.createIsolatedWorld'){
+      assert.equal(args.frameId,'game');
+      if(f.cancel)f.ctx.revoked=true;
+      return {executionContextId:4};
+    }
+    assert.equal(method,'Runtime.evaluate');
+    assert.equal(args.contextId,4);
+    f.actions.push('inner');
+    if(f.lost)throw Error('context destroyed');
+    return {result:{value:true}};
+  }};
+  f.refresh=createRefreshHandler({resolve:()=>f,confirm:async()=>{f.actions.push('ask');return f.accept;},log:s=>f.logs.push(s)});
+  return f;
+}
+test('QQ refresh targets only the confirmed game frame, coalesces concurrent clicks and never logs URLs',async()=>{
+  const f=setup();
+  await Promise.all([f.refresh(),f.refresh()]);
+  assert.deepEqual(f.actions,['inner']);
+  assert.equal(f.guest.listenerCount('did-start-navigation'),0);
+  assert.doesNotMatch(f.logs.join(''),/qq.com|sServerID/);
+});
+test('wrong zone, missing or ambiguous game frames need consent before hall navigation',async()=>{
+  const f=setup();
+  f.ctx.zone='2';await f.refresh();
+  f.ctx.zone='1';f.frames.push(f.frames[0]);await f.refresh();
+  f.frames.length=0;f.accept=true;await f.refresh();
+  assert.deepEqual(f.actions,['ask','ask','ask','outer']);
+});
+test('context loss after dispatch cannot trigger a second navigation',async()=>{
+  const f=setup();f.lost=true;await f.refresh();
+  assert.deepEqual(f.actions,['inner']);
+});
+test('revocation interrupts refresh and plain entry uses normal reload',async()=>{
+  const f=setup();f.cancel=true;await f.refresh();
+  assert.deepEqual(f.actions,[]);
+  const direct=setup();direct.url=OFFICIAL;await direct.refresh();
+  assert.deepEqual(direct.actions,['outer']);
+});
+
+test('declining to close a pending tab keeps the webview and recovery handler intact',()=>{
+  const text=require('fs').readFileSync(require.resolve('../app/src/renderer/game.js'),'utf8');
+  const fn=text.slice(text.indexOf('function removeTab(tabId)'),text.indexOf('tab.recovery?.dispose();'));
+  const close=require('vm').runInNewContext('('+fn+'throw Error("unexpected teardown");})',{
+    tabs:[{id:1,_pendingConfirmation:true}],window:{confirm:()=>false}
+  });
+  close(1);
+  assert.doesNotMatch(text,/tab\._webview\.src = 'about:blank'/);
+});
+
+test('a pending hall needs consent even when no child frame can be inspected',async()=>{
+  const f=setup();f.authenticated=false;
+  assert.equal(await f.refresh(),'declined');
+  f.accept=true;
+  assert.equal(await f.refresh(),'outer');
+  assert.deepEqual(f.actions,['ask','ask','outer']);
+});
+
+test('ambiguous and cancelled refresh results are not page load failures',async()=>{
+  const f=setup();f.lost=true;
+  assert.equal(await f.refresh(),'uncertain');
+  f.frames.length=0;
+  assert.equal(await f.refresh(),'declined');
+});

@@ -8,6 +8,7 @@ const receive = new Set(['accounts-update', 'accounts-changed', 'theme-update', 
 const invoke = new Set(['launcher-state', 'set-setting', 'open-data', 'open-project-home', 'clear-cache', 'clear-video-cache', 'prepare-account', 'clear-login-environment', 'reorder-accounts', 'quit']);
 invoke.add('export-diagnostics');
 invoke.add('account-backups');
+invoke.add('refresh-game');
 invoke.add('ninja-awakening');
 receive.add('ninja-awakening-progress');
 invoke.add('operation-recording');

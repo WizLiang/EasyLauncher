@@ -493,6 +493,7 @@
         return;
       }
       tab._officialEntry = plan.entry;
+      tab._pendingConfirmation=plan.partition.startsWith('persist:official-');
       const webview = document.createElement('webview');
       webview.setAttribute('plugins', '');
       // 不设置 allowpopups，阻止 window.open 弹窗
@@ -547,6 +548,8 @@
       });
 
       webview.addEventListener('did-stop-loading', () => {
+        tab._loadSerial=(tab._loadSerial||0)+1;
+        clearTimeout(tab._loadTimer);
         tab._entranceReady=true;
         tryPendingInject(tab);
         // Navigation can reset guest zoom; synchronize the viewport after loading.
@@ -561,6 +564,7 @@
       });
 
       webview.addEventListener('did-start-loading', () => {
+        if(tab.id===activeTabId)setTabThrottle(tab,!isWindowActive);
         tab._entranceReady=false;
         clearTimeout(tab._viewportLoadTimer);
         syncTabMute(tab);
@@ -569,16 +573,29 @@
       tab.recovery=window.createCrashRecovery({
         valid:()=>tabs.includes(tab) && tab._webview===webview && !tab._revoked,
         render:renderRecovery,
-        canAuto:()=>!webview.isCrashed(),
+        canAuto:()=>!webview.isCrashed() && !webview.getURL().startsWith('https://minigame.qq.com/'),
         reload:manual=>{
-          watchGameLoad(tab);
-          if(manual){
-            try{webview.reloadIgnoringCache();return;}catch{ /* fall back */ }
+          if(manual && !webview.isCrashed()){
+            if(tab.id!==activeTabId || tab._refreshPending)return;
+            setTabThrottle(tab,false);
+            tab._refreshPending=true;
+            const started=tab._loadSerial;
+            ipcRenderer.invoke('refresh-game',guestIdFor(tab)).then(result=>{
+              if(!tabs.includes(tab)||tab._webview!==webview||tab._loadSerial!==started)return;
+              if(result==='frame'||result==='outer')watchGameLoad(tab);
+              else if(result==='uncertain')tab.recovery.notice('未确认内页已刷新。请检查游戏画面，必要时再试。');
+              else if(result==='cancel')tab.recovery.notice('页面已变化，请重新选择标签后再试。');
+            }).catch(()=>{
+              if(tabs.includes(tab)&&tab._webview===webview)setGameLoadError(tab,'刷新失败，请稍后重试。');
+            }).finally(()=>{tab._refreshPending=false;});
+            return;
           }
+          watchGameLoad(tab);
           webview.reload();
         }
       });
       webview.addEventListener('did-start-navigation',event=>{
+        if(event.isMainFrame && !event.isInPlace && plan.partition.startsWith('persist:official-'))tab._pendingConfirmation=true;
         if(event.isMainFrame && !event.isInPlace)tab.recovery.cancel();
       });
 
@@ -624,6 +641,7 @@
       const idx = tabs.findIndex(t => t.id === tabId);
       if (idx === -1) return;
 
+      if (tabs[idx]._pendingConfirmation && !window.confirm('角色尚未重新确认。现在关闭会清除此角色记住的登录状态，仍要关闭吗？')) return;
       const tab = tabs[idx];
       clearActivityReminders(guestIdFor(tab));
       tab.recovery?.dispose();
@@ -643,7 +661,7 @@
         shopPanel.forget(guestIdFor(tab));
         try { tab._webview.stop(); } catch (e) {}
         try { tab._webview.removeAllListeners(); } catch (e) {}
-        try { tab._webview.src = 'about:blank'; } catch (e) {}
+        // Detach without starting another navigation during teardown.
         if (tab._webview.parentNode) {
           tab._webview.parentNode.removeChild(tab._webview);
         }
@@ -1402,7 +1420,7 @@
       btnMore.title = hint('更多', 'more');
       moreMenu.querySelector('[data-act="fullscreen"]').textContent = hint('全屏', 'fullscreen');
       const refreshKeys = [bindings.refresh, bindings['refresh-alternate']].filter(Boolean).join(' / ');
-      btnRefresh.title = '刷新（保留登录状态）' + (refreshKeys ? '（' + refreshKeys + '）' : '');
+      btnRefresh.title = '刷新游戏（可能需要重新登录）' + (refreshKeys ? '（' + refreshKeys + '）' : '');
       syncMuteLabel();
     }
     ipcRenderer.on('shortcuts-update', (_event, map) => updateShortcutHints(map));
@@ -1440,6 +1458,7 @@
         const tab = tabs.find(t => t.id === activeTabId);
         if (tab?._webview && tab._officialEntry) {
           tab._pendingAccount = tab._account;
+          if(tab._webview.getAttribute('partition')?.startsWith('persist:official-'))tab._pendingConfirmation=true;
           ipcRenderer.invoke('open-official-login', guestIdFor(tab), tab._officialEntry)
             .catch(error => alert(error.message || '打开官方登录页失败'));
         }
@@ -1644,10 +1663,11 @@
       addTab(accountTabName(account), account);
     });
 
-    ipcRenderer.on('game-authenticated', (_event, guestId, identity, revoked) => {
+    ipcRenderer.on('game-authenticated', (_event, guestId, identity, revoked, pending) => {
       const tab = tabs.find(tab => guestIdFor(tab) === guestId);
       if (!tab) return;
       if (revoked) tab._revoked = true;
+      tab._pendingConfirmation = !!pending;
       tab._authenticated = !!identity;
       tab._identity = identity || null;
       if (openSidebar === 'accounts') renderAccountSidebar();

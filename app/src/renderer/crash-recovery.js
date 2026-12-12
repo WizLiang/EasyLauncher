@@ -41,5 +41,5 @@ window.createCrashRecovery=function({clock=window,reload,render,valid,canAuto=()
     },3000);
     show({text:'Flash 已退出，3 秒后尝试重载。',scheduled:true});
   }
-  return {crash,cancel,refresh,get state(){return state;},dispose(){disposed=true;cancel();}};
+  return {crash,cancel,refresh,notice(text){if(!disposed&&valid())show({text});},get state(){return state;},dispose(){disposed=true;cancel();}};
 };
