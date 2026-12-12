@@ -445,6 +445,7 @@
       if (!plan) { setGameLoadError(tab, '无法准备游戏入口，请关闭此标签后重试。'); return; }
       if (plan.chooseLogin) {
         tab._chooseLogin = true;
+        if (openSidebar === 'accounts') renderAccountSidebar();
         setGameLoadError(tab, '');
         return;
       }

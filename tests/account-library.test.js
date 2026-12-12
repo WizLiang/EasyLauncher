@@ -29,6 +29,7 @@ test('search expands matches without exposing hidden group launch or altering th
 test('reuse a live tab by confirmed role or pending target, never a different zone', () => {
   const tab = {_account:cards[0]};
   assert.equal(findTab([tab],cards[0]),tab);
+  assert.equal(findTab([{...tab,_chooseLogin:true}],cards[0]),undefined);
   assert.equal(findTab([tab],cards[1]),undefined);
   tab._identity={qq:'0123456789',zoneId:'2'};
   assert.equal(findTab([tab],cards[0]),undefined);

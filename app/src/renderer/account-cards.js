@@ -6,9 +6,10 @@
   function findTab(tabs, account) {
     const qq = value => String(value || '').replace(/^o?0*(?=\d+$)/i,'');
     return tabs.find(tab => {
-      if (tab._revoked || tab._loadError) return false;
+      // A login choice can predate a different window forgetting this device.
+      if (tab._revoked || tab._loadError || tab._chooseLogin) return false;
       if (account.deviceRemembered) {
-        if (account.pending || tab._chooseLogin) return false;
+        if (account.pending) return false;
         if (tab._webview) {
           try { if (!account.reusableGuests?.includes(tab._webview.getWebContentsId())) return false; }
           catch { return false; }
