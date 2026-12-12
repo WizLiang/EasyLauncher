@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 
@@ -127,6 +128,7 @@ def main():
     if not summary:
         raise ValueError('请用 --notes 提供更新摘要')
     subprocess.run([shutil.which('npm') or 'npm', 'run', 'check'], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, ROOT / 'tests/test_release_draft.py'], cwd=ROOT, check=True)
     dist = ROOT / 'dist' / tag
     dist.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dist) as temp:
