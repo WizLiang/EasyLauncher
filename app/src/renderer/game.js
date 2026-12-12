@@ -266,15 +266,7 @@
       refreshPage: function() {
         var tab = tabs.find(function(t) { return t.id === activeTabId; });
         if (!tab || !tab._webview) return;
-        watchGameLoad(tab);
-        tab._manualRefresh = true;
-        try {
-          tab._webview.reloadIgnoringCache();
-        } catch (e) {
-          try { tab._webview.reload(); } catch (e2) {}
-        }
-        // 守卫期内忽略 plugin-crashed 的自动重载，避免双重 reload
-        setTimeout(function() { tab._manualRefresh = false; }, 4000);
+        tab.recovery?.refresh();
       },
       // 关闭窗口
       closeWindow: function() {
@@ -407,6 +399,21 @@
       }
     }
 
+    const recoveryBar=document.getElementById('recoveryBar');
+    const activeTab=()=>tabs.find(tab=>tab.id===activeTabId);
+    function renderRecovery(){
+      const state=activeTab()?.recovery?.state;
+      recoveryBar.hidden=!state;
+      recoveryBar.firstElementChild.textContent=state?.text || '';
+      recoveryBar.children[2].textContent=state?.scheduled?'取消自动重载':'收起';
+    }
+    recoveryBar.children[1].onclick=()=>activeTab()?.recovery?.refresh();
+    recoveryBar.children[2].onclick=()=>activeTab()?.recovery?.cancel();
+    recoveryBar.children[3].onclick=()=>removeTab(activeTabId);
+    ipcRenderer.on('guest-crash',(_event,id,kind)=>{
+      const tab=tabs.find(item=>guestIdFor(item)===id);
+      tab?.recovery?.crash(kind);
+    });
     const loginChoice = document.getElementById('login-choice');
     loginChoice.addEventListener('click', event => {
       const mode = event.target.closest('button')?.dataset.mode;
@@ -416,6 +423,7 @@
       createWebview(tab, mode);
     });
     function renderGameLoadError() {
+      renderRecovery();
       const tab = tabs.find(t => t.id === activeTabId);
       loginChoice.hidden = !tab?._chooseLogin;
       const zone = tab?._account?.zoneName || (tab?._account?.zoneId ? tab._account.zoneId + ' 区' : '');
@@ -532,16 +540,20 @@
         syncTabMute(tab);
       });
 
-      // 处理插件崩溃（包括 Flash）
-      webview.addEventListener('plugin-crashed', (e) => {
-        window.gameAPI.debugLog('error', 'webview', '插件崩溃: ' + (e.name || 'unknown'));
-        if (tab._manualRefresh) return; // 手动刷新已接管，避免双重 reload
-        // 尝试刷新页面恢复 Flash
-        setTimeout(() => {
-          if (tab._webview && !tab._webview.isCrashed()) {
-            tab._webview.reload();
+      tab.recovery=window.createCrashRecovery({
+        valid:()=>tabs.includes(tab) && tab._webview===webview && !tab._revoked,
+        render:renderRecovery,
+        canAuto:()=>!webview.isCrashed(),
+        reload:manual=>{
+          watchGameLoad(tab);
+          if(manual){
+            try{webview.reloadIgnoringCache();return;}catch{ /* fall back */ }
           }
-        }, 1000);
+          webview.reload();
+        }
+      });
+      webview.addEventListener('did-start-navigation',event=>{
+        if(event.isMainFrame && !event.isInPlace)tab.recovery.cancel();
       });
 
       // 处理页面加载失败
@@ -549,11 +561,6 @@
         if (e.isMainFrame && e.errorCode !== -3) {
           setGameLoadError(tab, `游戏入口加载失败（${e.errorDescription} ${e.errorCode}），可以尝试刷新。`);
         }
-      });
-
-      // 处理渲染进程崩溃
-      webview.addEventListener('crashed', () => {
-        setGameLoadError(tab, '游戏页面渲染进程已退出，请关闭此标签后重试。');
       });
 
       tab._webview = webview;
@@ -591,6 +598,7 @@
       if (idx === -1) return;
 
       const tab = tabs[idx];
+      tab.recovery?.dispose();
       clearTimeout(tab._loadTimer);
       clearTimeout(tab._viewportLoadTimer);
 
