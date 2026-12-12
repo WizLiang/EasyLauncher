@@ -108,7 +108,11 @@ wine EasyLauncher.exe
 
 ## 反馈与贡献
 
-欢迎[提 Issue](https://github.com/WizLiang/EasyLauncher/issues/new/choose) 反馈问题或建议新功能，也欢迎参考[开发、调试与发版指南](docs/development.md) 提交 PR。报告故障时，请附上启动器版本、Windows 或 Wine 版本和复现步骤，截图请遮住账号信息。
+有想加的功能或用起来不顺手的地方？欢迎[提 Issue](https://github.com/WizLiang/EasyLauncher/issues/new/choose)，说说你遇到的场景和希望的效果。反馈故障时，请附上启动器版本、Windows 或 Wine 版本和复现步骤，截图请遮住账号信息。
+
+也欢迎直接[提交 PR](https://github.com/WizLiang/EasyLauncher/pulls) 一起维护。构建和测试方法见[开发指南](docs/development.md)。
+
+通常每周发布一版，具体时间视改动和测试进度而定。欢迎给[仓库](https://github.com/WizLiang/EasyLauncher)点个 ⭐ Star！
 
 ## 项目声明与使用须知
 
