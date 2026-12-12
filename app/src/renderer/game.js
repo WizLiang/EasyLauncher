@@ -89,16 +89,25 @@
     }
     window.easyIPC.on('meow-quiz-enabled', (_event, enabled) => setMeowQuizEnabled(enabled));
     window.easyIPC.on('meow-quiz-changed', (_event, id, state) => window.EasyMeowQuizPanel.update(id, state));
+    window.easyIPC.on('activity-reminder',(_event,id,label)=>{
+      const toast=document.createElement('button');
+      toast.className='activity-toast';
+      toast.textContent=(activeGuestId()===id?'当前标签':'后台标签')+' · '+label+' 到提醒时间了　×';
+      toast.onclick=()=>toast.remove();
+      document.body.appendChild(toast);
+      setTimeout(()=>toast.remove(),15000);
+    });
     let dailyEnabled = false;
     function setDailyEnabled(enabled) {
-      dailyEnabled = enabled !== false; btnDaily.hidden = !dailyEnabled;
+      dailyEnabled = enabled !== false; btnDaily.hidden = false;
+      btnDaily.title=dailyEnabled?'自动日常':'限时活动';
+      btnDaily.setAttribute('aria-label',btnDaily.title);
       if (!dailyEnabled) window.EasyDailyPanel.close();
     }
     window.easyIPC.on('daily-tasks-enabled', (_event, enabled) => setDailyEnabled(enabled));
     btnDaily.addEventListener('click', () => {
-      if (!dailyEnabled) return;
       closeMoreMenu(); closeSpeedMenu();
-      window.EasyDailyPanel.open({guestId:activeGuestId(),invoke:(...args)=>ipcRenderer.invoke(...args),restoreFocus:btnDaily});
+      window.EasyDailyPanel.open({activitiesOnly:!dailyEnabled,guestId:activeGuestId(),invoke:(...args)=>ipcRenderer.invoke(...args),restoreFocus:btnDaily});
     });
     let recordingEnabled = false, recordingPanel, recordingModule;
     function setRecordingEnabled(enabled) {

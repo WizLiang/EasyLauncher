@@ -5,11 +5,12 @@ window.EasyDailyPanel=(()=>{
  const resultLabels={running:'运行中',success:'已完成',skipped:'已跳过',error:'已中止',stopped:'已停止'};
  const timeFormat=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
  let currentPanel=null;
- function open({guestId,invoke,restoreFocus}){
+ function open({guestId,invoke,restoreFocus,activitiesOnly=false}){
   currentPanel?.close();
   const overlay=document.createElement('div');overlay.className='daily-overlay';
   overlay.innerHTML=`<section class="daily-page" role="dialog" aria-modal="true" aria-labelledby="dailyTitle">
-   <header class="daily-header"><div><h2 id="dailyTitle">自动日常</h2><p>当前标签页的任务队列，按顺序执行</p></div><button type="button" class="daily-close" aria-label="关闭自动日常">×</button></header>
+   <header class="daily-header"><div><h2 id="dailyTitle">自动日常</h2><p>当前标签页的任务队列，按顺序执行</p></div><button type="button" class="activity-toggle">限时活动</button><button type="button" class="daily-close" aria-label="关闭自动日常">×</button></header>
+   <section class="activity-view" hidden></section>
    <div class="daily-workspace">
     <section class="daily-plan" aria-label="执行计划">
      <div class="daily-configurations">
@@ -142,7 +143,7 @@ window.EasyDailyPanel=(()=>{
    state=next;render();
   }
   async function refresh(){
-   if(closed)return;clearTimeout(timer);
+   if(closed || showingActivities)return;clearTimeout(timer);
    if(!pending && guestId){const version=++request;try{
     const next=await invoke('daily-queue','state',guestId);if(closed || version!==request)return;apply(next);
    }catch(e){if(!closed && version===request)showError('当前标签页不可用：'+(e.message || '请关闭页面后重新打开'));}}
@@ -288,7 +289,7 @@ window.EasyDailyPanel=(()=>{
   query('.daily-config-delete').onclick=event=>editConfiguration('delete',event.currentTarget);
   query('.daily-run').onclick=()=>command('start',{expectedId:state?.configurationId,expectedRevision:state?.planRevision});query('.daily-stop').onclick=()=>command('stop');query('.daily-clear').onclick=()=>command('clearActivity');
   function close(){
-   if(closed)return;closed=true;request++;clearTimeout(timer);overlay.remove();
+   if(closed)return;closed=true;request++;clearTimeout(timer);disposeActivity();overlay.remove();
    if(currentPanel?.close===close)currentPanel=null;restoreFocus?.focus();
   }
   query('.daily-close').onclick=close;overlay.addEventListener('click',event=>{if(event.target===overlay)close();});
@@ -324,7 +325,23 @@ window.EasyDailyPanel=(()=>{
     else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}
    }
   });
-  currentPanel={close,dismiss};document.body.appendChild(overlay);query('.daily-close').focus();render();refresh();
+  let showingActivities=false,disposeActivity=()=>{};
+  const toggle=query('.activity-toggle');
+  toggle.hidden=activitiesOnly;
+  toggle.onclick=()=>{
+   showingActivities=!showingActivities;
+   disposeActivity();clearTimeout(timer);
+   query('.daily-workspace').hidden=showingActivities;
+   query('.activity-view').hidden=!showingActivities;
+   toggle.textContent=showingActivities?'日常任务':'限时活动';
+   query('#dailyTitle').textContent=showingActivities?'限时活动':'自动日常';
+   query('.daily-header p').textContent=showingActivities?'按角色保存，与日常队列独立运行':'当前标签页的任务队列，按顺序执行';
+   query('.daily-footer').textContent=showingActivities?'提醒仅在该角色在线时显示，不代表活动已开放。':'仅操作打开页面时选中的标签页。关闭页面不会停止队列。运行期间无法切换或编辑配置。';
+   if(showingActivities)disposeActivity=window.mountTimedActivities(query('.activity-view'),invoke,guestId);
+   else refresh();
+  };
+  currentPanel={close,dismiss};document.body.appendChild(overlay);query('.daily-close').focus();render();
+  if(activitiesOnly)toggle.onclick();else refresh();
  }
  return {open,close:()=>currentPanel?.close(),dismiss:()=>currentPanel?.dismiss()};
 })();
