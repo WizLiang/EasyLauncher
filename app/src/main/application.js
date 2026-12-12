@@ -427,6 +427,26 @@ function start({ app, paths, settings, resource }) {
       else pending.resolve(result);
     });
     handle('launcher-state', () => ({ version, runningInWine, settings: settings.all(), appearance: colors(), development, bossError, dataPath: paths.root, themes: Object.fromEntries(Object.entries(THEMES).map(([id, t]) => [id, t.name])), speedAvailable: speed.available(), usageNoticeTitle, usageNotice }));
+    handle('account-backups', async (event, action, name) => {
+      if (!launcher || event.sender !== launcher.webContents) throw Error('请从首页打开数据管理');
+      const center = require('./backup-center');
+      if (action === 'check') return center.checkOriginal(process.resourcesPath);
+      if (action === 'create') center.create(accounts);
+      else if (action === 'restore') {
+        if (games.size) throw Error('请先关闭所有游戏窗口');
+        const result = await dialog.showMessageBox(launcher, {
+          type: 'warning', message: '补回缺失的账号卡？恢复后需重新登录。',
+          detail: '备份不含密码和登录会话。已有角色及分组不覆盖，同一 QQ 仍可使用当前保存的密码。',
+          buttons: ['取消', '确认恢复'], defaultId: 0, cancelId: 0
+        });
+        if (result.response !== 1) return null;
+        if (games.size || event.sender !== launcher?.webContents) throw Error('请先关闭所有游戏窗口');
+        const count = center.restore(accounts, name);
+        changed();
+        return count;
+      } else if (action !== 'list') throw Error('未知备份操作');
+      return center.list(accounts.vault);
+    });
     handle('open-data', () => shell.openPath(paths.root));
     handle('open-install-directory', () => shell.openPath(path.dirname(process.execPath)));
     handle('open-latest-release', () => shell.openExternal('https://github.com/WizLiang/EasyLauncher/releases/latest'));
@@ -990,6 +1010,8 @@ function start({ app, paths, settings, resource }) {
       log('检查历史账号迁移备份失败');
       dialog.showMessageBoxSync({ type: 'warning', message: '无法检查历史账号迁移备份', detail: '旧备份可能仍包含登录凭证或密码，请妥善保管。' });
     }
+    try { require('./backup-center').daily(accounts); }
+    catch (_) { log('无法创建今日账号卡备份'); }
     await officialSessions.drain();
     publishCards();
     speed = new SpeedControl(app, resource, paths.temp, log);

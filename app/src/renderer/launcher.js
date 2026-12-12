@@ -199,3 +199,31 @@ async function initialize() {
   }).catch(showError);
 }
 initialize().catch(showError);
+
+async function manageBackup(action,name) {
+  const status = document.getElementById('backupStatus');
+  const history = document.getElementById('backupHistory');
+  try {
+    const result = await api.invoke('account-backups',action,name);
+    if (action==='check') { status.textContent=result; return; }
+    if (action==='restore') {
+      if (result!==null) status.textContent='已补回 '+result+' 个角色';
+      return;
+    }
+    status.textContent=action==='create'?'备份已保存':result.length?'本机备份':'暂无备份';
+    history.textContent='';
+    for (const row of result) {
+      const button=document.createElement('button');
+      button.type='button';
+      const label=row.name.startsWith('daily-')?'自动':row.name.startsWith('manual-')?'手动':'迁移';
+      button.textContent='恢复 · '+label+' · '+new Date(row.time).toLocaleString();
+      button.onclick=()=>manageBackup('restore',row.name);
+      history.appendChild(button);
+    }
+  } catch(error) { showError(error,status); }
+}
+document.getElementById('localPanel').ontoggle=event=>{
+  if (event.target.open) manageBackup('list');
+};
+document.getElementById('backupNow').onclick=()=>manageBackup('create');
+document.getElementById('checkOriginal').onclick=()=>manageBackup('check');

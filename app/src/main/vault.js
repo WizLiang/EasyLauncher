@@ -155,4 +155,4 @@ class Vault {
     return result;
   }
 }
-module.exports = { Vault, protectWindows };
+module.exports = { Vault, protectWindows, migrationBackup };
