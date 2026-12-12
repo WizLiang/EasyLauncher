@@ -200,6 +200,11 @@ async function initialize() {
 }
 initialize().catch(showError);
 
+document.getElementById('diagnostics').onclick=async()=>{
+  const status=document.getElementById('diagnosticStatus');
+  try{status.textContent=await api.invoke('export-diagnostics')?'诊断信息已保存到本机':'';}
+  catch(error){showError(error,status);}
+};
 async function manageBackup(action,name) {
   const status = document.getElementById('backupStatus');
   const history = document.getElementById('backupHistory');

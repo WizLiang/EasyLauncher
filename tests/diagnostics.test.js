@@ -1,0 +1,28 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {diagnostics,exportReport}=require('../app/src/main/diagnostics');
+test('diagnostics whitelist fields and cap numeric incidents',()=>{
+ const d=diagnostics();
+ for(let i=0;i<15;i++)d.record('load',i);
+ d.record('secret',1);d.record('renderer','secret');
+ const data=d.report({version:'1.4.4',wine:true,tabs:3,metrics:[{name:'secret',memory:{workingSetSize:2048}}],
+   settings:{get:k=>k==='speedMode'?'tab':'secret'},password:'secret'});
+ assert.doesNotMatch(data,/secret/);
+ const result=JSON.parse(data);
+ assert.equal(result.recentEvents.length,10);
+ assert.equal(result.options.speedMode,'tab');
+ assert.equal(result.processWorkingSetsMiB,2);
+});
+test('preview before local save, cancellation and no overwrite',async t=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'el-report-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const filePath=path.join(dir,'report.json'),win={isDestroyed:()=>false};
+ let response=0;
+ const dialog={showMessageBox:(_,args)=>{assert.equal(args.detail,'{}');return {response};},showSaveDialog:()=>({filePath})};
+ assert.equal(await exportReport(dialog,win,'{}'),false);
+ assert.equal(fs.existsSync(filePath),false);
+ response=1;
+ assert.equal(await exportReport(dialog,win,'{}'),true);
+ await assert.rejects(exportReport(dialog,win,'{}'),/新的文件名/);
+});
