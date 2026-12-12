@@ -47,22 +47,38 @@ function cacheSizeLabel(bytes) {
   }
   return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: unit ? 2 : 0 }).format(bytes) + ' ' + units[unit];
 }
-document.getElementById('clearCache').onclick = async event => {
+let measureVersion=0;
+async function measureCache(){
+  const target=document.getElementById('cacheUsage'),version=++measureVersion;
+  target.textContent='统计中…';
+  try{
+    const report=await api.invoke('clear-cache','inspect');
+    if(version!==measureVersion)return;
+    target.textContent='网页 '+cacheSizeLabel(report.cacheBytes)+' · 奥义 '+(report.videoBytes===null?'不可用':cacheSizeLabel(report.videoBytes))+
+      ' · 旧临时分区 '+report.removed+' 个（'+cacheSizeLabel(report.removedBytes)+'）'+(report.unmeasured?'，部分大小未知':'');
+  }catch(e){if(version===measureVersion)target.textContent=e.message;}
+}
+document.getElementById('inspectCache').onclick=measureCache;
+document.getElementById('clearLegacy').onclick=document.getElementById('clearCache').onclick = async event => {
   const button = event.currentTarget;
   button.disabled = true;
   message.textContent = '正在清理浏览器缓存…';
   try {
-    const report = await api.invoke('clear-cache');
+    const legacy=button.id==='clearLegacy';
+    const report = await api.invoke('clear-cache',legacy?'legacy':'web');
+    if(!report){message.textContent='';return;}
+    measureCache();
     const total = cacheSizeLabel(report.cacheBytes + report.removedBytes);
     const details = [
       (report.unmeasured ? '已统计的清理量约 ' : '合计清理约 ') + total,
       '网页缓存（' + report.cacheSessions + ' 个浏览器会话）　' + cacheSizeLabel(report.cacheBytes),
       '旧临时标签分区（' + report.removed + ' 个，含缓存、Cookie 和网页本地数据）　' + cacheSizeLabel(report.removedBytes)
     ];
+    details.splice(legacy?1:2,1);
     if (report.unmeasured) details.push('有 ' + report.unmeasured + ' 项大小未能统计。');
     details.push('', '已保留账号、角色卡登录态、自动日常配置和奥义视频。');
     message.textContent = '';
-    await window.EasyHelp.show({ title: '浏览器缓存清理完成', message: details.join('\n'), accept: '确定' });
+    await window.EasyHelp.show({ title: legacy?'旧临时分区清理完成':'网页缓存清理完成', message: details.join('\n'), accept: '确定' });
   } catch (error) { showError(error); }
   finally { button.disabled = false; }
 };
@@ -73,13 +89,14 @@ document.getElementById('importUltimateVideos').onclick = async event => {
     const pending = api.invoke('import-ultimate-videos');
     message.textContent = '请选择奥义视频 ZIP，选择后会自动校验并导入。';
     const count = await pending;
+    if(count)measureCache();
     message.textContent = count ? '已导入 ' + count + ' 部奥义视频。' : '';
   } catch (error) { showError(error); }
   finally { button.disabled = false; }
 };
 document.getElementById('clearVideoCache').onclick = async event => {
   event.target.disabled = true;
-  try { await api.invoke('clear-video-cache'); message.textContent = '奥义缓存已清理。需要时可重新导入视频 ZIP。'; }
+  try { await api.invoke('clear-video-cache'); measureCache(); message.textContent = '奥义缓存已清理。需要时可重新导入视频 ZIP。'; }
   catch (error) { showError(error); }
   finally { event.target.disabled = false; }
 };
@@ -226,7 +243,7 @@ async function manageBackup(action,name) {
   } catch(error) { showError(error,status); }
 }
 document.getElementById('localPanel').ontoggle=event=>{
-  if (event.target.open) manageBackup('list');
+  if (event.target.open) {manageBackup('list');measureCache();}
 };
 document.getElementById('backupNow').onclick=()=>manageBackup('create');
 document.getElementById('checkOriginal').onclick=()=>manageBackup('check');

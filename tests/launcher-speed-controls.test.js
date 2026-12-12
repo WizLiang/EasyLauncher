@@ -40,7 +40,7 @@ function launcherFixture() {
     document.body.append(output);
     try {
       const byId = id => document.getElementById(id);
-      byId('assistantPanel').open = byId('preferencesPanel').open = true;
+      byId('localPanel').open = byId('assistantPanel').open = byId('preferencesPanel').open = true;
       const selects = [...document.querySelectorAll('main select')];
       const mode = byId('speedMode');
       const rate = byId('speedToggleRate');

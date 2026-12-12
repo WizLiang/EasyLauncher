@@ -22,7 +22,7 @@ function configureRuntime(app, settings, resource) {
   app.commandLine.appendSwitch('no-sandbox');
   // Background guest scheduling is controlled per tab. Global disable-* switches
   // would defeat that policy and keep hidden pages competing with the active game.
-  app.commandLine.appendSwitch('disk-cache-size', '1073741824');
+  app.commandLine.appendSwitch('disk-cache-size', String(Math.min(2147483647,(Number(settings.get('diskCacheMiB'))||1024)*1048576)));
   if (settings.get('softwareRender')) app.disableHardwareAcceleration();
   else if (settings.get('forceGpu')) app.commandLine.appendSwitch('ignore-gpu-blacklist');
   app.userAgentFallback = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.141 Safari/537.36';

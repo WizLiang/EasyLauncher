@@ -209,7 +209,9 @@ function start({ app, paths, settings, resource }) {
     }
     if (launcher && !launcher.isDestroyed()) launcher.webContents.send('render-config-update', { renderWidth });
   }
+  let clearing=false;
   function createGame(account = null, dedicatedLayout = false) {
+    if(clearing)throw Error('正在清理缓存，请稍后启动游戏');
     audioVolume.start();
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize;
     const url = settings.get('gameEntry') === 'qqgame' ? QQGAME : OFFICIAL;
@@ -810,19 +812,44 @@ function start({ app, paths, settings, resource }) {
       if (choice.canceled || !choice.filePaths.length) return null;
       return videoCache.importArchive(choice.filePaths[0]);
     });
-    handle('clear-video-cache', () => {
-      if (games.size) throw new Error('请先关闭所有游戏窗口，再清理奥义视频缓存');
-      if (videoCache) videoCache.clear();
+    function cacheOwner(event){
+      if(!launcher||launcher.isDestroyed()||event.sender!==launcher.webContents)throw Error('请从启动器管理缓存');
+      if(clearing)throw Error('请等待缓存清理完成');
+    }
+    handle('clear-video-cache',event=>{
+      cacheOwner(event);
+      if(games.size)throw Error('请先关闭所有游戏窗口，再清理奥义视频缓存');
+      if(!videoCache)throw Error('视频缓存不可用');
+      videoCache.clear();
       return true;
     });
-    handle('clear-cache', async () => {
-      if (games.size) throw new Error('请先关闭所有游戏窗口，再清理缓存');
-      const report = await clearPartitionCaches(paths.profile, name => clearSessionCache(session.fromPartition('persist:' + name)));
-      const defaultCacheBytes = await clearSessionCache(session.defaultSession);
-      report.cacheSessions++;
-      if (defaultCacheBytes === null) report.unmeasured++;
-      else report.cacheBytes += defaultCacheBytes;
-      return report;
+    handle('clear-cache',async(event,mode='web')=>{
+      cacheOwner(event);
+      if(!['inspect','web','legacy'].includes(mode))throw Error('缓存操作无效');
+      const inspect=mode==='inspect';
+      if(!inspect&&games.size)throw Error('请先关闭所有游戏窗口，再清理缓存');
+      if(mode==='legacy'){
+        const result=await dialog.showMessageBox(launcher,{type:'warning',message:'删除旧临时标签分区？',
+          detail:'这些旧分区的 Cookie 和本地数据也会删除。保留角色登录分区。',buttons:['取消','删除旧分区'],defaultId:0,cancelId:0});
+        if(result.response!==1)return null;
+        cacheOwner(event);
+        if(games.size)throw Error('请先关闭游戏窗口');
+      }
+      if(!inspect)clearing=true;
+      try{
+        const measure=async ses=>{
+          if(!inspect)return clearSessionCache(ses);
+          try{const size=await ses.getCacheSize();return Number.isFinite(size)&&size>=0?size:null;}catch{return null;}
+        };
+        const report=await clearPartitionCaches(paths.profile,name=>measure(session.fromPartition('persist:'+name)),mode);
+        if(mode!=='legacy'){
+          const bytes=await measure(session.defaultSession);
+          report.cacheSessions++;
+          if(bytes===null)report.unmeasured++;else report.cacheBytes+=bytes;
+        }
+        if(inspect)report.videoBytes=videoCache?await videoCache.cacheBytes().catch(()=>null):null;
+        return report;
+      }finally{if(!inspect)clearing=false;}
     });
     on('launcher-minimize', () => launcher && launcher.minimize());
     on('launcher-close', () => launcher && launcher.close());

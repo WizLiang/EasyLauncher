@@ -94,7 +94,7 @@ async function clearSessionCache(session) {
   return Number.isFinite(before) && Number.isFinite(after) && before >= 0 && after >= 0 ? Math.max(0, before - after) : null;
 }
 
-async function clearPartitionCaches(profile, clearCache) {
+async function clearPartitionCaches(profile, clearCache, mode='all') {
   const report = { removed: 0, removedBytes: 0, cacheSessions: 0, cacheBytes: 0, unmeasured: 0 };
   const directory = path.join(profile, 'Partitions');
   let entries;
@@ -109,20 +109,23 @@ async function clearPartitionCaches(profile, clearCache) {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     if (!isTemporaryGamePartition(entry.name)) {
+      if(mode==='legacy'||!isPersistentGamePartition('persist:'+entry.name))continue;
       const bytes = await clearCache(entry.name);
       report.cacheSessions++;
       if (bytes === null) report.unmeasured++;
       else report.cacheBytes += bytes;
       continue;
     }
+    if(mode==='web')continue;
     const target = path.join(directory, entry.name);
     const bytes = await folderBytes(target).catch(() => null);
-    // Only remove legacy names generated for manually opened tabs.
-    if (fs.rm) await fs.rm(target, { recursive: true, force: true });
-    else await fs.rmdir(target, { recursive: true });
     report.removed++;
     if (bytes === null) report.unmeasured++;
     else report.removedBytes += bytes;
+    if(mode==='inspect')continue;
+    // Only remove legacy names generated for manually opened tabs.
+    if (fs.rm) await fs.rm(target, { recursive: true, force: true });
+    else await fs.rmdir(target, { recursive: true });
   }
   return report;
 }

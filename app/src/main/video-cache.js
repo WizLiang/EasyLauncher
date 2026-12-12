@@ -211,6 +211,17 @@ class VideoCache {
     stream.once('error', () => { if (!res.headersSent) this.fallback(entry, res); else { this.entries.delete(videoKey(entry.source)); this.tokens.delete(entry.token); res.destroy(); } });
     res.once('close', () => stream.destroy());
   }
+  async cacheBytes() {
+    this.safeDirectory();
+    let bytes=0;
+    for(const {file} of this.manifest){
+      try{
+        const stat=await fs.promises.lstat(path.join(this.directory,file));
+        if(stat.isFile())bytes+=stat.size;
+      }catch(error){if(error.code!=='ENOENT')throw error;}
+    }
+    return bytes;
+  }
   clear() {
     if (this.importing) throw new Error('请等奥义视频导入完成再清理');
     this.revision++;this.safeDirectory(); this.entries.clear(); this.tokens.clear();this.verified.clear();
