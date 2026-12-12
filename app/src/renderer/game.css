@@ -822,4 +822,4 @@
 
 .daily-trust-option{display:flex;align-items:center;gap:7px;margin:0 0 14px;font-size:13px;color:var(--sub);}.daily-trust-option input{accent-color:#009fff;}
 
-.daily-trust{appearance:none;width:34px;height:20px;border-radius:12px;background:#c9ced4;position:relative;cursor:pointer;flex-shrink:0;}.daily-trust:before{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;background:white;border-radius:50%;transition:transform .15s;}.daily-trust:checked{background:var(--accent,#009fff);}.daily-trust:checked:before{transform:translateX(14px);}.daily-trust:disabled{opacity:.5;cursor:default;}
+.daily-trust-option input{appearance:none;width:34px;height:20px;border-radius:12px;background:#c9ced4;position:relative;cursor:pointer;flex-shrink:0;}.daily-trust-option input:before{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;background:white;border-radius:50%;transition:transform .15s;}.daily-trust-option input:checked{background:var(--accent,#009fff);}.daily-trust-option input:checked:before{transform:translateX(14px);}.daily-trust-option input:disabled{opacity:.5;cursor:default;}

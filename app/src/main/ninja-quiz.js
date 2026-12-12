@@ -38,6 +38,7 @@ class NinjaQuiz {
   }catch(e){if(this.active && epoch===this.epoch)await this.stop('测验执行失败，已停止');}
  }
  async stop(reason='已停止'){
+  this.finishedAt=this.clock.now();
   this.stopCount=(this.stopCount||0)+1;this.active=false;this.epoch++;this.clock.clearTimeout(this.timer);this.timer=null;this.summary=reason;
   try{if(this.token){try{await this.call('stop');}catch(_){}this.log((this.label || '忍者测验')+'：'+reason);}}finally{this.stopCount--;}
   return this.state();

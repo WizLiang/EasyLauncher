@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { atomicWrite } = require('./settings');
 const { NATIVE_SESSION_FORMAT } = require('./game-partitions');
+const MAX_BACKUP_SIZE = 16*1024*1024;
 const MIGRATION_BACKUP = 'account-migration-backup';
 
 // Electron 11 predates safeStorage. DPAPI protects the AES key for the current Windows user.
@@ -119,13 +120,18 @@ class Vault {
     if (!fs.existsSync(this.file)) return;
     const target = this.file + '.before-' + label + '-' + crypto.randomBytes(4).toString('hex') + '.bak';
     // Never write the original secret-bearing payload to a backup, even temporarily.
-    this.writeBackup(target, migrationBackup(this.read()), false);
+    const limit = ['manual','daily'].includes(label) ? MAX_BACKUP_SIZE : Infinity;
+    this.writeBackup(target, migrationBackup(this.read()), false, limit);
+    return true;
   }
-  writeBackup(target, metadata, replace) {
+  writeBackup(target, metadata, replace, limit = Infinity) {
     const temporary = target + '.' + crypto.randomBytes(8).toString('hex') + '.tmp';
     const fd = fs.openSync(temporary, 'wx', 0o600);
     try {
-      try { fs.writeFileSync(fd, this.encrypt(metadata)); fs.fsyncSync(fd); }
+      try {
+        const encrypted = this.encrypt(metadata);
+        if (Buffer.byteLength(encrypted)>limit) throw Error('账号备份超过 16 MiB');
+        fs.writeFileSync(fd, encrypted); fs.fsyncSync(fd); }
       finally { fs.closeSync(fd); }
       if (replace) fs.renameSync(temporary, target);
       else fs.copyFileSync(temporary, target, fs.constants.COPYFILE_EXCL);
@@ -155,4 +161,4 @@ class Vault {
     return result;
   }
 }
-module.exports = { Vault, protectWindows };
+module.exports = { Vault, protectWindows, migrationBackup, MAX_BACKUP_SIZE };

@@ -32,6 +32,6 @@ function run(root) {
   } finally {
     if (fs.existsSync(temp)) fs.unlinkSync(temp);
   }
-  console.log('更新完成，可以打开 EasyLauncher。旧版保存在 resources/app.asar.before-pr6。');
+  console.log('更新完成，可以打开 EasyLauncher。原版 1.4.1 备份保存在 resources/app.asar.before-pr6。');
 }
 try { run(process.argv[2] || __dirname); } catch (err) { console.error(err.message); process.exitCode = 1; }
