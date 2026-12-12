@@ -297,7 +297,10 @@ function start({ app, paths, settings, resource }) {
         if(queue?.active)queue.interrupted().catch(()=>log('异常退出后停止队列失败'));
         win.webContents.send('guest-crash',guest.id,kind);
       };
-      guest.on('plugin-crashed',()=>{scheduleActiveFlash();reportCrash('plugin');});
+      guest.on('plugin-crashed',()=>{
+        log('游戏标签 '+guest.id+'：插件崩溃，已通知恢复栏');
+        scheduleActiveFlash();reportCrash('plugin');
+      });
       guest.on('render-process-gone',(_event,details)=>{
         if(details.reason!=='clean-exit')reportCrash('renderer');
       });
@@ -342,10 +345,8 @@ function start({ app, paths, settings, resource }) {
       attachLoginMemory(guest, (qq, zone, name, matched) => officialSessions.confirm(loginContext, qq, zone, name, matched, guest), log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && !loginContext.revoked && controller.hasPlayerModel(); },
         onRoleReset: () => {
-          if (roleActive && loginContext.remembered && !loginContext.revoked) {
-            loginContext.unverified.add(guest);
-            log('角色会话：等待重新确认');
-          }
+          if (roleActive) log(loginContext.unverified.has(guest) ?
+            '角色会话：等待重新确认' : '角色会话：游戏内页重置');
           resetRole();
         },
         onAuthenticated: (qq, zoneId) => {

@@ -69,3 +69,10 @@ test('a pending hall needs consent even when no child frame can be inspected',as
   assert.equal(await f.refresh(),'outer');
   assert.deepEqual(f.actions,['ask','ask','outer']);
 });
+
+test('ambiguous and cancelled refresh results are not page load failures',async()=>{
+  const f=setup();f.lost=true;
+  assert.equal(await f.refresh(),'uncertain');
+  f.frames.length=0;
+  assert.equal(await f.refresh(),'declined');
+});

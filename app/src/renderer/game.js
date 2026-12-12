@@ -469,6 +469,7 @@
         return;
       }
       tab._officialEntry = plan.entry;
+      tab._pendingConfirmation=plan.partition.startsWith('persist:official-');
       const webview = document.createElement('webview');
       webview.setAttribute('plugins', '');
       // 不设置 allowpopups，阻止 window.open 弹窗
@@ -546,7 +547,7 @@
       tab.recovery=window.createCrashRecovery({
         valid:()=>tabs.includes(tab) && tab._webview===webview && !tab._revoked,
         render:renderRecovery,
-        canAuto:()=>!webview.isCrashed(),
+        canAuto:()=>!webview.isCrashed() && !webview.getURL().startsWith('https://minigame.qq.com/'),
         reload:manual=>{
           if(manual && !webview.isCrashed()){
             if(tab.id!==activeTabId || tab._refreshPending)return;
@@ -555,9 +556,9 @@
             const started=tab._loadSerial;
             ipcRenderer.invoke('refresh-game',guestIdFor(tab)).then(result=>{
               if(!tabs.includes(tab)||tab._webview!==webview||tab._loadSerial!==started)return;
-              if(result==='cancel')setGameLoadError(tab,'当前页面已变化，请重新选择游戏标签后刷新。');
-              else if(result==='declined')setGameLoadError(tab,'已取消刷新大厅。');
-              else if(result!=='busy')watchGameLoad(tab);
+              if(result==='frame'||result==='outer')watchGameLoad(tab);
+              else if(result==='uncertain')tab.recovery.notice('未确认内页已刷新。请检查游戏画面，必要时再试。');
+              else if(result==='cancel')tab.recovery.notice('页面已变化，请重新选择标签后再试。');
             }).catch(()=>{
               if(tabs.includes(tab)&&tab._webview===webview)setGameLoadError(tab,'刷新失败，请稍后重试。');
             }).finally(()=>{tab._refreshPending=false;});
@@ -568,6 +569,7 @@
         }
       });
       webview.addEventListener('did-start-navigation',event=>{
+        if(event.isMainFrame && !event.isInPlace && plan.partition.startsWith('persist:official-'))tab._pendingConfirmation=true;
         if(event.isMainFrame && !event.isInPlace)tab.recovery.cancel();
       });
 
@@ -1407,6 +1409,7 @@
         const tab = tabs.find(t => t.id === activeTabId);
         if (tab?._webview && tab._officialEntry) {
           tab._pendingAccount = tab._account;
+          if(tab._webview.getAttribute('partition')?.startsWith('persist:official-'))tab._pendingConfirmation=true;
           ipcRenderer.invoke('open-official-login', guestIdFor(tab), tab._officialEntry)
             .catch(error => alert(error.message || '打开官方登录页失败'));
         }
