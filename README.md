@@ -7,7 +7,7 @@
 
 《火影忍者 Online》非官方桌面启动器，支持多账号分组、独立角色会话、自动日常和战斗回放。原版由依赖小黑开发，社区从 1.4.1 版起继续维护。
 
-**[下载最新正式补丁](https://github.com/WizLiang/EasyLauncher/releases/latest)** · [历史版本与更新记录](https://github.com/WizLiang/EasyLauncher/releases) · [反馈问题](https://github.com/WizLiang/EasyLauncher/issues)
+**[下载最新正式补丁](https://github.com/WizLiang/EasyLauncher/releases/latest)** · [历史版本与更新记录](https://github.com/WizLiang/EasyLauncher/releases) · [反馈问题](https://github.com/WizLiang/EasyLauncher/issues) · [仓库统计](https://github.com/WizLiang/EasyLauncher/actions/workflows/traffic.yml) · [统计说明](docs/traffic.md)
 
 需要自备 Windows x64 原版 1.4.1。发布页只提供累积补丁，可从原版或保留原版备份的旧补丁直接更新。
 
