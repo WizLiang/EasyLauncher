@@ -1,0 +1,80 @@
+'use strict';
+const fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Accounts } = require('../app/src/main/accounts');
+const { Vault } = require('../app/src/main/vault');
+const context = {window:{EasyWeeklyPower:require('../app/src/shared/weekly-power')}};
+vm.runInNewContext(fs.readFileSync(require.resolve('../app/src/renderer/account-cards'),'utf8'),context);
+const {groupHtml,findTab} = context.window.EasyAccountCards;
+const cards = [
+  {id:'a',qq:'123456789',zoneId:'1',groupId:'g',windowName:'alpha'},
+  {id:'b',qq:'123456789',zoneId:'2',groupId:'g',windowName:'Beta',pinned:true},
+  {id:'c',qq:'987654321',zoneId:'3',groupId:'h',zoneName:'三区',windowName:'<测试>'}
+];
+const groups = [{id:'g',name:'默认'},{id:'h',name:'日常'}];
+test('search expands matches without exposing hidden group launch or altering the source order', () => {
+  const view = search => groupHtml(groups,cards,new Map(),{search});
+  assert.ok(view('').indexOf('Beta') < view('').indexOf('alpha'));
+  assert.equal(cards[0].id,'a');
+  for (const search of ['三区','3区','９８７６','日常','测试']) {
+    const rendered = view(search);
+    assert.match(rendered,/&lt;测试&gt;/);
+    assert.match(rendered,/data-launch-group="h" disabled/);
+    assert.doesNotMatch(rendered,/alpha| hidden|<测试>/);
+  }
+  assert.match(view('beta'),/Beta/);
+  assert.match(view('unknown'),/没有匹配/);
+});
+test('reuse a live tab by confirmed role or pending target, never a different zone', () => {
+  const tab = {_account:cards[0]};
+  assert.equal(findTab([tab],cards[0]),tab);
+  assert.equal(findTab([{...tab,_chooseLogin:true}],cards[0]),undefined);
+  assert.equal(findTab([tab],cards[1]),undefined);
+  tab._identity={qq:'0123456789',zoneId:'2'};
+  assert.equal(findTab([tab],cards[0]),undefined);
+  assert.equal(findTab([tab],cards[1]),tab);
+  for (const key of ['_loadError','_revoked']) assert.equal(findTab([{...tab,[key]:true}],cards[1]),undefined);
+});
+test('batch moves are atomic and sanitized backups preserve pins and login dates only', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'library-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const file = path.join(dir,'accounts.enc');
+  const vault = new Vault(file, key=>key);
+  const a = new Accounts(vault,{format:4,accounts:cards,groups,passwords:{'123456789':'SECRET'}});
+  a.updateGroup('pin',{accountId:'a',pinned:true});
+  a.recordRole('123456789','1','一区');
+  const date = a.find('a').lastLoginAt;
+  assert.ok(date>0);
+  for (const ids of [['a','missing'],['a','a'],[]]) assert.throws(()=>a.updateGroup('moveMany',{groupId:'h',ids}));
+  assert.equal(a.find('a').groupId,'g');
+  a.updateGroup('moveMany',{groupId:'h',ids:['a','b']});
+  assert.ok(a.all().every(item=>item.groupId==='h'));
+  vault.backup();
+  const backup = path.join(dir,fs.readdirSync(dir).find(n=>n.endsWith('.bak')));
+  assert.doesNotMatch(JSON.stringify(vault.readEncrypted(backup)),/SECRET|browserPartition/);
+  fs.copyFileSync(backup,file);
+  const restored = new Accounts(vault,await vault.readForStartup(async()=>{}));
+  assert.equal(restored.find('a').lastLoginAt,date);
+  assert.equal(restored.find('a').pinned,true);
+  assert.deepEqual(restored.passwords,{});
+});
+
+test('remembered role reuse requires the bound session and respects re-login',()=>{
+  const {OfficialSessions}=require('../app/src/main/official-sessions');
+  const session={};
+  const sessions=new OfficialSessions({findZone:()=>({browserPartition:'bound'})},()=>session);
+  const ctx={unverified:new Set()};
+  sessions.live.set('bound',ctx);
+  const guests=[session,{}].map((session,id)=>({session,id,isDestroyed:()=>false}));
+  const tabs=guests.map(g=>({_identity:cards[0],_webview:{getWebContentsId:()=>g.id}}));
+  const card=()=>sessions.cardForWindow(cards[0],guests);
+  assert.equal(findTab([tabs[1]],card()),undefined);
+  assert.equal(findTab(tabs,card()),tabs[0]);
+  const snapshot=card();
+  ctx.unverified.add(1);
+  assert.equal(snapshot.pending,false);
+  assert.equal(card().pending,true);
+  assert.deepEqual(card().reusableGuests,[]);
+  assert.equal(findTab(tabs,card()),undefined);
+});

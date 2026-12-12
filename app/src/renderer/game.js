@@ -427,7 +427,9 @@
 
     function setGameLoadError(tab, message) {
       clearTimeout(tab._loadTimer);
+      const changed = !!tab._loadError !== !!message;
       tab._loadError = message;
+      if (changed && openSidebar === 'accounts') renderAccountSidebar();
       if (tab.id === activeTabId) renderGameLoadError();
     }
 
@@ -454,6 +456,7 @@
       if (!plan) { setGameLoadError(tab, '无法准备游戏入口，请关闭此标签后重试。'); return; }
       if (plan.chooseLogin) {
         tab._chooseLogin = true;
+        if (openSidebar === 'accounts') renderAccountSidebar();
         setGameLoadError(tab, '');
         return;
       }
@@ -573,6 +576,7 @@
       };
 
       tabs.push(tab);
+      if (openSidebar === 'accounts') renderAccountSidebar();
       createWebview(tab);
       switchTab(tab.id);
       renderTabs();
@@ -611,6 +615,7 @@
       }
 
       tabs.splice(idx, 1);
+      if (openSidebar === 'accounts') renderAccountSidebar();
 
       // 关闭最后一个标签后回到空白页，不再创建游戏进程。
       if (tabs.length === 0) {
@@ -972,11 +977,68 @@
       const prefix = account.qq.slice(0, 4);
       return account.zoneId ? prefix + '-' + account.zoneId + '区' : prefix;
     }
-    function renderAccountSidebar() {
-      accountListElement.innerHTML = window.EasyAccountCards.groupHtml(accountGroups, accounts, accountGroupCollapseOverrides);
-      document.getElementById('accountLaunchAll').disabled = accounts.length === 0;
-    }
     const accountListElement = document.getElementById('account-sidebar-list');
+    const accountSearch = document.getElementById('accountSearch');
+    const batchButton = document.getElementById('accountBatch');
+    const targets = document.getElementById('accountTargets');
+    let selectedCards = null;
+    function renderAccountSidebar() {
+      const search = accountSearch.value.trim();
+      if (selectedCards) {
+        for (const id of selectedCards) if (!accounts.some(a => a.id === id)) selectedCards.delete(id);
+      }
+      const focusedCard = document.activeElement?.dataset?.choose;
+      accountListElement.innerHTML = window.EasyAccountCards.groupHtml(accountGroups, accounts, accountGroupCollapseOverrides,
+        { tabs, search, selected:selectedCards });
+      if (focusedCard) {
+        const inputs = accountListElement.querySelectorAll('input[data-choose]');
+        Array.from(inputs).find(input => input.dataset.choose === focusedCard)?.focus({preventScroll:true});
+      }
+      document.getElementById('accountLaunchAll').disabled = !accounts.length || !!search || !!selectedCards;
+      batchButton.textContent = selectedCards ? '取消选择' : '批量移动';
+      targets.hidden = !selectedCards;
+      targets.replaceChildren();
+      if (!selectedCards) return;
+      targets.textContent = '已选 ' + selectedCards.size + ' 个角色，移动到';
+      for (const group of accountGroups) {
+        const button = document.createElement('button');
+        button.textContent = group.name;
+        button.className = 'account-sidebar-btn';
+        button.disabled = !selectedCards.size;
+        button.onclick = async () => {
+          const selection = selectedCards;
+          const ids = [...selection];
+          if (!window.confirm('将所选 ' + ids.length + ' 个角色移至「' + group.name + '」？')) return;
+          try {
+            await ipcRenderer.invoke('update-account-group','moveMany',{ids,groupId:group.id});
+            if (selectedCards === selection) {
+              selectedCards = null;
+              accountGroupCollapseOverrides.set(group.id,false);
+            }
+            window.gameAPI.getAccounts();
+          } catch (error) { accountGroupFailure(error); }
+        };
+        targets.appendChild(button);
+      }
+    }
+    accountSearch.oninput = renderAccountSidebar;
+    batchButton.onclick = () => { selectedCards = selectedCards ? null : new Set(); renderAccountSidebar(); };
+    accountListElement.addEventListener('change', event => {
+      const id = event.target.dataset.choose;
+      if (!id || !selectedCards) return;
+      selectedCards = new Set(selectedCards);
+      if (event.target.checked) selectedCards.add(id);
+      else selectedCards.delete(id);
+      renderAccountSidebar();
+    });
+    accountListElement.addEventListener('dragstart', event => {
+      const group = event.target.closest('.account-group');
+      if (selectedCards || accountSearch.value.trim() || (event.target.closest('.account-sidebar-item') &&
+          accounts.some(a => a.groupId === group?.dataset.groupId && a.pinned))) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
     function accountGroupFailure(error) {
       window.alert(error.message || '分组操作失败，请重试');
       window.gameAPI.getAccounts();
@@ -993,13 +1055,19 @@
       save: (_list, ids) => ipcRenderer.invoke('update-account-group', 'reorder', { ids }).catch(accountGroupFailure)
     });
     accountListElement.addEventListener('click', event => {
+      const pin = event.target.closest('[data-pin]');
+      if (pin) {
+        ipcRenderer.invoke('update-account-group','pin',{accountId:pin.dataset.pin,pinned:pin.getAttribute('aria-pressed') !== 'true'})
+          .catch(accountGroupFailure);
+        return;
+      }
       const launch = event.target.closest('[data-launch-group]');
       if (launch) window.gameAPI.launchAllAccounts(launch.dataset.launchGroup);
       const toggle = event.target.closest('[data-toggle-group]');
       if (!toggle) return;
       const groupId = toggle.dataset.toggleGroup;
       const closed = toggle.getAttribute('aria-expanded') === 'true';
-      accountGroupCollapseOverrides.set(groupId, closed);
+      if (!accountSearch.value.trim()) accountGroupCollapseOverrides.set(groupId, closed);
       toggle.setAttribute('aria-expanded', String(!closed));
       document.getElementById(toggle.getAttribute('aria-controls')).hidden = closed;
     });
@@ -1051,7 +1119,10 @@
         try {
           const destination = await ipcRenderer.invoke('resolve-account-zone', accountId, targetZone);
           if (!modal.isConnected) return;
-          const existing = tabs.find(tab => tab._account?.qq === destination.qq && tab._account?.zoneId === destination.zoneId && !tab._revoked && !tab._loadError);
+          if (destination.pending) throw Error('该角色正在重新登录，请确认角色后重试');
+          const existing = window.EasyAccountCards.findTab(tabs,destination);
+          if (existing) await checkAccountSwitch(destination,existing);
+          if (!modal.isConnected) return;
           close();
           if (existing) switchTab(existing.id);
           else addTab(accountTabName(destination), { ...destination, targetZone });
@@ -1499,8 +1570,20 @@
       }
     });
 
-    ipcRenderer.on('launch-account', (event, account) => {
-      // 主进程根据账号卡选择浏览器分区。
+    async function checkAccountSwitch(account,tab) {
+      const guestId = guestIdFor(tab);
+      if (guestId) await ipcRenderer.invoke('check-account-switch',account.id,account.qq,account.zoneId || '',guestId);
+      if (guestIdFor(tab) !== guestId || window.EasyAccountCards.findTab(tabs,account) !== tab)
+        throw Error('标签状态已变更，请重试');
+    }
+    ipcRenderer.on('launch-account', async (event, account) => {
+      if (account.pending) { accountGroupFailure(Error('该角色正在重新登录，请确认角色后重试')); return; }
+      const existing = window.EasyAccountCards.findTab(tabs,account);
+      if (existing) {
+        try { await checkAccountSwitch(account,existing); }
+        catch (error) { accountGroupFailure(error); return; }
+        switchTab(existing.id); setSidebar(null); return;
+      }
       addTab(accountTabName(account), account);
     });
 
@@ -1509,6 +1592,8 @@
       if (!tab) return;
       if (revoked) tab._revoked = true;
       tab._authenticated = !!identity;
+      tab._identity = identity || null;
+      if (openSidebar === 'accounts') renderAccountSidebar();
       if (guestId === activeGuestId()) refreshMapPlayers();
       if (!identity) return;
       const name = accountTabName(identity);

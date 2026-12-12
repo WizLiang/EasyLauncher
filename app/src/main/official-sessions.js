@@ -26,6 +26,19 @@ class OfficialSessions {
     return (remembered ? cutoff?.forgotten : cutoff?.removed) > serial;
   }
 
+  cardForWindow(card, guests) {
+    const qq = normalizeUin(card.qq);
+    const role = qq ? this.accounts.findZone(qq,card.zoneId) : this.accounts.find(card.id);
+    const partition = role?.browserPartition;
+    if (!partition || this.pendingUnlinks.has(partition)) return {...card,deviceRemembered:false};
+    const ctx = this.live.get(partition);
+    const pending = !!ctx?.unverified.size;
+    const reusableGuests = !ctx || ctx.revoked || pending ? [] : [...(guests || [])]
+      .filter(guest => !guest.isDestroyed() && guest.session === this.fromPartition(partition))
+      .map(guest => guest.id);
+    return {...card,deviceRemembered:true,reusableGuests,pending};
+  }
+
   prepare(owner, tabId, card, destination, mode, entry, requestSerial = this.serial) {
     if (typeof tabId !== 'string' || !/^tab-\d+-\d+$/.test(tabId)) throw new Error('游戏标签无效');
     const choices = this.choices.get(owner);
