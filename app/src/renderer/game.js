@@ -545,10 +545,13 @@
         render:renderRecovery,
         canAuto:()=>!webview.isCrashed(),
         reload:manual=>{
-          watchGameLoad(tab);
-          if(manual){
-            try{webview.reloadIgnoringCache();return;}catch{ /* fall back */ }
+          if(manual && !webview.isCrashed()){
+            ipcRenderer.invoke('refresh-game',guestIdFor(tab)).catch(()=>{
+              if(tabs.includes(tab)&&tab._webview===webview)setGameLoadError(tab,'刷新失败，请稍后重试。');
+            });
+            return;
           }
+          watchGameLoad(tab);
           webview.reload();
         }
       });
@@ -598,6 +601,7 @@
       if (idx === -1) return;
 
       const tab = tabs[idx];
+      if (tab._pendingConfirmation && !window.confirm('角色尚未重新确认。现在关闭会清除此角色记住的登录状态，仍要关闭吗？')) return;
       tab.recovery?.dispose();
       clearTimeout(tab._loadTimer);
       clearTimeout(tab._viewportLoadTimer);
@@ -615,7 +619,7 @@
         shopPanel.forget(guestIdFor(tab));
         try { tab._webview.stop(); } catch (e) {}
         try { tab._webview.removeAllListeners(); } catch (e) {}
-        try { tab._webview.src = 'about:blank'; } catch (e) {}
+        // Detach without starting another navigation during teardown.
         if (tab._webview.parentNode) {
           tab._webview.parentNode.removeChild(tab._webview);
         }
@@ -1353,7 +1357,7 @@
       btnMore.title = hint('更多', 'more');
       moreMenu.querySelector('[data-act="fullscreen"]').textContent = hint('全屏', 'fullscreen');
       const refreshKeys = [bindings.refresh, bindings['refresh-alternate']].filter(Boolean).join(' / ');
-      btnRefresh.title = '刷新（保留登录状态）' + (refreshKeys ? '（' + refreshKeys + '）' : '');
+      btnRefresh.title = '刷新游戏（可能需要重新登录）' + (refreshKeys ? '（' + refreshKeys + '）' : '');
       syncMuteLabel();
     }
     ipcRenderer.on('shortcuts-update', (_event, map) => updateShortcutHints(map));
@@ -1595,10 +1599,11 @@
       addTab(accountTabName(account), account);
     });
 
-    ipcRenderer.on('game-authenticated', (_event, guestId, identity, revoked) => {
+    ipcRenderer.on('game-authenticated', (_event, guestId, identity, revoked, pending) => {
       const tab = tabs.find(tab => guestIdFor(tab) === guestId);
       if (!tab) return;
       if (revoked) tab._revoked = true;
+      tab._pendingConfirmation = !!pending;
       tab._authenticated = !!identity;
       tab._identity = identity || null;
       if (openSidebar === 'accounts') renderAccountSidebar();
