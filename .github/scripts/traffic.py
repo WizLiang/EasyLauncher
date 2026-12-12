@@ -1,4 +1,3 @@
-# Adapted from WizLiang/LLaMA2-on-OpenLA500, .github/scripts/clone_history.py
 import csv
 import io
 import json
