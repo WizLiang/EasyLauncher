@@ -999,7 +999,7 @@
       render:state=>{
         progress.hidden=!state;
         if(!state)return;
-        progress.firstElementChild.textContent=(state.failed?'查询失败，继续可重试。':state.blocked?'入口加载超过 30 秒，检查或关闭卡住的标签后点继续。':'')+'已开 '+state.opened+' · 跳过 '+state.skipped+' · 等待 '+state.remaining;
+        progress.firstElementChild.textContent=(state.failed?'查询失败，继续可重试。':state.blocked?'入口加载超过 30 秒，检查或关闭卡住的标签后点继续。':'')+'已开 '+state.opened+' · 跳过 '+state.skipped+' · 等待 '+state.remaining+(state.pending?'。其中 '+state.pending+' 个待验证，确认角色后请单独启动。':'');
         pauseBatch.hidden=!state.remaining;
         pauseBatch.textContent=state.paused?'继续':'暂停';
         cancelBatch.textContent=state.remaining?'取消剩余':'收起';

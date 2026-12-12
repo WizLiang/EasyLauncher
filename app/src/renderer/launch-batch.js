@@ -3,7 +3,7 @@ window.createLaunchBatch = function({lookup,open,loading,render,clock=window}){
   let job;
   function show(){
     const {index,items,opened,paused}=job;
-    render({remaining:items.length-index,opened,skipped:index-opened,paused,failed:job.failed,blocked:job.blocked});
+    render({remaining:items.length-index,opened,skipped:index-opened,paused,pending:job.pending,failed:job.failed,blocked:job.blocked});
   }
   function schedule(ms){
     clock.clearTimeout(job.timer);
@@ -38,6 +38,7 @@ window.createLaunchBatch = function({lookup,open,loading,render,clock=window}){
     if(waiting(run))return;
     let opened=false;
     if(card && !card.pending && card.qq===item.qq && card.zoneId===item.zoneId)opened=!!open(card);
+    if(card?.pending && card.qq===item.qq && card.zoneId===item.zoneId)run.pending++;
     run.index++;
     if(opened){run.opened++;run.next=clock.Date.now()+run.interval;}
     show();
@@ -48,7 +49,7 @@ window.createLaunchBatch = function({lookup,open,loading,render,clock=window}){
     start(items,group,interval,limit){
       if(job)throw Error('还有启动批次未结束，请先完成或取消');
       if(!items.length)throw Error('当前分组没有可启动的角色');
-      job={items,group,interval,limit,opened:0,index:0,next:0,paused:false};
+      job={items,group,interval,limit,pending:0,opened:0,index:0,next:0,paused:false};
       show();step();
     },
     pause(){if(job){job.paused=!job.paused;job.failed=false;job.blocked=false;job.since=null;show();if(!job.paused)step();}},

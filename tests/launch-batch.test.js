@@ -44,3 +44,14 @@ test('a stalled entry pauses the batch without opening another tab',async()=>{
  assert.equal(last.paused,true);
  assert.equal(last.remaining,1);
 });
+
+test('pending verification is reported separately from other skipped cards',async()=>{
+ let last;
+ const batch=window.createLaunchBatch({clock:{Date},loading:()=>0,render:s=>{last=s;},
+  lookup:async()=>({id:1,pending:true}),open:()=>assert.fail()});
+ batch.start([{id:1}],null,3000,1);
+ await new Promise(r=>setImmediate(r));
+ assert.equal(last.pending,1);
+ assert.equal(last.skipped,1);
+ assert.equal(last.remaining,0);
+});
