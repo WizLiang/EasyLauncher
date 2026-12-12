@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { setFlashLocale } = require('./wine-compat');
-const { normalizeUin, gameLocation, IDENTITY, captureTicket } = require('./credentials');
+const { normalizeUin, gameLocation } = require('./credentials');
 const OFFICIAL = 'https://huoying.qq.com/';
 const QQGAME = 'https://minigame.qq.com/plat/social_hall/app_frame/?appid=10190';
 function isGameUrl(value) {
@@ -27,9 +27,9 @@ function configureRuntime(app, settings, resource) {
   else if (settings.get('forceGpu')) app.commandLine.appendSwitch('ignore-gpu-blacklist');
   app.userAgentFallback = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.141 Safari/537.36';
 }
-const COOKIE_NAMES = IDENTITY;
-function attachLoginMemory(guest, accounts, changed, log, expectedIdentity = () => null, options = {}) {
-  let timer, generation = 0, current = '', last = '', stopped = false;
+function attachLoginMemory(guest, confirmRole, log, options = {}) {
+  let timer, generation = 0, current = '', last = '', notified = '', stopped = false;
+  let gameFrame = '';
   const confirmLogin = options.confirmLogin || (() => false);
   const delay = options.delay === undefined ? 1500 : options.delay;
   const retryDelay = options.retryDelay === undefined ? 2000 : options.retryDelay;
@@ -42,25 +42,32 @@ function attachLoginMemory(guest, accounts, changed, log, expectedIdentity = () 
       if (!await confirmLogin()) return;
       if (!alive(token)) return;
       const u = new URL(url), zoneId = gameLocation(url).zone;
-      const cookies = (await guest.session.cookies.get({ url: 'https://game.huoying.qq.com/' })).filter(c => COOKIE_NAMES.has(c.name) && c.value && /(^|\.)qq\.com$/.test(c.domain.replace(/^\./, '')));
-      if (!alive(token)) return;
-      const scoped = cookies.slice().sort((a, b) => b.domain.length - a.domain.length);
-      const identity = scoped.find(c => c.name === 'uin') || scoped.find(c => IDENTITY.has(c.name));
-      const qq = normalizeUin(identity && identity.value), bound = expectedIdentity();
-      if (bound && ((normalizeUin(bound.qq) && normalizeUin(bound.qq) !== qq))) {
-        if (attempt === 0) log('登录 QQ 身份不符，未保存或覆盖账号');
-        return;
+      let qq = '';
+      for (const name of ['uin', 'p_uin', 'pt2gguin', 'luin', 'ptui_loginuin', 'fake_id']) {
+        const cookies = await guest.session.cookies.get({ url: 'https://game.huoying.qq.com/', name });
+        if (!alive(token)) return;
+        const identity = cookies.filter(c => c.name === name && /^\.?(?:game\.huoying\.|huoying\.)?qq\.com$/i.test(c.domain))
+          .sort((a, b) => b.domain.length - a.domain.length).find(c => normalizeUin(c.value));
+        if (identity) { qq = normalizeUin(identity.value); break; }
       }
       if (!qq || !await confirmLogin() || !alive(token)) return;
-      const ticket = captureTicket(url, qq, await guest.session.cookies.get({}));
-      if (!alive(token)) return;
-      if (options.onAuthenticated) options.onAuthenticated(qq, zoneId);
-      if (accounts.rememberLogin(qq, zoneId, u.searchParams.get('sServerName'), ticket, bound?.partition)) {
-        changed(); log(ticket ? '游戏登录已确认，已保存区服进服凭证' : '游戏登录已确认，已新增账号区服卡片');
+      const matched = () => {
+        const role = qq + '/' + zoneId;
+        if (notified === role) return;
+        if (options.onAuthenticated) options.onAuthenticated(qq, zoneId);
+        notified = role;
+      };
+      if (!confirmRole(qq, zoneId, u.searchParams.get('sServerName'), matched)) {
+        notified = '';
+        if (options.onRoleReset) options.onRoleReset();
+        last = url;
+        log('当前登录与账号卡不符，此标签的会话不会绑定到账号卡');
+        return;
       }
+      matched();
       last = url;
       if (options.onLoginSaved) options.onLoginSaved();
-    } catch (_) { log('保存账号或进服凭证失败'); }
+    } catch (_) { log('记录已登录的账号区服失败'); }
     finally {
       if (alive(token) && last !== url) {
         if (attempt + 1 < maxAttempts) timer = setTimeout(() => capture(url, token, attempt + 1), retryDelay);
@@ -69,16 +76,27 @@ function attachLoginMemory(guest, accounts, changed, log, expectedIdentity = () 
     }
   };
   const observe = url => {
-    if (!/^https:\/\/game\.huoying\.qq\.com\/main\.html(?:\?|$)/i.test(url) || url === last || url === current) return;
-    if (!gameLocation(url)) return;
+    if (url === current || !gameLocation(url)) return;
+    if (current && current !== url) {
+      last = ''; notified = '';
+      if (options.onRoleReset) options.onRoleReset();
+    }
     clearTimeout(timer); current = url; const token = ++generation;
     timer = setTimeout(() => capture(url, token, 0), delay);
   };
   // Subframe login redirects must not cancel the main game's capture attempt.
-  guest.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => {
-    if (isMainFrame && !inPlace) { generation++; current = ''; last = ''; clearTimeout(timer); }
+  guest.on('did-start-navigation', (_event, url, inPlace, isMainFrame, processId, frameId) => {
+    const leavingGame = gameFrame && gameFrame === processId + ':' + frameId;
+    if (!inPlace && (isMainFrame || leavingGame || gameLocation(url))) {
+      generation++; current = ''; last = ''; notified = ''; gameFrame = ''; clearTimeout(timer);
+      if (options.onRoleReset) options.onRoleReset();
+    }
   });
-  for (const name of ['did-navigate', 'did-navigate-in-page', 'did-frame-navigate']) guest.on(name, (_event, url) => observe(url));
+  for (const name of ['did-navigate', 'did-navigate-in-page']) guest.on(name, (_event, url) => observe(url));
+  guest.on('did-frame-navigate', (_event, url, _code, _status, _isMain, processId, frameId) => {
+    if (gameLocation(url) && Number.isInteger(processId) && Number.isInteger(frameId)) gameFrame = processId + ':' + frameId;
+    observe(url);
+  });
   guest.once('destroyed', () => { stopped = true; generation++; clearTimeout(timer); });
 }
 module.exports = { OFFICIAL, QQGAME, isGameUrl, configureRuntime, attachLoginMemory };

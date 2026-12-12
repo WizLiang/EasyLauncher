@@ -9,10 +9,10 @@ const BossKey = require('./boss-key');
 const { GameRenderScale } = require('./game-render-scale');
 const { AudioVolume } = require('./audio-volume');
 const { Vault, protectWindows } = require('./vault');
-const { prepareTicket, normalizeUin } = require('./credentials');
+const { OfficialSessions } = require('./official-sessions');
 const { Accounts } = require('./accounts');
 const { resolveAccountZone } = require('./account-zones');
-const { isTemporaryGamePartition, listQqPartitions, clearSessionAuthCookies, clearRestoredGameCookies, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
+const { listAccountPartitions, clearRestoredGameSessions, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
 const { SpeedControl } = require('./speed');
 const ForegroundScheduler = require('./foreground-scheduler');
 const { FlashQuality } = require('./flash-quality');
@@ -39,7 +39,6 @@ function start({ app, paths, settings, resource }) {
   const renderer = name => path.join(__dirname, '../renderer', name);
   const preload = path.join(__dirname, '../preload/bridge.js');
   let launcher = null, tray = null, trayMenu = null, accounts, speed, scheduler, videoCache, requestRouter;
-  let windowSlot = 0;
   function publishAudioSetting(key, value) {
     if (key === 'audioVolume') {
       audioVolume.setVolume(value);
@@ -52,6 +51,8 @@ function start({ app, paths, settings, resource }) {
   const guests = new Map();
   const selectedGuests = new Map();
   const visibleGuests = new WeakMap();
+  const loginContexts = new WeakMap();
+  const hostGeneration = new WeakMap();
   let recorder;
   let updateCheck, updateShown = false;
   const activeGuest = () => {
@@ -99,9 +100,7 @@ function start({ app, paths, settings, resource }) {
     controller.mapPlayersWork = work;
     work.catch(error => log('屏蔽其他玩家：' + error.message));
   }
-  const sessionIdentities = new WeakMap();
-  const temporaryGameSessions = new WeakSet();
-  const preparingSessions = new WeakMap();
+  let officialSessions;
   const forwardedEscape = new Set();
   const hosts = new Set();
   const systemIcons=new (require('./system-icons').SystemIcons)(nativeTheme,resource);
@@ -133,129 +132,12 @@ function start({ app, paths, settings, resource }) {
   const updateTheme = () => { for (const win of hosts) if (!win.isDestroyed()) win.setBackgroundColor(THEMES[themeId()].winBg); broadcast('theme-update', colors()); if (trayMenu) trayMenu.refresh(); };
   nativeTheme.on('updated', updateTheme);
   app.once('will-quit', () => nativeTheme.removeListener('updated', updateTheme));
-  const EXPIRY_RETRY_MS = 60 * 1000;
-  const deferredSessionClears = new Map();
-  const qqClearGenerations = new Map();
-  const isSessionActive = ses => [...guests.values()].some(set => [...set].some(g => !g.isDestroyed() && g.session === ses));
-  let partitionRetryTimer = null;
-  function bumpQqGeneration(qq) {
-    const next = (qqClearGenerations.get(qq) || 0) + 1;
-    qqClearGenerations.set(qq, next);
-    return next;
-  }
-  function schedulePartitionClearRetry() {
-    if (quitting || !accounts || partitionRetryTimer || !accounts.pendingPartitionOwners.length) return;
-    partitionRetryTimer = setTimeout(() => {
-      partitionRetryTimer = null;
-      if (quitting || !accounts) return;
-      for (const qq of [...accounts.pendingPartitionOwners]) {
-        purgeQqPartitions(qq).catch(() => log('重试清理账号分区登录态失败'));
-      }
-    }, EXPIRY_RETRY_MS);
-    partitionRetryTimer.unref?.();
-  }
-  async function purgeQqPartitions(qq, expectedGen) {
-    const normalized = normalizeUin(qq);
-    if (!normalized) return;
-    const gen = expectedGen !== undefined ? expectedGen : bumpQqGeneration(normalized);
-    if (qqClearGenerations.get(normalized) !== gen) return;
-    let partitions;
-    try {
-      const knownZones = accounts ? accounts.items.filter(a => normalizeUin(a.qq) === normalized).map(a => a.zoneId) : [];
-      partitions = await listQqPartitions(paths.profile, normalized, knownZones);
-    } catch (_) {
-      log('枚举待清理账号分区失败，稍后重试');
-      schedulePartitionClearRetry();
-      return;
-    }
-    let allCleared = true;
-    let hadFailure = false;
-    for (const partition of partitions) {
-      const ses = session.fromPartition(partition);
-      const clearTask = (preparingSessions.get(ses) || Promise.resolve()).catch(() => {}).then(async () => {
-        if (qqClearGenerations.get(normalized) !== gen) return;
-        if (!accounts.shouldClearPartition(normalized, partition)) {
-          deferredSessionClears.delete(ses);
-          return;
-        }
-        if (isSessionActive(ses)) {
-          deferredSessionClears.set(ses, { qq: normalized, gen });
-          allCleared = false;
-          return;
-        }
-        await clearSessionAuthCookies(ses);
-        const deferred = deferredSessionClears.get(ses);
-        if (deferred && deferred.qq === normalized && deferred.gen === gen) {
-          deferredSessionClears.delete(ses);
-        }
-      });
-      preparingSessions.set(ses, clearTask);
-      try {
-        await clearTask;
-      } catch (_) {
-        allCleared = false;
-        hadFailure = true;
-        log('清理账号分区登录态失败，稍后重试');
-      } finally {
-        if (preparingSessions.get(ses) === clearTask) preparingSessions.delete(ses);
-      }
-    }
-    if (allCleared && qqClearGenerations.get(normalized) === gen && accounts) {
-      try {
-        accounts.acknowledgeClear(normalized);
-      } catch (_) {
-        hadFailure = true;
-      }
-    }
-    if (hadFailure) schedulePartitionClearRetry();
-  }
-  let credentialExpiryTimer = null;
-  let purgeBroadcastPending = false;
-  function scheduleCredentialExpiry(overrideDelayMs) {
-    clearTimeout(credentialExpiryTimer);
-    credentialExpiryTimer = null;
-    if (quitting || !accounts) return;
-    let delayMs = overrideDelayMs;
-    if (delayMs === undefined) {
-      let nextDeadline = 0;
-      try {
-        nextDeadline = accounts.nextLoginExpiry();
-      } catch (_) {
-        log('检查登录凭证到期时间失败，稍后重试');
-        delayMs = EXPIRY_RETRY_MS;
-      }
-      if (delayMs === undefined) {
-        if (!nextDeadline) return;
-        delayMs = Math.min(Math.max(1000, Math.ceil(nextDeadline * 1000 - Date.now()) + 250), 2147483647);
-      }
-    }
-    credentialExpiryTimer = setTimeout(() => {
-      if (quitting || !accounts) return;
-      try {
-        const purged = accounts.purgeExpiredLogins();
-        if (!purged.length) scheduleCredentialExpiry();
-      } catch (_) {
-        log('自动清除到期登录凭证失败，稍后重试');
-        scheduleCredentialExpiry(EXPIRY_RETRY_MS);
-      }
-    }, delayMs);
-    credentialExpiryTimer.unref?.();
-  }
-  function schedulePurgeBroadcast() {
-    if (purgeBroadcastPending) return;
-    purgeBroadcastPending = true;
-    queueMicrotask(() => {
-      purgeBroadcastPending = false;
-      if (quitting || !accounts) return;
-      try { changed(); } catch (_) { log('刷新已清除凭证状态失败'); }
-    });
-  }
-  app.once('will-quit', () => {
-    clearTimeout(credentialExpiryTimer);
-    clearTimeout(partitionRetryTimer);
-  });
+  app.once('will-quit', () => clearTimeout(officialSessions?.retry));
   const publishCards = () => easyplusplusControl.publish(paths.root, easyplusplusControl.catalog(accounts));
-  const changed = () => { publishCards(); scheduleCredentialExpiry(); broadcast('accounts-changed'); };
+  const changed = () => {
+    try { publishCards(); } catch (_) { log('刷新账号目录失败'); }
+    broadcast('accounts-changed');
+  };
   const cardView = a => a || null;
   function trusted(event) { return hosts.has(BrowserWindow.fromWebContents(event.sender)); }
   function failure(event, error) {
@@ -287,7 +169,11 @@ function start({ app, paths, settings, resource }) {
     win.webContents.on('new-window', e => e.preventDefault());
     if (game) win.once('ready-to-show', () => win.show());
     win.once('closed', () => hosts.delete(win));
-    win.webContents.on('render-process-gone', () => log('界面渲染进程已退出'));
+    win.webContents.on('render-process-gone', () => {
+      hostGeneration.set(win, (hostGeneration.get(win) || 0) + 1);
+      officialSessions?.cancel(win);
+      log('界面渲染进程已退出');
+    });
     return win;
   }
   function showLauncher() {
@@ -325,7 +211,6 @@ function start({ app, paths, settings, resource }) {
   function createGame(account = null, dedicatedLayout = false) {
     audioVolume.start();
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize;
-    const slot = ++windowSlot;
     const url = settings.get('gameEntry') === 'qqgame' ? QQGAME : OFFICIAL;
     const chrome=viewport.chrome(dedicatedLayout);
     const extraHeight=chrome.top+chrome.bottom,extraWidth=chrome.left+chrome.right;
@@ -333,8 +218,9 @@ function start({ app, paths, settings, resource }) {
     const win = makeWindow({ width, height:Math.round((width-extraWidth)*9/16)+extraHeight, minWidth:640, minHeight:dedicatedLayout?404:360+extraHeight, game:true });
     games.add(win); guests.set(win, new Set());
     shortcuts(win.webContents, win);
+    win.once('closed', () => officialSessions.cancel(win));
     win.webContents.on('will-attach-webview', (event, preferences, params) => {
-      if (!/^https?:\/\//i.test(params.src || '')) { event.preventDefault(); return; }
+      if (!officialSessions.authorize(win, params.partition, params.src)) { event.preventDefault(); return; }
       preferences.nodeIntegration = false; preferences.nodeIntegrationInSubFrames = false;
       preferences.enableRemoteModule = false; preferences.sandbox = false;
       // Flash preloads patch the main world before the game's embed is constructed. No Node APIs are exposed.
@@ -347,12 +233,31 @@ function start({ app, paths, settings, resource }) {
         dedicated?'auto':settings.get('renderWidth')).zoom;
     });
     win.webContents.on('did-attach-webview', (_event, guest) => {
+      let roleActive = false;
+      function resetRole() {
+        if (loginContext.revoked && !win.isDestroyed() && !guest.isDestroyed()) {
+          win.webContents.send('game-authenticated', guest.id, null, true);
+        }
+        if (!roleActive) return;
+        roleActive = false;
+        const controller = visibilityControllers.get(guest);
+        if (controller) {
+          controller.resetRole();
+          controller.dailyProfileReady = controller.dailyQueue.unbindProfile();
+          controller.dailyProfileReady.catch(() => log('停止旧角色的日常队列失败'));
+        }
+        if (!loginContext.revoked && !win.isDestroyed() && !guest.isDestroyed()) win.webContents.send('game-authenticated', guest.id, null);
+      }
+      const loginContext = officialSessions.attach(win, guest.session, resetRole);
+      if (!loginContext) { guest.destroy(); return; }
+      loginContexts.set(guest, loginContext);
       const set = guests.get(win); set.add(guest);
       guest.setAudioMuted(true);
       const pageHost = url => {
         try { return new URL(url).hostname || '无主机名'; } catch (_) { return '无主机名'; }
       };
       guest.on('did-start-navigation', (_event, url, inPage, isMainFrame) => {
+        if (isMainFrame && !inPage && loginContext.remembered) loginContext.unverified.add(guest);
         if (isMainFrame && !inPage) log(`游戏标签 ${guest.id}：开始加载 ${pageHost(url)}`);
       });
       guest.on('did-frame-navigate', (_event, url, status, _text, isMainFrame) => {
@@ -363,23 +268,9 @@ function start({ app, paths, settings, resource }) {
         log(`游戏标签 ${guest.id}：${isMainFrame ? '主页面' : '内嵌页面'}加载失败 ${pageHost(url)} ${description} (${code})`);
       });
       requestRouter.attach(guest.session);
-      const guestSession = guest.session;
       guest.once('destroyed', () => {
         set.delete(guest);
-        if (temporaryGameSessions.has(guestSession)) {
-          Promise.all([guestSession.clearStorageData(), guestSession.clearCache()])
-            .catch(error => log('清理临时游戏会话失败：' + error.message));
-        } else {
-          const deferred = deferredSessionClears.get(guestSession);
-          if (deferred && !isSessionActive(guestSession)) {
-            if (qqClearGenerations.get(deferred.qq) === deferred.gen) {
-              purgeQqPartitions(deferred.qq, deferred.gen)
-                .catch(error => log('清理账号分区登录态失败：' + error.message));
-            } else {
-              deferredSessionClears.delete(guestSession);
-            }
-          }
-        }
+        officialSessions.release(loginContext, resetRole, guest);
         if (selectedGuests.get(win) === guest.id) selectedGuests.delete(win);
         if (fpsGuests.get(win) === guest) syncFpsMonitor(win);
         scheduler?.schedule();
@@ -430,9 +321,11 @@ function start({ app, paths, settings, resource }) {
       replayController.battleReplays=new (require('./battle-replay-capture').BattleReplayCapture)(replayController,replayStore,()=>settings.get('battleReplayCapture'),log);
       guest.once('destroyed', () => qualityControllers.delete(guest));
       guest.once('destroyed', () => visibilityControllers.delete(guest));
-      attachLoginMemory(guest, accounts, changed, log, () => sessionIdentities.get(guest.session), {
-        confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && controller.hasAuthenticatedPlayer(); },
+      attachLoginMemory(guest, (qq, zone, name, matched) => officialSessions.confirm(loginContext, qq, zone, name, matched, guest), log, {
+        confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && !loginContext.revoked && controller.hasPlayerModel(); },
+        onRoleReset: resetRole,
         onAuthenticated: (qq, zoneId) => {
+          roleActive = true;
           const card = accounts.findZone(qq, zoneId);
           const controller=visibilityControllers.get(guest);
           if(controller){
@@ -442,15 +335,15 @@ function start({ app, paths, settings, resource }) {
               try { controller.bindMerchantPreference(qq, zoneId, merchantPotions.get(key), enabled => merchantPotions.set(key, enabled)); }
               catch (_) { log('商人体力药水：读取角色勾选状态失败'); }
             }
-            controller.dailyProfileReady=Promise.resolve().then(()=>{
+            controller.confirmLogin();
+            controller.dailyProfileReady=(async()=>{
               dailyPlans=dailyPlans || new (require('./daily-plans').DailyPlans)(path.join(paths.root,'daily-plans.json'));
               return controller.dailyQueue.bindProfile(dailyPlans,dailyPlans.key(qq,zoneId));
-            });
+            })();
             controller.dailyProfileReady.catch(error=>log('自动日常配置加载失败：'+error.message));
           }
           if (!win.isDestroyed()) win.webContents.send('game-authenticated', guest.id, { qq, zoneId, windowName: card?.windowName });
-        },
-        onLoginSaved: () => visibilityControllers.get(guest)?.confirmLogin()
+        }
       });
       guest.on('render-process-gone', (_event, details) => {
         log(`游戏标签 ${guest.id}：渲染进程退出 ${details.reason} (${details.exitCode})`);
@@ -459,7 +352,7 @@ function start({ app, paths, settings, resource }) {
     });
     win.webContents.once('did-finish-load', () => {
       win.webContents.send('game-info', { game: { name: 'EasyLauncher', url }, development, accounts: accounts.all(), groups: accounts.groups, account:cardView(account),
-        windowSlot: slot, flashQuality: settings.get('flashQuality'), renderWidth:settings.get('renderWidth'), easyPlusPlusMode:easyplusplus.usesLayout(win), tabDisplayMode: settings.get('tabDisplayMode'), shortcuts: settings.get('shortcuts'), operationRecording: settings.get('operationRecording'), dailyTasks: settings.get('dailyTasks'), meowQuizAssist: settings.get('meowQuizAssist'), shopAutoPurchase: settings.get('shopAutoPurchase'), isolateMapPlayers: settings.get('isolateMapPlayers') });
+        flashQuality: settings.get('flashQuality'), renderWidth:settings.get('renderWidth'), easyPlusPlusMode:easyplusplus.usesLayout(win), tabDisplayMode: settings.get('tabDisplayMode'), shortcuts: settings.get('shortcuts'), operationRecording: settings.get('operationRecording'), dailyTasks: settings.get('dailyTasks'), meowQuizAssist: settings.get('meowQuizAssist'), shopAutoPurchase: settings.get('shopAutoPurchase'), isolateMapPlayers: settings.get('isolateMapPlayers') });
       win.webContents.send('theme-update', colors());
       sendSpeeds();
       win.webContents.send('mute-update', settings.get('muted'));
@@ -711,7 +604,7 @@ function start({ app, paths, settings, resource }) {
       if (action === 'stop') return queue.stop();
       if (!controller.hasAuthenticatedPlayer()) throw new Error('请先进入游戏');
       requireMeowIdle(controller);
-      return queue.start(payload?.expectedId);
+      return queue.start(payload?.expectedId,payload?.expectedRevision);
     });
     handle('meow-quiz', async (event, action, id) => {
       const win = BrowserWindow.fromWebContents(event.sender);
@@ -870,9 +763,9 @@ function start({ app, paths, settings, resource }) {
       accounts.save(data);sendAccounts(event);changed();
     });
     on('remove-account', (event, id) => {
-      const orphanedQq = accounts.remove(id);
-      if (orphanedQq) purgeQqPartitions(orphanedQq).catch(() => log('清理已删账号分区登录态失败'));
-      sendAccounts(event); changed();
+      officialSessions.forget(accounts.find(id), true);
+      officialSessions.drain();
+      sendAccounts(event);
     });
     handle('reorder-accounts', (_event, ids) => { accounts.reorder(ids); changed(); return accounts.all(); });
     handle('update-account-group', (_event, action, data) => {
@@ -894,7 +787,7 @@ function start({ app, paths, settings, resource }) {
           item('删除分组', 'delete', id, accounts.groups.length > 1 && !accounts.all().some(account => account.groupId === id)),
           { type: 'separator' }, item('新增分组', 'create')
         ] : card ? [
-          item('进入该 QQ 的其他区服', 'other-zone', undefined, accounts.pick(id).loginSaved),
+          item('进入该 QQ 的其他区服', 'other-zone'),
           { label: '更改卡片分组', enabled: accounts.groups.length > 1,
             submenu: accounts.groups.map(entry => item(entry.name.replace(/&/g, '&&'), 'move', entry.id, entry.id !== card.groupId)) }
         ] : [item('新增分组', 'create')];
@@ -904,63 +797,48 @@ function start({ app, paths, settings, resource }) {
     handle('resolve-account-zone', async (event, accountId, target) => {
       if (!games.has(BrowserWindow.fromWebContents(event.sender))) throw new Error('请在游戏窗口操作');
       const account = accounts.pick(accountId);
-      if (!account?.loginSaved) throw new Error('请先用此 QQ 登录任一区服');
+      if (!account) throw new Error('账号卡不存在');
       const zone = await resolveAccountZone(target);
       return { ...account, ...zone, windowName: accounts.findZone(account.qq, zone.zoneId)?.windowName || '' };
     });
     on('set-account-zone', (_event, id, zone) => { accounts.setZone(id, zone); changed(); });
     on('launch-account-window', (event, payload) => {
       const a = accounts.pick(payload.accountId, payload.zoneId);
-      if (a?.loginSaved) event.reply('launch-account', a);
+      if (a) event.reply('launch-account', a);
     });
     on('launch-all-accounts-window', (event, groupId) => {
       for (const account of accounts.all()) {
-        if (account.loginSaved && (groupId === undefined || account.groupId === groupId)) event.reply('launch-account', account);
+        if (groupId === undefined || account.groupId === groupId) event.reply('launch-account', account);
       }
     });
-    handle('prepare-account', async (event, partition, accountId, target) => {
-      if (!games.has(BrowserWindow.fromWebContents(event.sender))) return null;
-      let fallback = settings.get('gameEntry') === 'qqgame' ? QQGAME : OFFICIAL;
-      if (!accountId && isTemporaryGamePartition(partition)) temporaryGameSessions.add(session.fromPartition(partition));
-      const account = accounts.find(accountId);
-      if (target && !accounts.pick(accountId)?.loginSaved) throw new Error('此 QQ 的登录凭证已清除，请先重新登录');
-      if (!account) return { url: fallback, fallback };
-      const qq = normalizeUin(account.qq);
-      const destination = target ? await resolveAccountZone(target) : account;
-      const expectedPartition = qq && /^\d{1,8}$/.test(destination.zoneId) ? 'persist:qq-' + qq + '-zone-' + destination.zoneId : null;
-      if (target && (!expectedPartition || partition !== expectedPartition)) throw new Error('目标区服已变化，请重新选择');
-      if (partition !== expectedPartition && !/^tab-\d+-[\w-]+$/.test(partition || '')) return { url: fallback, fallback };
-      const ses = session.fromPartition(partition);
-      sessionIdentities.set(ses, { qq, partition });
-      const prepare = (preparingSessions.get(ses) || Promise.resolve()).catch(() => {}).then(() => {
-        const current = accounts.find(accountId);
-        if (!current || current.qq !== account.qq || current.zoneId !== account.zoneId) return { url: fallback };
-        // A second tab of the same role may already be using this partition.
-        // Preserve the cookies of that live session.
-        const inUse = isSessionActive(ses);
-        const ticket = accounts.loginFor(current.qq);
-        if (target && ticket?.entry?.source === 'qqgame') fallback = QQGAME;
-        else if (target && ticket?.entry?.source === 'website') fallback = OFFICIAL;
-        return prepareTicket(ses, target ? { ...current, ...destination } : current, ticket, fallback, inUse);
-      });
-      preparingSessions.set(ses, prepare);
-      try { return { ...await prepare, fallback }; }
-      finally { if (preparingSessions.get(ses) === prepare) preparingSessions.delete(ses); }
+    handle('prepare-account', async (event, tabId, accountId, target, mode) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!games.has(win)) throw new Error('请在游戏窗口操作');
+      const generation = hostGeneration.get(win);
+      const requestSerial = officialSessions.serial;
+      const destination = target ? await resolveAccountZone(target) : null;
+      if (win.isDestroyed() || hostGeneration.get(win) !== generation) throw new Error('游戏窗口已关闭或重新加载');
+      const card = accountId ? accounts.find(accountId) : null;
+      if ((accountId || target) && !card) throw new Error('账号卡不存在');
+      const entry = settings.get('gameEntry') === 'qqgame' ? QQGAME : OFFICIAL;
+      return officialSessions.prepare(win, tabId, card, destination || card, mode, entry, requestSerial);
+    });
+    on('cancel-account-tab', (event, tabId) => officialSessions.cancel(BrowserWindow.fromWebContents(event.sender), tabId));
+    handle('open-official-login', async (event, id, entry) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const guest = [...(guests.get(win) || [])].find(item => !item.isDestroyed() && item.id === id);
+      const ctx = guest && loginContexts.get(guest);
+      if (!ctx || ![OFFICIAL, QQGAME].includes(entry)) throw new Error('请先选择游戏标签');
+      if (ctx.revoked) throw new Error('此标签的登录已撤销，请关闭标签，从原账号卡重新打开。');
+      if (ctx.remembered) ctx.unverified.add(guest);
+      await guest.loadURL(entry);
     });
     handle('clear-login-environment', async (_event, id, zone) => {
-      const cleared = accounts.clearLogin(id, zone);
-      if (!cleared) return false;
-      if (typeof cleared === 'string') {
-        await purgeQqPartitions(cleared).catch(() => log('清理账号分区登录态失败'));
-      }
-      changed(); return true;
-    });
-    on('reject-account-login', (event, id, revision) => {
-      const rejectedQq = games.has(BrowserWindow.fromWebContents(event.sender)) && accounts.rejectLogin(id, revision);
-      if (rejectedQq) {
-        purgeQqPartitions(rejectedQq).catch(() => log('清理失效分区登录态失败'));
-        changed();
-      }
+      const card = accounts.find(id);
+      if (!card || (zone && card.zoneId !== String(zone))) return false;
+      officialSessions.forget(card, false);
+      await officialSessions.drain();
+      return true;
     });
     on('get-config', (event, key) => event.reply('config-result', settings.get(key)));
     on('set-config', (event, key, value) => {
@@ -1069,23 +947,9 @@ function start({ app, paths, settings, resource }) {
     requestRouter = new RequestRouter(videoCache);
     const dpapi = resource('native', 'easy-dpapi.exe');
     const vault = new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi));
-    const saved = await vault.readForStartup(() => clearRestoredGameCookies(paths.profile, name => session.fromPartition(name)));
-    accounts = new Accounts(
-      vault,
-      () => false,
-      {
-        onPurge: qqs => {
-          log('本地登录凭证已满 5 天保留期，已自动清除');
-          for (const qq of qqs) {
-            purgeQqPartitions(qq).catch(() => log('自动清理到期分区登录态失败'));
-          }
-          schedulePurgeBroadcast();
-        },
-        onLoginSaved: qq => {
-          if (accounts.pendingPartitionOwners.includes(qq)) purgeQqPartitions(qq).catch(() => schedulePartitionClearRetry());
-        }
-      }, saved
-    );
+    const saved = await vault.readForStartup(() => clearRestoredGameSessions(paths.profile, name => session.fromPartition(name)));
+    accounts = new Accounts(vault, saved, await listAccountPartitions(paths.profile));
+    officialSessions = new OfficialSessions(accounts, name => session.fromPartition(name), changed, log, paths.profile);
     try {
       const backups = vault.sanitizeMigrationBackups();
       if (backups.sanitized) log('已清理历史账号迁移备份中的登录凭证及密码');
@@ -1097,16 +961,8 @@ function start({ app, paths, settings, resource }) {
       log('检查历史账号迁移备份失败');
       dialog.showMessageBoxSync({ type: 'warning', message: '无法检查历史账号迁移备份', detail: '旧备份可能仍包含登录凭证或密码，请妥善保管。' });
     }
-    if (accounts.initialPurgedQQs.length) {
-      log('已自动清除超过 5 天保留期的本地登录凭证');
-    }
-    if (accounts.pendingPartitionOwners.length) {
-      for (const qq of [...accounts.pendingPartitionOwners]) {
-        await purgeQqPartitions(qq).catch(() => log('自动清理待处理分区登录态失败'));
-      }
-    }
+    await officialSessions.drain();
     publishCards();
-    scheduleCredentialExpiry();
     speed = new SpeedControl(app, resource, paths.temp, log);
     speed.mode=settings.get('speedMode');speed.onUpdate=sendSpeeds;
     scheduler=new ForegroundScheduler(app,speed,activeGuest,log);
@@ -1116,7 +972,7 @@ function start({ app, paths, settings, resource }) {
       if (command.type === 'catalog') return { cards };
       if (command.type === 'open-card') {
         const card = cards.find(item => item.id === command.id);
-        if (!card || !card.available) throw new Error('角色卡不存在或没有保存的登录状态');
+        if (!card) throw new Error('角色卡不存在');
         return commandGame({ type: 'open-card', account: accounts.pick(card.id) });
       }
       if (command.type === 'select-tab' && Number.isInteger(command.index) && command.index >= 1 && command.index <= 9) {

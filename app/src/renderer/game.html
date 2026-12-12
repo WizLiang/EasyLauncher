@@ -39,6 +39,7 @@
       <div class="menu-backdrop" id="moreBackdrop"></div>
       <div class="menu-popover" id="moreMenu">
         <div class="mi" data-act="tabmode" id="miTabMode">标签栏：顶栏</div>
+        <div class="mi" data-act="official-login">打开官方登录页</div>
         <div class="mi" data-act="replays">战斗录像</div>
         <div class="mi" data-act="fps" id="miFps">显示帧率</div>
         <div class="mi" data-act="meow-quiz" id="miMeowQuiz" hidden>喵问答辅助</div>
@@ -56,6 +57,11 @@
   </div>
 
   <div class="webview-wrap" id="container"><div class="empty-game" id="empty-game"><button type="button" id="empty-game-add" aria-label="新建游戏标签" title="新建游戏标签" disabled><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button></div>
+    <section id="login-choice" class="game-load-error login-choice" aria-label="登录方式" hidden>
+      <p>请选择怎样在本机登录。</p>
+      <button type="button" data-mode="temporary">仅本次登录</button>
+      <button type="button" data-mode="remember">记住此设备</button>
+    </section>
     <p id="game-load-error" class="game-load-error" role="status" hidden></p>
     <span id="game-fps" title="Flash 舞台每秒执行的帧数" hidden>— FPS</span>
   </div>
@@ -72,7 +78,7 @@
   <div class="account-sidebar" id="account-sidebar">
     <div class="account-sidebar-header">
       <h3>账号列表</h3>
-      <button class="account-sidebar-btn account-sidebar-launch-all" id="accountLaunchAll" title="启动已保存凭证的账号" disabled>一键启动</button>
+      <button class="account-sidebar-btn account-sidebar-launch-all" id="accountLaunchAll" title="打开全部账号卡" disabled>一键启动</button>
     </div>
     <div class="account-sidebar-list" id="account-sidebar-list"></div>
   </div>

@@ -132,7 +132,6 @@
     let accountGroups = [];
     const accountGroupCollapseOverrides = new Map();
     let currentGame = null;
-    let windowSlot = 1;   // 由主进程 game-info 下发：本窗口的会话槽位（避免多窗口共用同一 partition）
     let renderWidth = 'auto';
     let easyPlusPlusMode = false;
     function setEasyPlusPlusMode(enabled) {
@@ -222,11 +221,10 @@
       launchAllAccounts: function(groupId) {
         ipcRenderer.send('launch-all-accounts-window', groupId);
       },
-      // 在加载页面前准备账号的进服凭证。
-      prepareAccount: function(partition, accountId, targetZone) {
-        return ipcRenderer.invoke('prepare-account', partition, accountId, targetZone);
+      prepareAccount: function(tabId, accountId, targetZone, mode) {
+        return ipcRenderer.invoke('prepare-account', tabId, accountId, targetZone, mode);
       },
-      // 清除同一个 QQ 的共享凭证。
+      // 忘记该账号卡的浏览器会话。
       clearLoginEnvironment: function(accountId, zoneId) {
         return ipcRenderer.invoke('clear-login-environment', accountId, zoneId || '');
       },
@@ -307,36 +305,6 @@
     function escapeHtml(str) {
       if (!str) return '';
       return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    }
-
-    // 会话分区（决定 Cookie / localStorage → 登录态）：
-    //  - 已知账号（从账号管理启动）：按 QQ 和区服隔离 Flash 进程，凭证仍按 QQ 恢复
-    //  - 手动登录：每个新标签使用独立分区
-    function computePartition(tab, account) {
-      const acc = account || tab._pendingAccount;
-      if (acc && /^\d{5,12}$/.test(acc.qq) && /^\d{1,8}$/.test(acc.zoneId)) {
-        return 'persist:qq-' + acc.qq + '-zone-' + acc.zoneId;
-      }
-      if (acc) return 'tab-' + windowSlot + '-' + tab.id;
-      return 'game-' + windowSlot + '-' + tab._tabSlot + '-' + tab.id;
-    }
-
-    // 分区在标签创建时定好（存 tab._partition），之后不再随重新编号变化
-    function getPartition(tab) {
-      return tab._partition || computePartition(tab);
-    }
-
-    // 标签槽位：取当前最小的空闲槽位，关标签时释放。
-    // 用「空闲槽位」而不是 tab.index，避免关掉标签后重新编号导致新标签与存活标签撞分区。
-    const usedTabSlots = {};
-    function allocTabSlot() {
-      let n = 1;
-      while (usedTabSlots[n]) n++;
-      usedTabSlots[n] = true;
-      return n;
-    }
-    function freeTabSlot(n) {
-      if (n) delete usedTabSlots[n];
     }
 
     // Limit background page scheduling; do not suspend Flash or change its multiplier.
@@ -428,8 +396,20 @@
       }
     }
 
+    const loginChoice = document.getElementById('login-choice');
+    loginChoice.addEventListener('click', event => {
+      const mode = event.target.closest('button')?.dataset.mode;
+      const tab = tabs.find(t => t.id === activeTabId);
+      if (!mode || !tab?._chooseLogin) return;
+      tab._chooseLogin = false;
+      createWebview(tab, mode);
+    });
     function renderGameLoadError() {
-      const message = tabs.find(tab => tab.id === activeTabId)?._loadError;
+      const tab = tabs.find(t => t.id === activeTabId);
+      loginChoice.hidden = !tab?._chooseLogin;
+      const zone = tab?._account?.zoneName || (tab?._account?.zoneId ? tab._account.zoneId + ' 区' : '');
+      loginChoice.querySelector('p').textContent = zone ? '请在官方页面登录并选择 ' + zone + '。' : '请选择怎样在本机登录。';
+      const message = tab?._loadError;
       gameLoadError.textContent = message || '';
       gameLoadError.hidden = !message;
     }
@@ -448,24 +428,29 @@
     }
 
     // 创建 webview
-    async function createWebview(tab) {
+    async function createWebview(tab, mode) {
       watchGameLoad(tab);
       const pending = tab._pendingAccount;
       let plan;
-      try { plan = await window.gameAPI.prepareAccount(getPartition(tab), pending?.id, pending?.targetZone); }
+      try { plan = await window.gameAPI.prepareAccount(tab.id, pending?.id, pending?.targetZone, mode); }
       catch (error) {
-        if (tabs.includes(tab) && pending?.targetZone) {
+        if (tabs.includes(tab)) {
           setGameLoadError(tab, error.message.replace(/^Error invoking remote method '[^']+': Error: /, ''));
           return;
         }
       }
-      if (tabs.indexOf(tab) < 0) return;
+      if (!tabs.includes(tab)) { ipcRenderer.send('cancel-account-tab', tab.id); return; }
       if (!plan) { setGameLoadError(tab, '无法准备游戏入口，请关闭此标签后重试。'); return; }
-      let revision = plan.revision;
+      if (plan.chooseLogin) {
+        tab._chooseLogin = true;
+        setGameLoadError(tab, '');
+        return;
+      }
+      tab._officialEntry = plan.entry;
       const webview = document.createElement('webview');
       webview.setAttribute('plugins', '');
       // 不设置 allowpopups，阻止 window.open 弹窗
-      webview.setAttribute('partition', getPartition(tab));
+      webview.setAttribute('partition', plan.partition);
       // nativeWindowOpen=no 阻止原生窗口打开
       webview.setAttribute('webpreferences', 'allowRunningInsecureContent=yes,webSecurity=no,nativeWindowOpen=no,backgroundThrottling=no');
       webview.src = plan.url;
@@ -495,14 +480,6 @@
         if (e.httpResponseCode >= 400) {
           setGameLoadError(tab, `游戏入口返回 HTTP ${e.httpResponseCode}，可以尝试刷新。`);
         } else setGameLoadError(tab, '');
-        const host = new URL(e.url).hostname;
-        if (revision && /^(?:(?:[a-z0-9-]+\.)*ptlogin2|login|qlogin)\.qq\.com$/i.test(host)) {
-          if (!pending.targetZone) ipcRenderer.send('reject-account-login', pending.id, revision);
-          revision = null;
-          watchGameLoad(tab);
-          try { webview.loadURL(plan.fallback); } catch (_) {}
-          return;
-        }
         tryPendingInject(tab);
       });
 
@@ -585,9 +562,6 @@
       };
 
       tabs.push(tab);
-      // 槽位 + 分区名都在创建时确定一次，之后 removeTab 的重新编号不再影响它们
-      tab._tabSlot = allocTabSlot();
-      tab._partition = computePartition(tab, account);
       createWebview(tab);
       switchTab(tab.id);
       renderTabs();
@@ -611,9 +585,7 @@
         tab._injectTimer = null;
       }
 
-      // 释放槽位，供后续新建标签复用（不会与存活标签撞分区）
-      freeTabSlot(tab._tabSlot);
-      tab._tabSlot = null;
+      ipcRenderer.send('cancel-account-tab', tab.id);
 
       // 移除 webview：先显式停掉并清监听，促使 guest 与 Flash 插件进程及时回收
       if (tab._webview) {
@@ -989,17 +961,9 @@
       const prefix = account.qq.slice(0, 4);
       return account.zoneId ? prefix + '-' + account.zoneId + '区' : prefix;
     }
-    let accountExpiryTimer;
     function renderAccountSidebar() {
-      const now = Date.now();
       accountListElement.innerHTML = window.EasyAccountCards.groupHtml(accountGroups, accounts, accountGroupCollapseOverrides);
-      document.getElementById('accountLaunchAll').disabled = !accounts.some(account => account.loginSaved);
-      clearTimeout(accountExpiryTimer);
-      const deadlines = accounts.filter(account => account.loginSaved)
-        .map(account => account.loginExpiresAt * 1000).filter(deadline => deadline > now);
-      if (deadlines.length) {
-        accountExpiryTimer = setTimeout(renderAccountSidebar, Math.min(Math.min(...deadlines) - now + 1, 2147483647));
-      }
+      document.getElementById('accountLaunchAll').disabled = accounts.length === 0;
     }
     const accountListElement = document.getElementById('account-sidebar-list');
     function accountGroupFailure(error) {
@@ -1076,7 +1040,7 @@
         try {
           const destination = await ipcRenderer.invoke('resolve-account-zone', accountId, targetZone);
           if (!modal.isConnected) return;
-          const existing = tabs.find(tab => tab._partition === computePartition(tab, destination) && !tab._loadError);
+          const existing = tabs.find(tab => tab._account?.qq === destination.qq && tab._account?.zoneId === destination.zoneId && !tab._revoked && !tab._loadError);
           close();
           if (existing) switchTab(existing.id);
           else addTab(accountTabName(destination), { ...destination, targetZone });
@@ -1295,6 +1259,7 @@
 
     function openMoreMenu() {
       closeSpeedMenu();
+      moreMenu.querySelector('[data-act="official-login"]').hidden = !tabs.find(t => t.id === activeTabId)?._webview;
       moreMenu.classList.add('open');
       moreBackdrop.classList.add('open');
     }
@@ -1316,7 +1281,14 @@
       if (!mi) return;
       const act = mi.dataset.act;
       closeMoreMenu();
-      if (act === 'tabmode') {
+      if (act === 'official-login') {
+        const tab = tabs.find(t => t.id === activeTabId);
+        if (tab?._webview && tab._officialEntry) {
+          tab._pendingAccount = tab._account;
+          ipcRenderer.invoke('open-official-login', guestIdFor(tab), tab._officialEntry)
+            .catch(error => alert(error.message || '打开官方登录页失败'));
+        }
+      } else if (act === 'tabmode') {
         ipcRenderer.invoke('set-setting', 'tabDisplayMode', tabDisplayMode === 'sidebar' ? 'taskbar' : 'sidebar')
           .catch(() => alert('标签栏设置保存失败，请重试'));
       } else if (act === 'meow-quiz' && !miMeowQuiz.hidden) {
@@ -1376,9 +1348,9 @@
 
       if (target.dataset.clearCredId || target.closest('[data-clear-cred-id]')) {
         const btn = target.dataset.clearCredId ? target : target.closest('[data-clear-cred-id]');
-        if (!window.confirm('清除该 QQ 的登录凭证？这个 QQ 下的所有区服卡片都会变为未保存凭证。')) return;
+        if (!window.confirm('忘记此账号卡在本机的登录状态？已打开的标签关闭后将清理浏览器数据，手工保存的密码会保留。')) return;
         window.gameAPI.clearLoginEnvironment(btn.dataset.clearCredId, btn.dataset.clearZone || '')
-          .catch(error => window.alert(error.message || '清除进服凭证失败'));
+          .catch(error => window.alert(error.message || '清理浏览器会话失败'));
         return;
       }
 
@@ -1416,7 +1388,7 @@
       renderAccountSidebar();
     });
 
-    // 主进程保存凭证后通知刷新账号栏
+    // 账号资料变更后刷新侧栏
     ipcRenderer.on('accounts-changed', () => {
       try { window.gameAPI.getAccounts(); } catch (e) {}
     });
@@ -1452,7 +1424,6 @@
       shopPanel.setEnabled(data.shopAutoPurchase !== false);
       updateShortcutHints(data.shortcuts);
       setTabDisplayMode(data.tabDisplayMode);
-      windowSlot = data.windowSlot || 1;
       currentGame = data.game;
       accounts = data.accounts || [];
       accountGroups = data.groups || [];
@@ -1497,15 +1468,17 @@
     });
 
     ipcRenderer.on('launch-account', (event, account) => {
-      // 只传卡片信息；共享 QQ 登录态由主进程按卡片 ID 恢复。
+      // 主进程根据账号卡选择浏览器分区。
       addTab(accountTabName(account), account);
     });
 
-    ipcRenderer.on('game-authenticated', (_event, guestId, identity) => {
+    ipcRenderer.on('game-authenticated', (_event, guestId, identity, revoked) => {
       const tab = tabs.find(tab => guestIdFor(tab) === guestId);
       if (!tab) return;
-      tab._authenticated = true;
+      if (revoked) tab._revoked = true;
+      tab._authenticated = !!identity;
       if (guestId === activeGuestId()) refreshMapPlayers();
+      if (!identity) return;
       const name = accountTabName(identity);
       if (tab.name === name) return;
       tab.name = name;

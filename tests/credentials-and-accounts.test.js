@@ -1,55 +1,107 @@
 'use strict';
-
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { EventEmitter } = require('events');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {
-  MAX_CREDENTIAL_TTL,
-  normalizeUin,
-  gameLocation,
-  isSelection,
-  isQQGameHall,
-  captureTicket,
-  sharedTicket,
-  applyTicket
-} = require('../app/src/main/credentials');
+const { normalizeUin, gameLocation, isSelection, isQQGameHall } = require('../app/src/main/credentials');
 const { Accounts } = require('../app/src/main/accounts');
 const { Vault } = require('../app/src/main/vault');
-const { listQqPartitions, clearSessionAuthCookies, clearRestoredGameCookies } = require('../app/src/main/game-partitions');
+const { OfficialSessions } = require('../app/src/main/official-sessions');
+const { listAccountPartitions, clearRestoredGameSessions } = require('../app/src/main/game-partitions');
+const { attachLoginMemory, OFFICIAL } = require('../app/src/main/game-runtime');
+const DAY = 86400;
+const qq = '123456789';
+const group = { id: 'g', name: '日常组' };
+const card = { id: 'a', qq, zoneId: '1', groupId: 'g', windowName: '角色备注' };
 
-const DAY = 24 * 60 * 60;
-
-function createMemoryVault(initialValue = { format: 4, accounts: [], passwords: {}, qqLogins: {}, groups: [{ id: 'default', name: '默认分组' }] }) {
-  let state = JSON.parse(JSON.stringify(initialValue));
-  return {
-    read() {
-      return JSON.parse(JSON.stringify(state));
-    },
-    write(next) {
-      state = JSON.parse(JSON.stringify(next));
-    },
-    backup() {}
-  };
+function buildOfficial7DayTicket(qq, zone, now, suffix) {
+  return { url: 'https://game.huoying.qq.com/main.html?sServerID=' + zone, skey: 'TEST_' + suffix,
+    cookies: [{ name: 'access_token', value: 'TEST_' + suffix, expirationDate: now + 7 * DAY }], savedAt: now };
 }
-
-function buildOfficial7DayTicket(qq, zone, baseTime, tokenSuffix = '1') {
-  const sevenDaysLater = baseTime + 7 * DAY;
-  return captureTicket(
-    `https://game.huoying.qq.com/main.html?sFrom=qqgame&sServerID=${zone}&iUseQQConnect=1`,
-    qq,
-    [
-      { name: 'skey', value: '@skey_' + tokenSuffix, domain: '.huoying.qq.com' },
-      { name: 'uin', value: 'o0' + qq.padStart(10, '0'), domain: '.qq.com', expirationDate: sevenDaysLater },
-      { name: 'openid', value: 'OPENID_' + tokenSuffix, domain: '.huoying.qq.com', expirationDate: sevenDaysLater },
-      { name: 'access_token', value: 'TOKEN_' + tokenSuffix, domain: '.huoying.qq.com', expirationDate: sevenDaysLater }
-    ]
-  );
+function memory(initial = []) {
+  let data = initial;
+  return { read: () => structuredClone(data), write: next => { data = structuredClone(next); } };
 }
+function fixture(saved = [], disk = []) {
+  const vault = memory(saved);
+  const accounts = new Accounts(vault, saved, disk);
+  const profiles = new Map(), erased = [];
+  function fromPartition(name) {
+    if (!profiles.has(name)) profiles.set(name, { async clearStorageData() { erased.push(name); }, async clearCache() {} });
+    return profiles.get(name);
+  }
+  const sessions = new OfficialSessions(accounts, fromPartition, () => {}, () => {});
+  let counter = 0;
+  function open(mode, role, owner = {}, resetRole) {
+    const plan = sessions.prepare(owner, 'tab-1000-' + (++counter), role, role, mode, OFFICIAL);
+    assert.ok(sessions.authorize(owner, plan.partition, plan.url));
+    assert.equal(sessions.authorize(owner, plan.partition, plan.url), false);
+    return { plan, ctx: sessions.attach(owner, fromPartition(plan.partition), resetRole) };
+  }
+  return { accounts, sessions, vault, erased, profiles, fromPartition, open };
+}
+test('editing a legacy card preserves its original password key and remembered session', async () => {
+  const legacyQq = '0' + qq;
+  const f = fixture({ format:4, accounts:[{...card, qq:legacyQq}], groups:[group], passwords:{[legacyQq]:'manual'} });
+  const tab = f.open('remember', f.accounts.find(card.id));
+  assert.ok(f.sessions.confirm(tab.ctx, qq, '1', '一区'));
+  await f.sessions.release(tab.ctx);
+  f.accounts.save({id:card.id, windowName:'新备注'});
+  const restart = fixture(f.vault.read(), [tab.plan.partition]);
+  assert.equal(restart.accounts.find(card.id).browserPartition, tab.plan.partition);
+  assert.equal(restart.accounts.pick(card.id).qqPwd, 'manual');
+  restart.accounts.save({id:card.id, qq, password:'edited'});
+  assert.deepEqual(restart.accounts.passwords, {[legacyQq]:'edited'});
+  restart.accounts.save({id:card.id, zoneId:'2'});
+  assert.equal(restart.accounts.find(card.id).browserPartition, undefined);
+});
 
-test('MAX_CREDENTIAL_TTL is strictly 5 days (432000 seconds)', () => {
-  assert.equal(MAX_CREDENTIAL_TTL, 5 * DAY);
+test('forgetting a shared role stops the other tab’s gift timer without navigation', async () => {
+  const { PlayerVisibility } = require('../app/src/main/player-visibility');
+  const { OnlineGifts } = require('../app/src/main/online-gifts');
+  const f = fixture(), first = f.open('remember', card);
+  f.sessions.confirm(first.ctx, qq, '1', '一区');
+  const role = f.accounts.findZone(qq, '1');
+  const controller = Object.create(PlayerVisibility.prototype);
+  controller.readyContexts = new Set([1]);
+  controller.revision = 0;
+  controller.onlineGifts = new OnlineGifts({}, () => [], () => {});
+  for (const key of ['festivalGifts','fairyActivity','sealedNinja','teamDungeon','abundance','ninjaQuiz',
+    'survival','rankedBattle','arena','befall','wanted','escort','weekendPursuit','trusteeship','dailyQueue','meowQuiz']) {
+    controller[key] = {stop() {}};
+  }
+  controller.onlineGiftsEnabled = () => true;
+  controller.festivalGiftsEnabled = controller.fairyActivityEnabled = () => false;
+  controller.startPolling = () => {};
+  const reset = () => controller.resetRole();
+  const second = f.open(undefined, role, {}, reset);
+  let stopTargets, failures = 0;
+  controller.log = () => { failures++; };
+  controller.contents = {isDestroyed: () => false};
+  controller.trusteeship.stop = async () => { throw Error('detached'); };
+  controller.teamDungeon.stop = () => { stopTargets = [...controller.readyContexts]; };
+  controller.confirmLogin();
+  try {
+    assert.ok(controller.onlineGifts.timer);
+    f.sessions.forget(role, false);
+    assert.equal(controller.onlineGifts.timer, null);
+    assert.equal(controller.onlineGifts.active, false);
+    assert.equal(controller.loginConfirmed, false);
+    assert.deepEqual(stopTargets, [1]);
+    assert.equal(controller.readyContexts.size, 0);
+    await Promise.resolve();
+    assert.equal(failures, 1);
+    controller.readyContexts.add(2);
+    assert.ok(controller.hasPlayerModel());
+    assert.equal(controller.hasAuthenticatedPlayer(), false);
+    assert.equal(f.sessions.confirm(second.ctx, qq, '1', '一区', () => controller.confirmLogin()), false);
+  } finally {
+    controller.onlineGifts.stop();
+    await f.sessions.release(second.ctx, reset);
+    await f.sessions.release(first.ctx);
+  }
 });
 
 test('normalizeUin strips leading o and zeros for valid QQ numbers', () => {
@@ -73,334 +125,399 @@ test('URL validators recognize official selection, QQ Game Hall, and game main U
   assert.equal(isQQGameHall('https://minigame.qq.com/plat/social_hall/app_frame/?appid=99999'), false);
 });
 
-test('Accounts caps 7-day official credentials to 5 days, prevents renewal with same token, and physically purges on expiry', () => {
-  let currentNow = 1_800_000_000;
-  const purgedHistory = [];
-  const vault = createMemoryVault();
-  const accounts = new Accounts(vault, () => false, {
-    now: () => currentNow,
-    onPurge: qqs => purgedHistory.push(...qqs)
-  });
 
-  const created = accounts.save({ qq: '123456789', zoneId: '10', zoneName: '木叶十区', windowName: '主号' });
-  assert.equal(created.loginStatus, 'missing');
-
-  // 1. 首次登录：腾讯签发 7 天 Cookie，但本地保留上限封顶在 5 天
-  const ticket1 = buildOfficial7DayTicket('123456789', '10', currentNow, 'A');
-  assert.ok(sharedTicket(ticket1, '10'));
-  assert.equal(accounts.rememberLogin('123456789', '10', '木叶十区', ticket1), true);
-
-  const expectedDeadline = currentNow + 5 * DAY;
-  assert.equal(accounts.pick(created.id).loginSaved, true);
-  assert.equal(accounts.pick(created.id).loginExpiresAt, expectedDeadline);
-  assert.equal(accounts.nextLoginExpiry(), expectedDeadline);
-
-  // 2. 第 3 天用同一套已保存凭证进服或进新服：绝不能顺延 savedAt 绕过 5 天上限
-  currentNow += 3 * DAY;
-  assert.equal(accounts.rememberLogin('123456789', '10', '木叶十区', ticket1), true);
-  assert.equal(accounts.pick(created.id).loginExpiresAt, expectedDeadline);
-
-  // 3. 满 5 天整：自动从加密 vault 物理删除 qqLogins 并触发分区清理回调
-  currentNow = expectedDeadline;
-  const cardAfter5Days = accounts.pick(created.id);
-  assert.equal(cardAfter5Days.loginSaved, false);
-  assert.equal(cardAfter5Days.loginStatus, 'missing');
-  assert.deepEqual(vault.read().qqLogins, {});
-  assert.deepEqual(purgedHistory, ['123456789']);
-
-  // 4. 残留标签页若试图再次回写已被清除的旧 token，必须拒绝保存
-  assert.equal(accounts.rememberLogin('123456789', '10', '木叶十区', ticket1), false);
-  assert.equal(accounts.pick(created.id).loginSaved, false);
-
-  // 5. 用户重新扫码/登录拿到全新 token，才重新开启新的 5 天周期
-  const ticket2 = buildOfficial7DayTicket('123456789', '10', currentNow, 'B');
-  assert.equal(accounts.rememberLogin('123456789', '10', '木叶十区', ticket2), true);
-  assert.equal(accounts.pick(created.id).loginSaved, true);
-  assert.equal(accounts.pick(created.id).loginExpiresAt, currentNow + 5 * DAY);
-});
-
-test('applyTicket caps injected persistent cookie expirationDate to 5-day deadline and refuses expired tickets', async () => {
-  const baseTime = 1_800_000_000;
-  const raw = sharedTicket(buildOfficial7DayTicket('123456789', '10', baseTime, 'CAP'), '10');
-  const savedTicket = { ...raw, savedAt: baseTime, revision: 'rev1' };
-
-  const writtenCookies = [];
-  const mockSession = {
-    cookies: {
-      async set(details) {
-        writtenCookies.push(details);
-      }
-    }
-  };
-
-  const ok = await applyTicket(mockSession, savedTicket, '123456789', baseTime + DAY);
-  assert.equal(ok, true);
-  const persistent = writtenCookies.filter(c => c.expirationDate !== undefined);
-  assert.ok(persistent.length > 0);
-  for (const cookie of persistent) {
-    assert.ok(cookie.expirationDate <= baseTime + 5 * DAY);
+test('all supported account formats drop reusable QR tickets, preserve roles and manually entered passwords', () => {
+  const secret = 'TEST_SCAN_SECRET';
+  const base = { ...card, lastZoneId: '2', credentials: {
+    1: { zone_name: '一区', token: secret }, 2: { zone_name: '二区', cookie: secret }
+  }, qqPwd: 'MANUAL_ONLY', directLogin: { skey: secret }, ticket: secret };
+  for (const format of [1, 2, 3, 4]) {
+    const saved = format === 1 ? [base] : { format, groups: [group], accounts: [base],
+      qqLogins: { [qq]: { cookies: [secret] } }, passwords: { [qq]: 'MANUAL_ONLY' },
+      logins: { [qq]: secret }, sessionHistory: { [qq]: { [secret]: {} } } };
+    const f = fixture(saved);
+    const roles = f.accounts.all();
+    assert.deepEqual(roles.map(a => [a.zoneId, a.zoneName, a.windowName, a.qqPwd]),
+      [['2', '二区', '角色备注', 'MANUAL_ONLY'], ['1', '一区', '角色备注', 'MANUAL_ONLY']]);
+    assert.equal(roles[0].id, card.id);
+    if (format !== 1) assert.deepEqual(f.accounts.groups, [group]);
+    const output = f.vault.read();
+    assert.doesNotMatch(JSON.stringify(output), /TEST_SCAN_SECRET|sessionHistory|qqLogins|directLogin|credentials|savedAt/);
+    const restart = new Accounts({ read: () => output, write: () => assert.fail('repeat migration') });
+    assert.deepEqual(restart.all(), roles);
+    restart.vault = f.vault;
+    restart.save({ id: card.id, password: 'MANUAL_EDIT' });
+    assert.ok(restart.all().every(a => a.qqPwd === 'MANUAL_EDIT'));
+    restart.save({ id: card.id, password: '' });
+    assert.ok(restart.all().every(a => a.qqPwd === ''));
   }
-
-  // 满 5 天后拒绝注入任何 Cookie
-  writtenCookies.length = 0;
-  const expiredOk = await applyTicket(mockSession, savedTicket, '123456789', baseTime + 5 * DAY);
-  assert.equal(expiredOk, false);
-  assert.equal(writtenCookies.length, 0);
 });
 
-test('Startup purges already-expired logins and stamps legacy logins without savedAt', () => {
-  const now = 1_800_500_000;
-  const expiredRaw = sharedTicket(buildOfficial7DayTicket('11111111', '1', now - 6 * DAY, 'OLD'), '1');
-  const legacyRaw = sharedTicket(buildOfficial7DayTicket('22222222', '2', now - DAY, 'LEG'), '2');
+test('migration clears all legacy QQ profiles once, irrespective of old deadlines and protected zones', async () => {
+  const p = z => 'persist:qq-' + qq + '-zone-' + z;
+  const input = { format: 4, groups: [group], accounts: [1, 2, 3].map(n => ({ ...card, id: String(n), zoneId: String(n) })),
+    qqLogins: { [qq]: { savedAt: 1, protectedZones: ['1'] } }, pendingClears: [qq],
+    partitionDeadlines: { [p(1)]: 100, [p(2)]: 0, [p(3)]: Date.now() / 1000 + DAY } };
+  const legacy = [p(1), p(2), p(3), p('default')];
+  const f = fixture(input, legacy);
+  await f.sessions.drain();
+  assert.deepEqual(f.erased.sort(), legacy);
+  assert.equal(f.accounts.pick('1').deviceRemembered, false);
+  assert.equal(f.accounts.pick('2').deviceRemembered, false);
+  assert.deepEqual(f.vault.read().pendingPartitions, []);
+  const cleaned = fixture(f.vault.read(), legacy);
+  await cleaned.sessions.drain();
+  assert.deepEqual(cleaned.erased, []);
+  const other = fixture({ ...input, pendingClears: [], qqLogins: {}, partitionDeadlines: { [p(2)]: 1 } }, [p(2)]);
+  assert.equal(other.accounts.pick('2').deviceRemembered, false);
+  assert.deepEqual(other.accounts.pendingPartitions, [p(2)]);
+  const oldCard = other.accounts.find('2');
+  assert.deepEqual(other.sessions.prepare({}, 'tab-2-2', oldCard, oldCard, undefined, OFFICIAL), {chooseLogin: true});
+  const remembered = other.open('remember', oldCard);
+  assert.notEqual(remembered.plan.partition, p(2));
+  assert.equal(remembered.plan.url, OFFICIAL);
+  assert.ok(other.sessions.confirm(remembered.ctx, qq, '2', '二区'));
+  await other.sessions.release(remembered.ctx);
+  const restarted = fixture(other.vault.read(), [p(2), remembered.plan.partition]);
+  assert.equal(restarted.accounts.find('2').browserPartition, remembered.plan.partition);
+  const oldPreview = fixture({format:4, nativeSessions:1, accounts:[{...card, browserPartition:p(1)}]}, [p(1)]);
+  assert.equal(oldPreview.accounts.pick(card.id).deviceRemembered, false);
+  assert.deepEqual(oldPreview.accounts.pendingPartitions, [p(1)]);
+});
 
-  const vault = createMemoryVault({
-    format: 4,
-    accounts: [
-      { id: 'c1', qq: '11111111', zoneId: '1', lastZoneId: '1', zoneName: '一区', groupId: 'default' },
-      { id: 'c2', qq: '22222222', zoneId: '2', lastZoneId: '2', zoneName: '二区', groupId: 'default' }
-    ],
-    passwords: {},
-    qqLogins: {
-      '11111111': { ...expiredRaw, savedAt: now - 6 * DAY, revision: 'r1' },
-      '22222222': { ...legacyRaw, revision: 'r2' }
-    },
-    groups: [{ id: 'default', name: '默认分组' }]
+test('temporary tabs are isolated, always open, preserve card data and never persist their browser partition', async () => {
+  const f = fixture();
+  const a = f.open('temporary'), b = f.open('temporary');
+  assert.notEqual(a.plan.partition, b.plan.partition);
+  assert.ok(!a.plan.partition.startsWith('persist:'));
+  assert.ok(f.sessions.confirm(a.ctx, qq, '1', '一区'));
+  const role = f.accounts.items[0];
+  f.accounts.save({ id: role.id, password: 'MANUAL_ONLY' });
+  assert.equal(f.accounts.pick(role.id).deviceRemembered, false);
+  assert.deepEqual(f.sessions.prepare({}, 'tab-300-1', role, role, undefined, OFFICIAL), { chooseLogin: true });
+  assert.doesNotMatch(JSON.stringify(f.vault.read()), /guest-|persist:/);
+  await f.sessions.release(a.ctx);
+  assert.deepEqual(f.erased, [a.plan.partition]);
+  assert.equal(f.accounts.pick(role.id).qqPwd, 'MANUAL_ONLY');
+});
+
+test('remembered role survives restart, has its own partition, and clearing waits for last tab', async () => {
+  const f = fixture();
+  const a = f.open('remember');
+  assert.ok(f.sessions.confirm(a.ctx, qq, '1', '一区'));
+  f.accounts.save({ id: f.accounts.items[0].id, password: 'MANUAL_ONLY' });
+  const b = f.open('remember');
+  assert.ok(f.sessions.confirm(b.ctx, qq, '2', '二区'));
+  assert.notEqual(a.plan.partition, b.plan.partition);
+  await f.sessions.release(a.ctx);
+  await f.sessions.release(b.ctx);
+  const restart = fixture(f.vault.read(), [a.plan.partition, b.plan.partition]);
+  const role = restart.accounts.findZone(qq, '1');
+  const first = restart.open(undefined, role), second = restart.open(undefined, role);
+  assert.equal(first.plan.partition, a.plan.partition);
+  assert.equal(second.plan.partition, a.plan.partition);
+  assert.equal(gameLocation(first.plan.url).zone, '1');
+  restart.sessions.forget(role, false);
+  assert.equal(restart.sessions.confirm(first.ctx, qq, '1', '一区'), false);
+  await restart.sessions.drain();
+  restart.sessions.release(first.ctx);
+  assert.deepEqual(restart.erased, []);
+  restart.sessions.release(second.ctx);
+  await restart.sessions.drain();
+  assert.deepEqual(restart.erased, [a.plan.partition]);
+  assert.equal(restart.accounts.pick(role.id).qqPwd, 'MANUAL_ONLY');
+  assert.equal(restart.accounts.findZone(qq, '2').browserPartition, b.plan.partition);
+});
+
+test('wrong identity, pending tabs and failed clearing cannot resurrect a forgotten login', async () => {
+  const f = fixture();
+  const a = f.open('remember');
+  f.sessions.confirm(a.ctx, qq, '1', '一区');
+  const guest = f.open('remember');
+  const old = f.accounts.findZone(qq, '1');
+  assert.equal(f.sessions.confirm(a.ctx, '987654321', '1', '一区'), false);
+  assert.equal(f.accounts.items.length, 1);
+  assert.equal(f.accounts.pick(old.id).deviceRemembered, false);
+  f.sessions.forget(old, true);
+  assert.equal(f.sessions.confirm(guest.ctx, qq, '1', '一区'), false);
+  assert.equal(f.accounts.items.length, 0);
+  f.fromPartition(a.plan.partition).clearStorageData = async () => { throw Error('interrupted'); };
+  f.sessions.release(a.ctx);
+  f.sessions.release(guest.ctx);
+  await f.sessions.drain();
+  assert.deepEqual(f.accounts.pendingPartitions, [a.plan.partition]);
+  clearTimeout(f.sessions.retry);
+  const restart = fixture(f.vault.read(), [a.plan.partition]);
+  await restart.sessions.drain();
+  assert.deepEqual(restart.erased, [a.plan.partition]);
+});
+
+test('cancelled or crashed remember choice is cleaned while unauthorized guests cannot attach', async () => {
+  const f = fixture();
+  const owner = {};
+  const plan = f.sessions.prepare(owner, 'tab-100-1', null, null, 'remember', OFFICIAL);
+  assert.equal(f.sessions.authorize({}, plan.partition, plan.url), false);
+  assert.equal(f.sessions.authorize(owner, plan.partition, 'https://example.invalid'), false);
+  assert.equal(f.sessions.attach(owner, f.fromPartition(plan.partition)), null);
+  const crashed = fixture(f.vault.read(), [plan.partition]);
+  await crashed.sessions.drain();
+  assert.deepEqual(crashed.erased, [plan.partition]);
+  f.sessions.cancel(owner, 'tab-100-1');
+  await f.sessions.drain();
+  assert.deepEqual(f.erased, [plan.partition]);
+});
+
+test('a mismatched remembered profile stays unavailable through a failed unlink and release', async () => {
+  const f = fixture();
+  const tab = f.open('remember');
+  f.sessions.confirm(tab.ctx, qq, '1', '一区');
+  const role = f.accounts.findZone(qq, '1'), write = f.vault.write;
+  f.vault.write = () => { throw Error('disk full'); };
+  assert.equal(f.sessions.confirm(tab.ctx, '987654321', '1', '一区'), false);
+  assert.equal(tab.ctx.revoked, true);
+  assert.ok(f.sessions.pendingUnlinks.has(tab.plan.partition));
+  assert.deepEqual(f.sessions.prepare({}, 'tab-300-1', role, role, undefined, OFFICIAL), {chooseLogin:true});
+  await f.sessions.release(tab.ctx);
+  assert.ok(f.erased.includes(tab.plan.partition));
+  assert.deepEqual(f.sessions.prepare({}, 'tab-300-2', role, role, undefined, OFFICIAL), {chooseLogin:true});
+  f.vault.write = write;
+  await f.sessions.drain();
+  assert.equal(f.sessions.pendingUnlinks.size, 0);
+  assert.equal(f.accounts.pick(role.id).deviceRemembered, false);
+  clearTimeout(f.sessions.retry);
+});
+
+test('failed unlink followed by process loss cannot restore the wrong profile or affect a cleanly closed role', async () => {
+  const f = fixture();
+  const first = f.open('remember'), other = f.open('remember');
+  f.sessions.confirm(first.ctx, qq, '1', '一区');
+  f.sessions.confirm(other.ctx, qq, '2', '二区');
+  await f.sessions.release(other.ctx);
+  await f.sessions.release(first.ctx);
+  const reopened = f.open(undefined, f.accounts.findZone(qq, '1'));
+  f.vault.write = () => { throw Error('disk full'); };
+  assert.equal(f.sessions.confirm(reopened.ctx, '987654321', '1', '一区'), false);
+  const restart = fixture(f.vault.read(), [first.plan.partition, other.plan.partition]);
+  assert.equal(restart.accounts.findZone(qq, '1').browserPartition, undefined);
+  assert.equal(restart.accounts.findZone(qq, '2').browserPartition, other.plan.partition);
+  await restart.sessions.drain();
+  assert.deepEqual(restart.erased, [first.plan.partition]);
+  clearTimeout(f.sessions.retry);
+});
+
+test('a late zone lookup cannot recreate a deleted role, while a new login after forget or delete can', () => {
+  const f = fixture();
+  for (const zone of ['1', '2']) f.sessions.confirm(f.open('remember').ctx, qq, zone, zone);
+  const source = f.accounts.findZone(qq, '1'), target = f.accounts.findZone(qq, '2');
+  const beforeForget = f.sessions.serial;
+  f.sessions.forget(target, false);
+  assert.throws(() => f.sessions.prepare({}, 'tab-200-1', source, target, 'remember', OFFICIAL, beforeForget), /已变更/);
+  const fresh = f.open('remember', f.accounts.find(target.id));
+  assert.ok(f.sessions.confirm(fresh.ctx, qq, '2', '二区'));
+  const beforeRemoval = f.sessions.serial;
+  f.sessions.forget(f.accounts.find(target.id), true);
+  for (const mode of [undefined, 'remember', 'temporary']) {
+    assert.throws(() => f.sessions.prepare({}, 'tab-200-1', source, target, mode, OFFICIAL, beforeRemoval), /已变更/);
+  }
+  assert.equal(f.accounts.findZone(qq, '2'), undefined);
+  const newTab = f.open('remember');
+  assert.ok(f.sessions.confirm(newTab.ctx, qq, '2', '二区'));
+  assert.notEqual(f.accounts.findZone(qq, '2').id, target.id);
+});
+
+test('revocation resets every attached tab sharing the profile and waits for the last tab before erasing', async () => {
+  for (const cause of ['mismatch', 'forget', 'delete']) {
+    const f = fixture(), resets = [];
+    const tab = id => () => resets.push(id);
+    const one = tab(1), two = tab(2), closed = tab(3);
+    const first = f.open('remember', card, {}, one);
+    f.sessions.confirm(first.ctx, qq, '1', '一区');
+    const role = f.accounts.findZone(qq, '1');
+    const second = f.open(undefined, role, {}, two), third = f.open(undefined, role, {}, closed);
+    f.open('remember', undefined, {}, tab(4));
+    f.sessions.release(third.ctx, closed);
+    if (cause === 'mismatch') assert.equal(f.sessions.confirm(first.ctx, '987654321', '1', '一区'), false);
+    else f.sessions.forget(role, cause === 'delete');
+    assert.deepEqual(resets, [1, 2]);
+    assert.equal(f.sessions.confirm(second.ctx, qq, '1', '一区'), false);
+    await f.sessions.release(second.ctx, two);
+    assert.deepEqual(f.erased, []);
+    await f.sessions.release(first.ctx, one);
+    assert.deepEqual(f.erased, [first.plan.partition]);
+  }
+});
+
+test('forgetting a device preserves the independent temporary tab, but deleting the card revokes it', async () => {
+  const f = fixture();
+  const saved = f.open('remember', card);
+  f.sessions.confirm(saved.ctx, qq, '1', '一区');
+  const role = f.accounts.findZone(qq, '1'), temp = f.open('temporary', role), pending = f.open('remember');
+  assert.ok(f.sessions.confirm(temp.ctx, qq, '1', '一区'));
+  f.sessions.forget(role, false);
+  assert.ok(f.sessions.confirm(temp.ctx, qq, '1', '一区'));
+  assert.equal(f.sessions.confirm(pending.ctx, qq, '1', '一区'), false);
+  f.sessions.forget(f.accounts.findZone(qq, '1'), true);
+  assert.equal(f.sessions.confirm(temp.ctx, qq, '1', '一区'), false);
+  assert.equal(f.accounts.items.length, 0);
+  await Promise.all([saved, temp, pending].map(({ctx}) => f.sessions.release(ctx)));
+});
+
+test('a remembered partition stays queued until its HTTP cache clears as well', async () => {
+  const f = fixture();
+  const tab = f.open('remember');
+  f.sessions.confirm(tab.ctx, qq, '1', '一区');
+  let tries = 0;
+  f.fromPartition(tab.plan.partition).clearCache = async () => { if (++tries === 1) throw Error('busy'); };
+  f.sessions.forget(f.accounts.findZone(qq, '1'), false);
+  await f.sessions.release(tab.ctx);
+  assert.deepEqual(f.accounts.pendingPartitions, [tab.plan.partition]);
+  await f.sessions.drain();
+  assert.deepEqual(f.accounts.pendingPartitions, []);
+  assert.equal(tries, 2);
+  clearTimeout(f.sessions.retry);
+});
+
+test('storage write failure leaves the prior account and password intact', () => {
+  const f = fixture({ format: 4, accounts: [card], passwords: { [qq]: 'MANUAL' }, groups: [group] });
+  const original = f.accounts.all();
+  f.vault.write = () => { throw Error('disk full'); };
+  assert.throws(() => f.accounts.save({ id: card.id, password: 'changed' }), /disk full/);
+  assert.deepEqual(f.accounts.all(), original);
+});
+
+test('identity lookup requests only a named identifier at the official game origin and never a scan ticket', async () => {
+  const guest = new EventEmitter();
+  guest.isDestroyed = () => false;
+  const requests = [];
+  guest.session = { cookies: { async get(query) {
+    requests.push(query);
+    assert.equal(query.url, 'https://game.huoying.qq.com/');
+    if (query.name === 'uin') return [];
+    assert.equal(query.name, 'p_uin');
+    return [{ name: 'p_uin', domain: '.qq.com', value: 'o0' + qq }];
+  } } };
+  const roles = [];
+  const completed = new Promise((resolve, reject) => {
+    attachLoginMemory(guest, (uin, zone, name, matched) => { assert.equal(typeof matched, 'function'); roles.push([uin, zone, name]); return true; }, reject,
+      { confirmLogin: async () => true, delay: 0, maxAttempts: 1, onLoginSaved: resolve });
   });
-
-  const accounts = new Accounts(vault, () => false, { now: () => now });
-  assert.deepEqual(accounts.initialPurgedQQs, ['11111111']);
-  assert.equal(accounts.loginFor('11111111'), undefined);
-  assert.equal(vault.read().qqLogins['11111111'], undefined);
-
-  const migratedLegacy = accounts.loginFor('22222222');
-  assert.ok(migratedLegacy);
-  assert.equal(migratedLegacy.savedAt, now);
-  assert.ok(accounts.pick('c2').loginExpiresAt <= now + 5 * DAY);
+  guest.emit('did-navigate', {}, 'https://game.huoying.qq.com/main.html?sServerID=1&sServerName=one');
+  await completed;
+  assert.equal(requests.length, 2);
+  assert.deepEqual(roles, [[qq, '1', 'one']]);
 });
 
-test('listQqPartitions and clearSessionAuthCookies clean target QQ partitions without touching other QQs', async () => {
-  const tempProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'easylauncher-partitions-test-'));
-  try {
-    const partitionsDir = path.join(tempProfile, 'Partitions');
-    fs.mkdirSync(path.join(partitionsDir, 'qq-123456789-zone-10'), { recursive: true });
-    fs.mkdirSync(path.join(partitionsDir, 'qq-123456789-zone-99'), { recursive: true });
-    fs.mkdirSync(path.join(partitionsDir, 'qq-987654321-zone-10'), { recursive: true });
+test('an explicit temporary choice stays isolated after another tab remembers the same card', async () => {
+  const f = fixture();
+  const first = f.open('remember', card);
+  assert.ok(f.sessions.confirm(first.ctx, qq, '1', '一区'));
+  const saved = f.accounts.findZone(qq, '1');
+  const second = f.open('temporary', saved);
+  assert.match(second.plan.partition, /^guest-/);
+  assert.equal(second.plan.url, OFFICIAL);
+  assert.notEqual(first.plan.partition, second.plan.partition);
+  await f.sessions.release(second.ctx);
+  assert.deepEqual(f.erased, [second.plan.partition]);
+  assert.equal(f.accounts.findZone(qq, '1').browserPartition, first.plan.partition);
+});
 
-    const found = await listQqPartitions(tempProfile, '123456789', ['10', '20']);
-    assert.deepEqual(
-      found.sort(),
-      [
-        'persist:qq-123456789-zone-10',
-        'persist:qq-123456789-zone-20',
-        'persist:qq-123456789-zone-99'
-      ]
-    );
+test('temporary cleanup retries a failed cache clear without persisting its partition', async () => {
+  const f = fixture();
+  const {plan,ctx} = f.open('temporary');
+  let tries = 0;
+  f.fromPartition(plan.partition).clearCache = async () => { if (++tries === 1) throw Error('busy'); };
+  await f.sessions.release(ctx);
+  assert.ok(f.sessions.pendingTemporary.has(plan.partition));
+  assert.deepEqual(f.accounts.pendingPartitions, []);
+  await Promise.all([f.sessions.drain(), f.sessions.drain()]);
+  assert.equal(tries, 2);
+  assert.equal(f.sessions.pendingTemporary.size, 0);
+  clearTimeout(f.sessions.retry);
+});
 
-    let clearedStorages = null;
-    let flushed = false;
-    await clearSessionAuthCookies({
-      async clearStorageData(opts) { clearedStorages = opts; },
-      cookies: { async flushStore() { flushed = true; } }
+test('forget schedules cleanup even if publishing fails, and only after unlink commits', async () => {
+  const f = fixture();
+  const {plan,ctx} = f.open('remember');
+  f.sessions.confirm(ctx, qq, '1', '一区');
+  await f.sessions.release(ctx);
+  const role = f.accounts.findZone(qq, '1'), write = f.vault.write;
+  f.vault.write = () => { throw Error('disk full'); };
+  assert.throws(() => f.sessions.forget(role, false), /disk full/);
+  assert.equal(f.accounts.findZone(qq, '1').browserPartition, plan.partition);
+  assert.deepEqual(f.erased, []);
+  f.vault.write = write;
+  f.sessions.changed = () => { throw Error('catalog unavailable'); };
+  assert.throws(() => f.sessions.forget(role, false), /catalog unavailable/);
+  await f.sessions.drain();
+  assert.deepEqual(f.erased, [plan.partition]);
+});
+
+test('a blank temporary tab follows its current role while a card tab stays bound to its zone', () => {
+  const f = fixture(), blank = f.open('temporary');
+  assert.ok(f.sessions.confirm(blank.ctx, qq, '1', '一区'));
+  assert.ok(f.sessions.confirm(blank.ctx, qq, '2', '二区'));
+  assert.equal(blank.ctx.zone, '2');
+  assert.ok(f.accounts.findZone(qq, '2'));
+  assert.ok(!f.accounts.items.some(account => account.browserPartition));
+  const bound = f.open('temporary', f.accounts.findZone(qq, '1'));
+  assert.equal(f.sessions.confirm(bound.ctx, qq, '2', '二区'), false);
+});
+
+test('cancelling a crashed host releases its unclaimed plans and preserves another host', async () => {
+  const f = fixture(), first = {}, other = {};
+  const abandoned = f.sessions.prepare(first, 'tab-200-1', null, null, 'remember', OFFICIAL);
+  const started = f.sessions.prepare(first, 'tab-200-2', null, null, 'temporary', OFFICIAL);
+  const keep = f.sessions.prepare(other, 'tab-200-1', null, null, 'temporary', OFFICIAL);
+  f.sessions.authorize(first, started.partition, started.url);
+  f.sessions.cancel(first);
+  await f.sessions.drain();
+  assert.deepEqual(new Set(f.erased), new Set([abandoned.partition, started.partition]));
+  assert.equal(f.sessions.attach(first, f.fromPartition(started.partition)), null);
+  assert.ok(f.sessions.authorize(other, keep.partition, keep.url));
+});
+
+test('a verified role is usable once while a failed account write retries', {timeout:2000}, async () => {
+  const f = fixture(), tab = f.open('remember');
+  const original = f.vault.write;
+  let writes = 0, notifications = 0, clears = 0;
+  f.vault.write = data => { if (++writes === 1) throw Error('busy'); original(data); };
+  const guest = new EventEmitter();
+  guest.isDestroyed = () => false;
+  guest.session = { cookies: { async get({name}) { return [{name, domain:'.qq.com', value:qq}]; } } };
+  const done = new Promise(resolve => {
+    attachLoginMemory(guest, (...args) => f.sessions.confirm(tab.ctx, ...args), () => {}, {
+      confirmLogin: () => true, delay:0, retryDelay:1, maxAttempts:4,
+      onAuthenticated: () => {
+        notifications++;
+        assert.equal(f.accounts.findZone(qq, '1')?.browserPartition, undefined);
+      },
+      onRoleReset: () => { clears++; },
+      onLoginSaved: resolve
     });
-    assert.deepEqual(clearedStorages, { storages: ['cookies'] });
-    assert.equal(flushed, true);
-  } finally {
-    fs.rmSync(tempProfile, { recursive: true, force: true });
-  }
-});
-
-test('Multi-tab cross-session A -> B -> A retains session A original savedAt and stores only hashed fingerprints', () => {
-  const t0 = 1_800_000_000;
-  let currentNow = t0;
-  const vault = createMemoryVault();
-  const accounts = new Accounts(vault, () => false, { now: () => currentNow });
-  const card = accounts.save({ qq: '123456789', zoneId: '10', zoneName: '十区' });
-
-  const sessionA = buildOfficial7DayTicket('123456789', '10', t0, 'SECRET_SESSION_A');
-  assert.equal(accounts.rememberLogin('123456789', '10', '十区', sessionA), true);
-  assert.equal(accounts.pick(card.id).loginExpiresAt, t0 + 5 * DAY);
-
-  // 第 3 天在另一个标签登录新会话 B，获得新的 5 天期限
-  currentNow = t0 + 3 * DAY;
-  const sessionB = buildOfficial7DayTicket('123456789', '10', currentNow, 'SECRET_SESSION_B');
-  assert.equal(accounts.rememberLogin('123456789', '10', '十区', sessionB), true);
-  assert.equal(accounts.pick(card.id).loginExpiresAt, t0 + 8 * DAY);
-
-  // 第 4 天仍未关闭的旧标签再次捕获会话 A：必须沿用 A 在第 0 天的原始期限 (t0 + 5d)，不得延长到第 7 天
-  currentNow = t0 + 4 * DAY;
-  assert.equal(accounts.rememberLogin('123456789', '10', '十区', sessionA), true);
-  assert.equal(accounts.pick(card.id).loginExpiresAt, t0 + 5 * DAY);
-
-  // 清除后内存中仅保留哈希指纹，不含任何明文 token 或 skey
-  accounts.clearLogin(card.id, '10');
-  const serializedHistory = JSON.stringify([...accounts.sessionHistory.entries()].map(([qq, m]) => [qq, [...m.entries()]]));
-  assert.equal(serializedHistory.includes('SECRET_SESSION_A'), false);
-  assert.equal(serializedHistory.includes('SECRET_SESSION_B'), false);
-});
-
-test('Pending partition clears survive restarts and protect only the freshly authenticated partition', () => {
-  let currentNow = 1_800_000_000;
-  const savedLogins = [];
-  const vault = createMemoryVault();
-  const accounts = new Accounts(vault, () => false, {
-    now: () => currentNow,
-    onLoginSaved: qq => savedLogins.push(qq)
   });
-
-  const card = accounts.save({ qq: '123456789', zoneId: '10', zoneName: '十区' });
-  const ticket1 = buildOfficial7DayTicket('123456789', '10', currentNow, 'DURABLE_1');
-  accounts.rememberLogin('123456789', '10', '十区', ticket1);
-  assert.deepEqual(savedLogins, ['123456789']);
-  assert.deepEqual(accounts.pendingClears, []);
-
-  // 满 5 天自动清除后，pendingClears 原子写入 vault（假设此时标签仍打开、尚未完成 Cookie 清理）
-  currentNow += 5 * DAY;
-  accounts.purgeExpiredLogins();
-  assert.deepEqual(accounts.pendingClears, ['123456789']);
-  assert.deepEqual(vault.read().pendingClears, ['123456789']);
-
-  // 模拟进程重启：即使 qqLogins 已删，重启后仍能从 vault 找回未完成的分区清理任务
-  const restarted = new Accounts(vault, () => false, { now: () => currentNow });
-  assert.deepEqual(restarted.pendingClears, ['123456789']);
-
-  // 确认分区 Cookie 清理完成后销账
-  assert.equal(restarted.acknowledgeClear('123456789'), true);
-  assert.deepEqual(restarted.pendingClears, []);
-  assert.equal(vault.read().pendingClears, undefined);
-
-  restarted.clearLogin(card.id, '10');
-  const ticket2 = buildOfficial7DayTicket('123456789', '20', currentNow, 'DURABLE_2');
-  const fresh = 'persist:qq-123456789-zone-20';
-  const stale = 'persist:qq-123456789-zone-10';
-  restarted.rememberLogin('123456789', '20', '二区', ticket2, fresh);
-  const resumed = new Accounts(vault, () => false, { now: () => currentNow });
-  assert.equal(resumed.shouldClearPartition('123456789', stale), true);
-  assert.equal(resumed.shouldClearPartition('123456789', fresh), false);
-  resumed.clearLogin(card.id, '10');
-  assert.equal(resumed.shouldClearPartition('123456789', fresh), true);
+  const url = 'https://game.huoying.qq.com/main.html?sServerID=1';
+  guest.emit('did-frame-navigate', {}, url, 200, 'OK', false, 3, 5);
+  await done;
+  assert.equal(notifications, 1);
+  assert.equal(writes, 2);
+  assert.equal(f.accounts.findZone(qq, '1').browserPartition, tab.ctx.partition);
+  guest.emit('did-start-navigation', {}, OFFICIAL, false, false, 3, 6);
+  assert.equal(clears, 0);
+  guest.emit('did-start-navigation', {}, OFFICIAL, false, false, 3, 5);
+  assert.equal(clears, 1);
+  guest.emit('destroyed');
 });
 
-test('format 3 migration queues expired sessions and preserves the valid zone on restart', () => {
-  const now = 1_800_000_000;
-  const qq = '123456789';
-  const legacyCard = (zoneId, time) => ({
-    id: zoneId, qq, zoneId,
-    directLogin: { ...buildOfficial7DayTicket(qq, zoneId, time, zoneId), savedAt: time }
-  });
-  const vault = createMemoryVault({ format: 3, accounts: [legacyCard('1', now - 6 * DAY), legacyCard('2', now)] });
-  new Accounts(vault, undefined, { now: () => now });
-  const accounts = new Accounts(vault, undefined, { now: () => now });
-  assert.ok(accounts.loginFor(qq));
-  assert.equal(accounts.shouldClearPartition(qq, 'persist:qq-123456789-zone-1'), true);
-  assert.equal(accounts.shouldClearPartition(qq, 'persist:qq-123456789-zone-2'), false);
-});
-
-test('old and revoked session fingerprints survive replacement and restart', () => {
-  const start = 1_800_000_000;
-  let now = start;
-  const vault = createMemoryVault();
-  const open = () => new Accounts(vault, undefined, { now: () => now });
-  const qq = '123456789';
-  const a = buildOfficial7DayTicket(qq, '1', now, 'FIRST');
-  const accounts = open();
-  accounts.rememberLogin(qq, '1', '', a);
-  now += 3 * DAY;
-  accounts.rememberLogin(qq, '2', '', buildOfficial7DayTicket(qq, '2', now, 'SECOND'));
-  now += DAY;
-  const resumed = open();
-  resumed.rememberLogin(qq, '1', '', a);
-  assert.equal(resumed.loginFor(qq).savedAt, start);
-  resumed.clearLogin(resumed.findZone(qq, '1').id, '1');
-  assert.equal(open().rememberLogin(qq, '1', '', a), false);
-  assert.equal(JSON.stringify(vault.read().sessionHistory).includes('FIRST'), false);
-});
-
-test('unrelated QQ subdomains do not shorten the game session', () => {
-  const now = 1_800_000_000;
-  const qq = '123456789';
-  const ticket = buildOfficial7DayTicket(qq, '1', now);
-  const accounts = new Accounts(createMemoryVault(), undefined, { now: () => now });
-  ticket.cookies.push({ name: 'p_skey', domain: '.qzone.qq.com', value: 'OTHER', expirationDate: now + 3600 });
-  accounts.rememberLogin(qq, '1', '', ticket);
-  assert.equal(accounts.nextLoginExpiry(), now + 5 * DAY);
-});
-
-test('manual clear revokes all known sessions for only that QQ, including after restart', () => {
-  const now = 1_800_000_000;
-  const qq = '123456789';
-  const other = '987654321';
-  const vault = createMemoryVault();
-  const open = () => new Accounts(vault, undefined, { now: () => now });
-  const partition = zone => 'persist:qq-' + qq + '-zone-' + zone;
-  const save = (accounts, zone, ticket) => accounts.rememberLogin(qq, zone, '', ticket, partition(zone));
-  const accounts = open();
-  const a = buildOfficial7DayTicket(qq, '1', now, 'A');
-  const b = buildOfficial7DayTicket(qq, '2', now, 'B');
-  save(accounts, '1', a);
-  save(accounts, '2', b);
-  accounts.rememberLogin(other, '1', '', buildOfficial7DayTicket(other, '1', now, 'OTHER'));
-  accounts.clearLogin(accounts.findZone(qq, '2').id, '2');
-  for (const instance of [accounts, open()]) {
-    assert.equal(save(instance, '1', a), false);
-    assert.equal(save(instance, '2', b), false);
-    assert.equal(instance.loginFor(qq), undefined);
-    assert.equal(instance.shouldClearPartition(qq, partition('1')), true);
-    assert.ok(instance.loginFor(other));
-  }
-  const restarted = open();
-  assert.equal(save(restarted, '2', buildOfficial7DayTicket(qq, '2', now, 'NEW')), true);
-  assert.equal(restarted.shouldClearPartition(qq, partition('1')), true);
-  assert.equal(restarted.shouldClearPartition(qq, partition('2')), false);
-});
-
-test('older partition expires on its own schedule after replacement and restart', () => {
-  const qq = '123456789';
-  const start = 1_800_000_000;
-  let now = start;
-  const vault = createMemoryVault();
-  const open = () => new Accounts(vault, undefined, { now: () => now });
-  const a = 'persist:qq-' + qq + '-zone-1';
-  const b = 'persist:qq-' + qq + '-zone-2';
-  let accounts = open();
-  accounts.rememberLogin(qq, '1', '', buildOfficial7DayTicket(qq, '1', now, 'A'), a);
-  now += 3 * DAY;
-  accounts.rememberLogin(qq, '2', '', buildOfficial7DayTicket(qq, '2', now, 'B'), b);
-  accounts = open();
-  assert.equal(accounts.nextLoginExpiry(), start + 5 * DAY);
-  now += 2 * DAY;
-  assert.deepEqual(accounts.purgeExpiredLogins(), [qq]);
-  accounts = open();
-  assert.deepEqual(accounts.pendingPartitionOwners, [qq]);
-  assert.equal(accounts.shouldClearPartition(qq, a), true);
-  assert.equal(accounts.shouldClearPartition(qq, b), false);
-  assert.ok(accounts.loginFor(qq));
-  accounts.acknowledgeClear(qq);
-  assert.deepEqual(open().pendingPartitionOwners, []);
-  assert.equal(accounts.nextLoginExpiry(), start + 8 * DAY);
-});
-
-test('deleting the last card prevents stale tabs from recreating it across restart', () => {
-  const qq = '123456789';
-  const now = 1_800_000_000;
-  const vault = createMemoryVault();
-  const open = () => new Accounts(vault, undefined, { now: () => now });
-  const a = buildOfficial7DayTicket(qq, '1', now, 'A');
-  const b = buildOfficial7DayTicket(qq, '2', now, 'B');
-  const accounts = open();
-  accounts.rememberLogin(qq, '1', '', a);
-  accounts.rememberLogin(qq, '2', '', b);
-  assert.equal(accounts.remove(accounts.findZone(qq, '1').id), '');
-  assert.ok(accounts.loginFor(qq));
-  assert.equal(accounts.remove(accounts.findZone(qq, '2').id), qq);
-  for (const instance of [accounts, open()]) {
-    assert.equal(instance.rememberLogin(qq, '1', '', a), false);
-    assert.equal(instance.rememberLogin(qq, '2', '', b), false);
-    assert.equal(instance.items.length, 0);
-    assert.equal(instance.loginFor(qq), undefined);
-    assert.deepEqual(instance.pendingPartitionOwners, [qq]);
-  }
-  assert.equal(open().rememberLogin(qq, '1', '', buildOfficial7DayTicket(qq, '1', now, 'NEW')), true);
-  assert.ok(open().findZone(qq, '1'));
+test('profile migration enumerates only supported game directories', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'launcher-partitions-'));
+  try {
+    assert.deepEqual(await listAccountPartitions(root), []);
+    const dir = path.join(root, 'Partitions');
+    const names = ['qq-123456789-zone-1', 'official-' + 'a'.repeat(32), 'other'];
+    for (const name of names) fs.mkdirSync(path.join(dir, name), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'qq-999999-zone-1'), '');
+    assert.deepEqual((await listAccountPartitions(root)).sort(), names.slice(0, 2).map(n => 'persist:' + n).sort());
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('migration backups retain encrypted recovery metadata but no reusable credentials or passwords', async () => {
@@ -435,17 +552,18 @@ test('migration backups retain encrypted recovery metadata but no reusable crede
     assert.deepEqual(backup.accounts[1].credentials, {
       '2': { zone_id: '2', zone_name: '二区' }, '3': { zone_id: '3', zone_name: '三区' }
     });
-    const accounts = new Accounts(vault, undefined, { now: () => now });
-    assert.ok(accounts.loginFor(qq));
+    const accounts = new Accounts(vault);
+    assert.equal(accounts.view(accounts.items[0]).qqPwd, 'SYNTHETIC_PASSWORD');
+    assert.doesNotMatch(JSON.stringify(vault.read()), /BACKUP_SECRET|directLogin|SYNTHETIC_COOKIE/);
     const restoredFile = path.join(dir, 'restored.enc');
     fs.copyFileSync(path.join(dir, backupName), restoredFile);
     fs.copyFileSync(vault.keyFile, restoredFile + '.key');
     const restoredVault = new Vault(restoredFile, protect);
-    const saved = await restoredVault.readForStartup(() => clearRestoredGameCookies(dir, () => assert.fail('empty profile')));
-    const restored = new Accounts(restoredVault, undefined, { now: () => now }, saved);
+    const saved = await restoredVault.readForStartup(() => clearRestoredGameSessions(dir, () => assert.fail('empty profile')));
+    const restored = new Accounts(restoredVault, saved);
     assert.deepEqual(restored.items.map(card => card.zoneId), ['1', '3', '2']);
     assert.deepEqual(restored.groups, original.groups);
-    assert.equal(restored.loginFor(qq), undefined);
+    assert.equal(restored.all().some(card => card.deviceRemembered), false);
     assert.deepEqual(restored.passwords, {});
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -472,7 +590,7 @@ test('startup backup sanitizer rewrites only recognized encrypted migration file
     assert.deepEqual(vault.sanitizeMigrationBackups(), { sanitized: 1, failed: 2 });
     assert.deepEqual(vault.readEncrypted(legacy), {
       format: 'account-migration-backup',
-      data: { format: 4, accounts: data.accounts, groups: data.groups, passwords: {}, qqLogins: {} }
+      data: { format: 4, accounts: data.accounts, groups: data.groups, passwords: {} }
     });
     assert.deepEqual(fs.readFileSync(file), mainBytes);
     assert.deepEqual(fs.readFileSync(unrelated), mainBytes);
@@ -499,7 +617,7 @@ test('restoring format 3 or 4 backups clears old profile cookies before opening 
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'easylauncher-restore-'));
     try {
       const directory = path.join(profile, 'Partitions');
-      const games = ['qq-123456789-zone-1', 'qq-123456789-zone-8', 'qq-987654321-zone-default', 'game-1-2-tab-1700000000000-1'];
+      const games = ['qq-123456789-zone-1', 'qq-123456789-zone-8', 'qq-987654321-zone-default', 'game-1-2-tab-1700000000000-1', 'official-' + 'b'.repeat(32)];
       const cookies = new Set([...games, 'unrelated']);
       for (const name of cookies) fs.mkdirSync(path.join(directory, name), { recursive: true });
       const file = path.join(profile, 'accounts.enc');
@@ -514,13 +632,13 @@ test('restoring format 3 or 4 backups clears old profile cookies before opening 
       const marked = fs.readFileSync(file);
       let interrupt = true;
       const flushed = new Set();
-      const clearProfile = () => clearRestoredGameCookies(profile, partition => {
+      const clearProfile = () => clearRestoredGameSessions(profile, partition => {
         assert.ok(partition.startsWith('persist:'));
         const name = partition.slice('persist:'.length);
         assert.ok(games.includes(name));
         return {
           clearStorageData: async options => {
-            assert.deepEqual(options, { storages: ['cookies'] });
+            assert.equal(options, undefined);
             cookies.delete(name);
           },
           cookies: { flushStore: async () => {
@@ -534,12 +652,137 @@ test('restoring format 3 or 4 backups clears old profile cookies before opening 
       interrupt = false;
       const restoredVault = openVault();
       const saved = await restoredVault.readForStartup(clearProfile);
-      const restored = new Accounts(restoredVault, undefined, { now: () => now }, saved);
+      const restored = new Accounts(restoredVault, saved, await listAccountPartitions(profile));
       assert.deepEqual(flushed, new Set(games));
       assert.deepEqual([...cookies], ['unrelated']);
       assert.equal(restored.items[0].id, card.id);
-      assert.equal(restored.loginFor(qq), undefined);
+      assert.equal(restored.all().some(card => card.deviceRemembered), false);
       await openVault().readForStartup(() => assert.fail('a completed restore must not clear new sessions'));
     } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+  }
+});
+
+test('simultaneous opt-ins cannot replace the first remembered role or leak into another role', async () => {
+  const f = fixture();
+  const first = f.open('remember'), another = f.open('remember');
+  assert.ok(f.sessions.confirm(first.ctx, qq, '1', '一区'));
+  assert.ok(f.sessions.confirm(another.ctx, qq, '1', '一区'));
+  assert.equal(f.accounts.findZone(qq, '1').browserPartition, first.plan.partition);
+  f.sessions.release(another.ctx);
+  await f.sessions.drain();
+  assert.deepEqual(f.erased, [another.plan.partition]);
+  f.sessions.release(first.ctx);
+  const reopened = f.open(undefined, f.accounts.findZone(qq, '1'));
+  assert.equal(reopened.plan.partition, first.plan.partition);
+  assert.equal(f.sessions.confirm(reopened.ctx, qq, '2', '二区'), false);
+  assert.equal(f.accounts.findZone(qq, '2'), undefined);
+});
+
+test('manual password fills only the supported HTTPS login form in an isolated offline renderer', async () => {
+  const vm = require('vm');
+  const source = fs.readFileSync(path.join(__dirname, '../app/src/renderer/game.js'), 'utf8');
+  const start = source.indexOf('function injectQuickLogin(');
+  const end = source.indexOf('function tryPendingInject(', start);
+  const fill = vm.runInNewContext('(' + source.slice(start, end).trimEnd() + '\n)');
+  class Field {
+    constructor() { this.offsetParent = {}; this.written = ''; }
+    set value(value) { this.written = value; }
+    dispatchEvent() {}
+  }
+  for (const [site, expected] of [['https://ssl.ptlogin2.qq.com', true], ['https://unrelated.invalid', false], ['http://login.qq.com', false]]) {
+    const number = new Field(), password = new Field();
+    const browser = { location: new URL(site), frames: [], HTMLInputElement: Field,
+      document: { querySelector: key => ({ '#u': number, '#p': password })[key] } };
+    const webview = { async executeJavaScript(script) {
+      vm.runInNewContext(script, { window: browser, Event: class {}, KeyboardEvent: class {} });
+    } };
+    fill(webview, qq, 'MANUAL_TEST_ONLY');
+    assert.equal(number.written, expected ? qq : '');
+    assert.equal(password.written, expected ? 'MANUAL_TEST_ONLY' : '');
+  }
+});
+
+test('a new zone shares the existing manual password even after the legacy card is removed', async () => {
+  const legacy = '0' + qq;
+  const f = fixture({format:4, accounts:[{...card, qq:legacy}], passwords:{[legacy]:'manual'}});
+  const tab = f.open('remember');
+  f.sessions.confirm(tab.ctx, qq, '2', '二区');
+  await f.sessions.release(tab.ctx);
+  const other = f.accounts.findZone(qq,'2');
+  const restart = fixture(f.vault.read(), [tab.plan.partition]);
+  assert.equal(restart.accounts.pick(other.id).qqPwd, 'manual');
+  restart.accounts.save({id:other.id,password:'edited'});
+  assert.equal(restart.accounts.pick(card.id).qqPwd, 'edited');
+  restart.accounts.remove(card.id);
+  assert.equal(restart.accounts.pick(other.id).qqPwd, 'edited');
+  restart.accounts.save({id:other.id,password:''});
+  assert.equal(restart.accounts.pick(other.id).qqPwd, '');
+});
+
+test('the login choice keeps the original zone request across card deletion', () => {
+  const f = fixture([card,{...card,id:'b',zoneId:'2'}]), owner = {};
+  const target = f.accounts.find('b');
+  assert.ok(f.sessions.prepare(owner,'tab-1-2',card,target,undefined,OFFICIAL).chooseLogin);
+  f.sessions.forget(target,true);
+  assert.throws(() => f.sessions.prepare(owner,'tab-1-2',card,target,'remember',OFFICIAL), /已变更/);
+  assert.ok(f.sessions.prepare(owner,'tab-1-3',card,target,'remember',OFFICIAL).partition);
+  f.sessions.cancel(owner);
+  assert.equal(f.sessions.choices.size,0);
+});
+
+test('closing a login page before role confirmation removes the shared profile across restarts', async () => {
+  const f = fixture([card]), guest = {}, other = {};
+  const first = f.open('remember',card);
+  f.sessions.confirm(first.ctx,qq,'1','一区');
+  const role = f.accounts.find(card.id);
+  const second = f.open(undefined,role);
+  first.ctx.unverified.add(guest);
+  f.sessions.confirm(second.ctx,qq,'1','一区',null,other);
+  assert.throws(() => f.open(undefined,role), /重新登录/);
+  await f.sessions.release(first.ctx,undefined,guest);
+  assert.ok(second.ctx.revoked);
+  assert.equal(f.accounts.pick(card.id).deviceRemembered,false);
+  await f.sessions.release(second.ctx,undefined,other);
+  assert.deepEqual(f.erased,[first.plan.partition]);
+  const restarted = fixture(f.vault.read(),[first.plan.partition]);
+  assert.equal(restarted.accounts.pick(card.id).deviceRemembered,false);
+});
+
+test('confirming the expected role again preserves a clean session', async () => {
+  const f = fixture([card]), guest = {};
+  const first = f.open('remember',card);
+  first.ctx.unverified.add(guest);
+  assert.ok(f.sessions.confirm(first.ctx,qq,'1','一区',null,guest));
+  await f.sessions.release(first.ctx,undefined,guest);
+  assert.equal(f.accounts.find(card.id).browserPartition,first.plan.partition);
+  assert.deepEqual(f.erased,[]);
+});
+
+test('legacy aliases prefer the exact password key when both exist', () => {
+  const f = fixture([{...card, qq:'0'+qq, qqPwd:'legacy'}, {...card,id:'b',zoneId:'2',qqPwd:'canonical'}]);
+  assert.equal(f.accounts.pick(card.id).qqPwd,'legacy');
+  assert.equal(f.accounts.pick('b').qqPwd,'canonical');
+});
+
+test('residual IndexedDB blocks both restore and acknowledgement after storage API success', async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(),'easylauncher-idb-'));
+  const f = fixture();
+  f.sessions.profile = profile;
+  const tab = f.open('remember');
+  const db = path.join(profile,'Partitions',tab.plan.partition.slice(8),'IndexedDB');
+  try {
+    fs.mkdirSync(db,{recursive:true});
+    const residual = path.join(db,'locked');
+    fs.writeFileSync(residual,'test');
+    await f.sessions.release(tab.ctx);
+    assert.deepEqual(f.vault.read().pendingPartitions,[tab.plan.partition]);
+    await assert.rejects(clearRestoredGameSessions(profile,f.fromPartition), /IndexedDB/);
+    fs.unlinkSync(residual);
+    await f.sessions.drain();
+    assert.deepEqual(f.vault.read().pendingPartitions,[]);
+    await clearRestoredGameSessions(profile,f.fromPartition);
+  } finally {
+    clearTimeout(f.sessions.retry);
+    fs.rmSync(profile,{recursive:true,force:true});
   }
 });

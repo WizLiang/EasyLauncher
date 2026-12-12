@@ -14,7 +14,7 @@
 | 本地文件 / 账号存储 | `app/src/main/vault.js` 使用 AES-256-GCM，Windows DPAPI 辅助程序保护密钥，经 stdin 传递数据；新迁移备份仅保存加密的账号与区服恢复元数据；启动时尝试脱敏已知命名的历史迁移备份，失败时提醒用户；备份仍是敏感资产 | 核实密钥、文件权限、备份、异常路径及 Wine 环境行为；禁止明文回退 |
 | 远程页面 / 主进程 | `application.js` 中主窗口设置 nodeIntegration=false、contextIsolation=true；游戏 guest 有旧版兼容设置（sandbox=false、contextIsolation=false） | 不能据此宣称完整隔离；核实导航、弹窗、权限、来源校验和 guest 可调用能力 |
 | Renderer / IPC | `app/src/preload/bridge.js` 按 channel 白名单暴露 send/invoke/on/once | 主进程独立验证发送方、参数、权限及返回值；白名单不等于授权 |
-| 登录 / 会话分区 | `credentials.js` 对部分登录 URL 限制 HTTPS、主机及路径；`game-partitions.js` 涉及分区缓存 | 检查重定向、Cookie 域、账号绑定、票据过期、登出和清理失败；避免跨账号污染 |
+| 登录 / 会话分区 | 主进程只在确认游戏角色后读取用于识别账号的 Cookie。官方会话按角色分区，临时登录留在内存，手工密码单独加密保存 | 验证角色绑定、官方重新登录、删除及清理失败重试，覆盖并发和错号场景 |
 | 外部资源 / 本地执行 | 存在 Flash、原生辅助程序、网络请求、第三方依赖 | 检查来源、完整性、路径穿越、命令参数、最小权限、资源授权 |
 | PR / CI / Release | CI 使用 contents: read；Release 使用 contents: write，仅验证已有标签并创建草稿；增量包由维护者本地构建、验证及上传 | 外部 PR 不得接触发布密钥；审查工作流、依赖、tag/版本匹配、下载校验及发布产物 |
 

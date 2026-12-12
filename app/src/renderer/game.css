@@ -371,6 +371,9 @@
     .empty-game[hidden] { display:none; }
     .empty-game button { display:flex; align-items:center; justify-content:center; padding:0; width:64px; height:64px; border:1px solid var(--border); border-radius:16px; background:transparent; color:var(--sub); cursor:pointer; transition:background .15s,color .15s; }
     .empty-game button:hover { background:var(--btnHover); color:var(--text); }
+    .login-choice p { margin:0 0 12px; }
+    .login-choice button { padding:7px 12px; color:var(--text); border:1px solid var(--border); border-radius:6px; background:var(--bg1); cursor:pointer; }
+    .login-choice button:first-of-type { background:var(--accent); color:#fff; }
     .game-load-error { position:absolute; z-index:2; top:50%; left:50%; transform:translate(-50%,-50%); margin:0; width:max-content; max-width:80%; padding:12px 18px; border:1px solid var(--border); border-radius:10px; background:var(--bg1); color:var(--text); text-align:center; }
     #game-fps { position:absolute; z-index:2; top:8px; left:8px; min-width:56px; padding:3px 7px; border-radius:5px; background:rgba(0,0,0,.72); color:#fff; text-align:center; font-size:12px; font-variant-numeric:tabular-nums; pointer-events:none; }
     .webview-wrap webview {

@@ -31,7 +31,7 @@ class DailyQueue {
  constructor(services,clock={now:Date.now,setTimeout,clearTimeout}){
   this.services=services;this.clock=clock;this.items=[];this.activity=[];this.results={};this.active=false;
   this.stopping=false;this.summary='未运行';this.revision=0;this.epoch=0;this.serial=0;this.current=null;
-  this.planRevision=0;this.trustAfter=false;this.skippedItems=0;
+  this.planRevision=0;this.trustAfter=false;this.skippedItems=0;this.profileGeneration=0;this.stopWork=null;
  }
  state(){
   this.syncProfile();
@@ -44,10 +44,18 @@ class DailyQueue {
   this.activity.push({id:++this.serial,time:this.clock.now(),message,kind,type});if(this.activity.length>200)this.activity.shift();this.revision++;
  }
  record(type,message){if(this.active && this.current?.type===type)this.add(message,'info',type);}
+ unbindProfile(){
+  this.profileGeneration++;
+  const stopped=this.active || this.stopping ? this.stop('角色已切换，任务队列已停止') : Promise.resolve();
+  this.profile=null;this.profileData=null;this.activity=[];this.summary='未运行';
+  this.setPlan([],false);
+  return stopped;
+ }
  async bindProfile(store,key){
   if(this.profile?.key===key)return;
-  if(this.active)await this.stop('角色已切换，任务队列已停止');
-  if(this.stopping)throw Error('任务正在停止，请稍后重试');
+  const generation=++this.profileGeneration;
+  if(this.active || this.stopping)await this.stop('角色已切换，任务队列已停止');
+  if(generation!==this.profileGeneration)return;
   const data=store.readProfile(key);
   this.loadProfile(data);
   this.profile={store,key};this.activity=[];this.summary='未运行';
@@ -64,9 +72,10 @@ class DailyQueue {
   const data=this.profile.store.readProfile(this.profile.key);
   if(data!==this.profileData)this.loadProfile(data);
  }
- checkSelection(expectedId){
+ checkSelection(expectedId,expectedRevision){
   this.syncProfile();
   if(expectedId!==undefined && expectedId!==this.profileData?.activeId)throw Error('当前配置已切换，请重试');
+  if(expectedRevision!==undefined && expectedRevision!==this.planRevision)throw Error('执行计划已更新，请核对最新列表后重试');
  }
  setPlan(items,trustAfter,skippedItems=0){
   this.planRevision++;
@@ -77,8 +86,7 @@ class DailyQueue {
  save(items,trustAfter=this.trustAfter,expectedId,expectedRevision){
   if(typeof trustAfter!=='boolean')throw Error('无效的完成后托管设置');
   if(this.active || this.stopping)throw Error('请先停止队列再修改任务');
-  this.checkSelection(expectedId);
-  if(expectedRevision!==undefined && expectedRevision!==this.planRevision)throw Error('执行计划已更新，请核对最新列表后重试');
+  this.checkSelection(expectedId,expectedRevision);
   const next=normalizeItems(items);
   if(this.profile){
    const {activeId,configurations}=this.profileData;
@@ -89,10 +97,10 @@ class DailyQueue {
   this.setPlan(next,trustAfter);
   return this.state();
  }
- configure(action,{id,name,expectedId}={}){
+ configure(action,{id,name,expectedId,expectedRevision}={}){
   if(!this.profile)throw Error('请先进入角色');
   if(this.active || this.stopping)throw Error('请先停止队列再管理配置');
-  this.checkSelection(expectedId);
+  this.checkSelection(expectedId,expectedRevision);
   let {activeId,configurations}=this.profileData;
   if(action==='create'){
    let number=configurations.length+1;
@@ -121,9 +129,9 @@ class DailyQueue {
   return this.state();
  }
  clearActivity(){this.activity=[];this.revision++;return this.state();}
- start(expectedId){
+ start(expectedId,expectedRevision){
   if(this.active || this.stopping)throw Error('队列正在运行或停止');
-  this.checkSelection(expectedId);
+  this.checkSelection(expectedId,expectedRevision);
   if(!this.items.some(item=>item.enabled))throw Error('请先添加并勾选至少一个任务');
   if(Object.values(this.services).some(service=>service.active || service.state().stopping))throw Error('请先停止当前标签页正在执行的日常任务');
   this.runItems=JSON.parse(JSON.stringify(this.items.filter(item=>item.enabled)));this.index=-1;this.results={};this.current=null;
@@ -175,13 +183,17 @@ class DailyQueue {
   if(!success && !skipped){this.active=false;this.summary='队列已中止：'+task.label;this.add('后续任务未执行，请检查后重新运行','error');return;}
   this.schedule(()=>this.next(epoch),0);
  }
- async stop(reason='已停止任务队列'){
-  if(!this.active || this.stopping)return this.state();
+ stop(reason='已停止任务队列'){
+  if(this.stopping)return this.stopWork;
+  if(!this.active)return Promise.resolve(this.state());
   this.active=false;this.stopping=true;this.epoch++;this.clock.clearTimeout(this.timer);this.timer=null;
   const current=this.current;this.summary='正在停止';this.revision++;
-  try{if(current){this.results[current.type]='stopped';await this.services[KEYS[current.type]].stop();}else if(this.services.trusteeship)await this.services.trusteeship.stop();}
-  finally{this.stopping=false;this.summary=reason;this.add(reason,'stopped');}
-  return this.state();
+  this.stopWork=(async()=>{
+   try{if(current){this.results[current.type]='stopped';await this.services[KEYS[current.type]].stop();}else if(this.services.trusteeship)await this.services.trusteeship.stop();}
+   finally{this.stopping=false;this.summary=reason;this.add(reason,'stopped');}
+   return this.state();
+  })();
+  return this.stopWork;
  }
 }
 module.exports={DailyQueue};

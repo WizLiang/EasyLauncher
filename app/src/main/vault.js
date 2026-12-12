@@ -4,6 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { atomicWrite } = require('./settings');
+const { NATIVE_SESSION_FORMAT } = require('./game-partitions');
 const MIGRATION_BACKUP = 'account-migration-backup';
 
 // Electron 11 predates safeStorage. DPAPI protects the AES key for the current Windows user.
@@ -56,7 +57,6 @@ function backupMetadata(saved) {
   }
   if (saved.format === 4) {
     result.passwords = {};
-    result.qqLogins = {};
   }
   return result;
 }
@@ -93,13 +93,15 @@ class Vault {
     if (!fs.existsSync(this.file)) return [];
     return this.readEncrypted(this.file);
   }
-  async readForStartup(clearGameCookies) {
+  async readForStartup(clearGameSessions) {
     const saved = this.read();
     if (saved?.format !== MIGRATION_BACKUP) return saved;
-    const data = backupMetadata(saved.data);
-    try { await clearGameCookies(); }
-    catch (_) { throw new Error('账号备份恢复中止，无法清理旧游戏 Cookie。请检查 data/profile/Partitions 后重新启动。'); }
-    // Keep the backup marker on disk until every cookie store has been cleared.
+    const metadata = backupMetadata(saved.data);
+    // Restored backups contain role metadata only. Never adopt a leftover disk profile as remembered.
+    const data = { ...(Array.isArray(metadata) ? { format: 4, accounts: metadata } : metadata), nativeSessions: NATIVE_SESSION_FORMAT };
+    try { await clearGameSessions(); }
+    catch (_) { throw new Error('账号备份恢复中止，无法清理旧游戏会话。请检查 data/profile/Partitions 后重新启动。'); }
+    // Keep the backup marker on disk until every game profile has been cleared.
     this.write(data);
     return data;
   }
