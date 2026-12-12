@@ -285,11 +285,11 @@ class PlayerVisibility {
     if (fpsChange !== null && ready?.fps) installed.fps = fps;
     return installed.shop === shop && installed.replay === replay && installed.fps === fps;
   }
-  startPolling() {
+  startPolling(delay=1000) {
     this.initializationChecks = 0;
     clearTimeout(this.timer);
     this.timer = null;
-    this.scheduleCheck(1000);
+    this.scheduleCheck(delay);
   }
   scheduleCheck(delay) {
     if (this.stopped || !this.contexts.size || this.timer) return;
@@ -396,7 +396,7 @@ class PlayerVisibility {
     this.revision++;
     this.startPolling();
   }
-  updateDisplaySettings() { this.revision++; this.startPolling(); this.check(); }
+  updateDisplaySettings() { this.revision++; this.startPolling(75); }
   updateFairyActivity() {
     if (this.fairyActivityEnabled() && this.loginConfirmed && !this.stopped) this.fairyActivity.start();
     else this.fairyActivity.stop();
