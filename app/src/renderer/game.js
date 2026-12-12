@@ -229,8 +229,11 @@
         }
       },
       // 启动所有账号
-      launchAllAccounts: function(groupId) {
-        ipcRenderer.send('launch-all-accounts-window', groupId);
+      launchAllAccounts: async function(groupId) {
+        try {
+          await batch.request(groupId,()=>ipcRenderer.invoke('batch-settings',groupId));
+        }
+        catch(error){accountGroupFailure(error);}
       },
       prepareAccount: function(tabId, accountId, targetZone, mode) {
         return ipcRenderer.invoke('prepare-account', tabId, accountId, targetZone, mode);
@@ -453,6 +456,7 @@
       watchGameLoad(tab);
       const pending = tab._pendingAccount;
       let plan;
+      tab._preparing=true;
       try { plan = await window.gameAPI.prepareAccount(tab.id, pending?.id, pending?.targetZone, mode); }
       catch (error) {
         if (tabs.includes(tab)) {
@@ -460,6 +464,7 @@
           return;
         }
       }
+      finally {tab._preparing=false;}
       if (!tabs.includes(tab)) { ipcRenderer.send('cancel-account-tab', tab.id); return; }
       if (!plan) { setGameLoadError(tab, '无法准备游戏入口，请关闭此标签后重试。'); return; }
       if (plan.chooseLogin) {
@@ -526,6 +531,7 @@
       webview.addEventListener('did-stop-loading', () => {
         tab._loadSerial=(tab._loadSerial||0)+1;
         clearTimeout(tab._loadTimer);
+        tab._entranceReady=true;
         tryPendingInject(tab);
         // Navigation can reset guest zoom; synchronize the viewport after loading.
         syncGuestResize();
@@ -540,6 +546,7 @@
 
       webview.addEventListener('did-start-loading', () => {
         if(tab.id===activeTabId)setTabThrottle(tab,!isWindowActive);
+        tab._entranceReady=false;
         clearTimeout(tab._viewportLoadTimer);
         syncTabMute(tab);
       });
@@ -594,6 +601,7 @@
         index: tabs.length + 1,
         name: name || '窗口' + (tabs.length + 1),
         _webview: null,
+        _entranceReady: false,
         _pendingAccount: account || null,
         _account: account || null,
         _injectTimer: null
@@ -1005,6 +1013,27 @@
     }
     const accountListElement = document.getElementById('account-sidebar-list');
     const accountSearch = document.getElementById('accountSearch');
+    const progress=document.getElementById('launchProgress');
+    const [pauseBatch,cancelBatch]=progress.querySelectorAll('button');
+    const batch=window.createLaunchBatch({
+      lookup:(id,group)=>ipcRenderer.invoke('batch-card',id,group),
+      loading:()=>tabs.filter(t=>!t._entranceReady && !t._chooseLogin && (!!t._webview || !t._loadError || !!t._preparing)).length,
+      open:card=>{
+        if(window.EasyAccountCards.findTab(tabs,card))return false;
+        return addTab(accountTabName(card),card);
+      },
+      render:state=>{
+        progress.hidden=!state;
+        if(!state)return;
+        progress.firstElementChild.textContent=(state.failed?'查询失败，继续可重试。':state.blocked?'入口加载超过 30 秒，检查或关闭卡住的标签后点继续。':'')+'已开 '+state.opened+' · 跳过 '+state.skipped+' · 等待 '+state.remaining+(state.pending?'。其中 '+state.pending+' 个待验证，确认角色后请单独启动。':'');
+        pauseBatch.hidden=!state.remaining;
+        pauseBatch.textContent=state.paused?'继续':'暂停';
+        cancelBatch.textContent=state.remaining?'取消剩余':'收起';
+      }
+    });
+    pauseBatch.onclick=batch.pause;
+    cancelBatch.onclick=batch.cancel;
+    window.addEventListener('pagehide',batch.cancel);
     const batchButton = document.getElementById('accountBatch');
     const targets = document.getElementById('accountTargets');
     let selectedCards = null;
