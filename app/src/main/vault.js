@@ -29,6 +29,8 @@ function backupMetadata(saved) {
       if (typeof card[key] === 'string') result[key] = card[key];
       else if (['zoneId', 'lastZoneId'].includes(key) && Number.isSafeInteger(card[key]) && card[key] >= 0) result[key] = String(card[key]);
     }
+    if (card.pinned === true) result.pinned = true;
+    if (Number.isSafeInteger(card.lastLoginAt) && card.lastLoginAt > 0 && card.lastLoginAt <= 8640000000000000) result.lastLoginAt = card.lastLoginAt;
     if (typeof card.autoSaved === 'boolean') result.autoSaved = card.autoSaved;
     function zoneMetadata(entry) {
       const result = {};

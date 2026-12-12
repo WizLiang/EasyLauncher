@@ -439,6 +439,13 @@
     .account-sidebar-launch-all:hover {
       filter: brightness(1.08);
     }
+    .account-tools { display:flex; gap:8px; padding:10px 14px 0; }
+    #accountSearch { min-width:0; flex:1; background:var(--bg1); color:var(--text); border:1px solid var(--border); padding:7px; border-radius:7px; }
+    .account-targets { margin:8px 14px 0; font-size:12px; max-height:105px; overflow:auto; color:var(--sub); }
+    .account-targets button { margin:4px; max-width:95%; overflow:hidden; text-overflow:ellipsis; }
+    .account-pin { border:0; padding:0 3px; background:none; font-size:17px; color:var(--sub); cursor:pointer; }
+    .account-pin[aria-pressed=true] { color:#d9940b; }
+    .account-presence { font-size:11px; color:var(--accent); }
     .account-sidebar-list {
       flex: 1;
       overflow-y: auto;

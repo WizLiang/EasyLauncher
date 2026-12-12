@@ -52,6 +52,8 @@ class Accounts {
           groupId: groupIds.has(a.groupId) ? a.groupId : groups[0].id, autoSaved: a.autoSaved === true };
         // A legacy directory was named before the official page confirmed the account.
         // Only a new-format, explicitly linked profile proves that this role was remembered.
+        if (a.pinned === true) card.pinned = true;
+        if (Number.isSafeInteger(a.lastLoginAt) && a.lastLoginAt > 0 && a.lastLoginAt <= 8640000000000000) card.lastLoginAt = a.lastLoginAt;
         const sample = weeklyPower.current(a.weeklyPower);
         if (sample && zone && zone === a.zoneId && split.length === 1) card.weeklyPower = sample;
         const partition = hasNativeSessions ? a.browserPartition : undefined;
@@ -117,6 +119,7 @@ class Accounts {
     if (changedIdentity) {
       delete account.browserPartition;
       delete account.weeklyPower;
+      delete account.lastLoginAt;
     }
     const items = old ? this.items.map(a => a === old ? account : a) : [...this.items, account];
     const passwords = { ...this.passwords };
@@ -183,6 +186,16 @@ class Accounts {
       if (items.some(card => card.groupId === group.id)) throw new Error('分组内还有角色，无法删除');
       if (groups.length === 1) throw new Error('请至少保留一个分组');
       next = groups.filter(entry => entry !== group);
+    } else if (action === 'pin') {
+      const account = this.find(data.accountId);
+      if (!account || typeof data.pinned !== 'boolean') throw new Error('账号或置顶状态无效');
+      items = items.map(card => card === account ? { ...card, pinned:data.pinned } : card);
+    } else if (action === 'moveMany') {
+      const ids = data.ids;
+      if (!group || !Array.isArray(ids) || !ids.length || ids.length > items.length ||
+          new Set(ids).size !== ids.length || ids.some(key => !this.find(key))) throw new Error('账号或分组已变化，请重新选择');
+      const moving = new Set(ids);
+      items = items.map(card => moving.has(card.id) ? { ...card, groupId:group.id } : card);
     } else if (action === 'move') {
       const account = this.find(data.accountId);
       if (!group || !account) throw new Error('账号或分组不存在');
@@ -236,7 +249,7 @@ class Accounts {
     if (!qq || !/^\d{1,8}$/.test(zone)) throw new Error('登录身份或区服无效');
     const old = this.findZone(qq, zone) || this.items.find(a => normalizeUin(a.qq) === qq && !a.zoneId);
     const card = { ...(old || { id: id(), qq, windowName: '', autoSaved: true, groupId: this.groups[0].id }),
-      zoneId: zone, lastZoneId: zone, zoneName: String(zoneName || old?.zoneName || zone).slice(0, 80) };
+      lastLoginAt: Date.now(), zoneId: zone, lastZoneId: zone, zoneName: String(zoneName || old?.zoneName || zone).slice(0, 80) };
     let pending = this.pendingPartitions;
     if (isRememberedPartition(partition) &&
         !this.items.some(a => a !== old && a.browserPartition === partition)) {
