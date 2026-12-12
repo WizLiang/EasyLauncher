@@ -1102,6 +1102,7 @@
         try {
           const destination = await ipcRenderer.invoke('resolve-account-zone', accountId, targetZone);
           if (!modal.isConnected) return;
+          if (destination.pending) throw Error('该角色正在重新登录，请确认角色后重试');
           const existing = window.EasyAccountCards.findTab(tabs,destination);
           close();
           if (existing) switchTab(existing.id);
@@ -1547,6 +1548,7 @@
     });
 
     ipcRenderer.on('launch-account', (event, account) => {
+      if (account.pending) { accountGroupFailure(Error('该角色正在重新登录，请确认角色后重试')); return; }
       const existing = window.EasyAccountCards.findTab(tabs,account);
       if (existing) { switchTab(existing.id); setSidebar(null); return; }
       addTab(accountTabName(account), account);

@@ -779,7 +779,8 @@ function start({ app, paths, settings, resource }) {
     on('max-window', event => toggleGameMaximize(BrowserWindow.fromWebContents(event.sender), screen));
     on('close-window', event => BrowserWindow.fromWebContents(event.sender).close());
     on('toggle-fullscreen', event => { const win = BrowserWindow.fromWebContents(event.sender); win.setFullScreen(!win.isFullScreen()); });
-    const sendAccounts = event => event.reply('accounts-update', accounts.all(), accounts.groups);
+    const forWindow = (event,card) => officialSessions.cardForWindow(card,guests.get(BrowserWindow.fromWebContents(event.sender)));
+    const sendAccounts = event => event.reply('accounts-update', accounts.all().map(card=>forWindow(event,card)), accounts.groups);
     on('get-accounts-window', sendAccounts);
     on('update-account',(event,data)=>{
       if(!data||!data.id||Object.keys(data).some(key=>!['id','password','windowName'].includes(key)))throw new Error('QQ 和区服由游戏识别，不能手动修改');
@@ -827,16 +828,16 @@ function start({ app, paths, settings, resource }) {
       const account = accounts.pick(accountId);
       if (!account) throw new Error('账号卡不存在');
       const zone = await resolveAccountZone(target);
-      return { ...account, ...zone, windowName: accounts.findZone(account.qq, zone.zoneId)?.windowName || '' };
+      return forWindow(event,{ ...account, ...zone, windowName: accounts.findZone(account.qq, zone.zoneId)?.windowName || '' });
     });
     on('set-account-zone', (_event, id, zone) => { accounts.setZone(id, zone); changed(); });
     on('launch-account-window', (event, payload) => {
       const a = accounts.pick(payload.accountId, payload.zoneId);
-      if (a) event.reply('launch-account', a);
+      if (a) event.reply('launch-account', forWindow(event,a));
     });
     on('launch-all-accounts-window', (event, groupId) => {
       for (const account of accounts.all()) {
-        if (groupId === undefined || account.groupId === groupId) event.reply('launch-account', account);
+        if (groupId === undefined || account.groupId === groupId) event.reply('launch-account', forWindow(event,account));
       }
     });
     handle('prepare-account', async (event, tabId, accountId, target, mode) => {

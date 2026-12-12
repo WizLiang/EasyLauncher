@@ -7,6 +7,13 @@
     const qq = value => String(value || '').replace(/^o?0*(?=\d+$)/i,'');
     return tabs.find(tab => {
       if (tab._revoked || tab._loadError) return false;
+      if (account.deviceRemembered) {
+        if (account.pending || tab._chooseLogin) return false;
+        if (tab._webview) {
+          try { if (!account.reusableGuests?.includes(tab._webview.getWebContentsId())) return false; }
+          catch { return false; }
+        } else if (!tab._account?.deviceRemembered) return false;
+      }
       const role = tab._identity || tab._account;
       if (!role) return false;
       if (!account.zoneId) return !role.zoneId && role.id === account.id;

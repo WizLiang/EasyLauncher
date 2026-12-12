@@ -58,3 +58,18 @@ test('batch moves are atomic and sanitized backups preserve pins and login dates
   assert.equal(restored.find('a').pinned,true);
   assert.deepEqual(restored.passwords,{});
 });
+
+test('remembered role reuse requires the bound session and respects re-login',()=>{
+  const {OfficialSessions}=require('../app/src/main/official-sessions');
+  const session={};
+  const sessions=new OfficialSessions({findZone:()=>({browserPartition:'bound'})},()=>session);
+  const ctx={unverified:new Set()};
+  sessions.live.set('bound',ctx);
+  const guests=[session,{}].map((session,id)=>({session,id,isDestroyed:()=>false}));
+  const tabs=guests.map(g=>({_identity:cards[0],_webview:{getWebContentsId:()=>g.id}}));
+  const card=()=>sessions.cardForWindow(cards[0],guests);
+  assert.equal(findTab([tabs[1]],card()),undefined);
+  assert.equal(findTab(tabs,card()),tabs[0]);
+  ctx.unverified.add(1);
+  assert.equal(findTab(tabs,card()),undefined);
+});
