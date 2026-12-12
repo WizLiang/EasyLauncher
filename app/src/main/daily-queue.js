@@ -158,7 +158,8 @@ class DailyQueue {
    this.active=false;this.summary='队列已完成';this.add('所有已勾选任务执行结束','success');return;
   }
   const {type,options}=this.current, task=catalog.get(type), service=this.services[KEYS[type]];
-  if(this.skipDone && this.profile?.store.hasCompleted?.(this.profile.key,this.day(),this.current)){
+  // A different team may qualify for friendship rewards later on the same day.
+  if(this.skipDone && (type!=='team-dungeon' || options.rounds>0) && this.profile?.store.hasCompleted?.(this.profile.key,this.day(),this.current)){
    this.results[type]='skipped';this.add(task.label+'：今日已完成，跳过','skipped',type);
    this.schedule(()=>this.next(epoch),0);return;
   }
@@ -191,7 +192,7 @@ class DailyQueue {
   const success=reason===FIRST_WIN_COMPLETED || reason===ARENA_CUSTOM_COMPLETED || reason===ESCORT_COMPLETED || reason===PURSUIT_COMPLETED || reason===PURSUIT_ALREADY_HOME || reason===RANKED_COMPLETED || reason===RANKED_CUSTOM_COMPLETED || reason==='羁绊对决已完成' || reason==='竞技场日常已结束' || reason==='竞技场战令已用完' || reason==='通缉任务已完成，已返回木叶村' || reason==='生存演习已完成' || reason==='忍者测验已完成' || reason==='奖励次数已用完' || /^已完成两场封印忍者战斗|^指定地图巡查完成/.test(reason);
   const skipped=reason===ESCORT_CLOSED || reason===PURSUIT_CLOSED || reason===TEAM_DUNGEON_CLOSED || /^强者降临当前未开放|^体力不足|^所选生存演习难度尚未开放|^所选副本或难度尚未开放/.test(reason);
   this.results[type]=success?'success':skipped?'skipped':'error';this.add(task.label+'：'+reason,this.results[type],type);
-  if(success && this.profile){
+  if(success && this.profile && (type!=='team-dungeon' || this.current.options.rounds>0)){
    try{this.profile.store.markCompleted?.(this.profile.key,this.day(service.finishedAt),this.current);}
    catch{this.add('完成记录保存失败，下次可能重复执行','error',type);}
   }

@@ -21,7 +21,7 @@ window.EasyDailyPanel=(()=>{
       </div>
      </div>
      <div class="daily-plan-heading"><h3>执行计划 <span class="daily-plan-count">0 项</span></h3><button type="button" class="daily-add-toggle" aria-expanded="false">＋ 添加任务</button></div>
-     <label class="daily-trust-option" title="仅统计本机队列成功完成的相同任务和选项，按角色记录，北京时间零点重置。全部跳过时不进入托管。"><input type="checkbox" class="daily-skip"> 跳过今日已完成的任务</label>
+     <label class="daily-trust-option" title="仅统计本机队列成功完成的相同任务和选项，按角色记录，北京时间零点重置。按奖励次数的组队副本会重新核对友情资格。全部跳过时不进入托管。"><input type="checkbox" class="daily-skip"> 跳过今日已完成的任务</label>
      <label class="daily-trust-option" title="使用游戏内已配置的托管项目；当日首次托管可能消耗1张已有托管卡，不自动购买。"><input type="checkbox" class="daily-trust"> 完成后进入游戏托管</label>
      <div class="daily-shelf" hidden><h4>可用任务</h4><div class="daily-shelf-cards"></div></div>
      <div class="daily-list"></div><p class="daily-profile-warning" role="status" hidden></p><p class="daily-error" role="alert" hidden></p>

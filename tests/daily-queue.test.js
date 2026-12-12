@@ -140,3 +140,14 @@ test('late polling does not credit yesterday’s completion to today',async()=>{
   assert.equal(recorded,yesterday);
   assert.notEqual(recorded,queue.day());
 });
+
+test('team friendship eligibility is always rechecked in quota mode',async()=>{
+  let runs=0;
+  const teamDungeon={start(){runs++;},state:()=>({summary:'奖励次数已用完'})};
+  const queue=new DailyQueue({teamDungeon},{now:()=>1,setTimeout(){},clearTimeout(){}});
+  const profile={activeId:'a',configurations:[{id:'a',name:'test',options:{skipDone:true},items:[{type:'team-dungeon',enabled:true}]}]};
+  await queue.bindProfile({readProfile:()=>profile,hasCompleted:()=>true},'role');
+  queue.start();
+  await queue.next(queue.epoch);
+  assert.equal(runs,1);
+});
