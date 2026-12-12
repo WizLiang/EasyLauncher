@@ -68,3 +68,16 @@ test('duplicate batch requests cannot restart after cancellation',async()=>{
  await assert.rejects(duplicate,/批次/);
  assert.equal(reads,1);
 });
+
+test('cancel invalidates a settings read without clearing a newer request',async()=>{
+ let resolve,finish,opens=0;
+ const b=window.createLaunchBatch({clock:{Date,clearTimeout(){}},loading:()=>0,lookup:async()=>({}),open:()=>++opens,render(){}});
+ const first=b.request(null,()=>new Promise(r=>{resolve=r;}));
+ b.cancel();
+ const next=b.request(null,()=>new Promise(r=>{finish=r;}));
+ resolve([[{}],1,1]);await first;
+ await assert.rejects(b.request(null,()=>[]),/批次/);
+ assert.equal(opens,0);
+ finish([[{}],1,1]);await next;await new Promise(r=>setImmediate(r));
+ assert.equal(opens,1);
+});

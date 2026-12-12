@@ -48,11 +48,12 @@ window.createLaunchBatch = function({lookup,open,loading,render,clock=window}){
   return {
     async request(group,read){
       if(job || requesting)throw Error('还有启动批次未结束，请先完成或取消');
-      requesting=true;
+      const ticket={};requesting=ticket;
       try{
         const [items,interval,limit]=await read();
-        this.start(items,group,interval,limit);
-      }finally{requesting=false;}
+        if(requesting===ticket)this.start(items,group,interval,limit);
+      }catch(error){if(requesting===ticket)throw error;}
+      finally{if(requesting===ticket)requesting=false;}
     },
     start(items,group,interval,limit){
       if(job)throw Error('还有启动批次未结束，请先完成或取消');
@@ -61,6 +62,6 @@ window.createLaunchBatch = function({lookup,open,loading,render,clock=window}){
       show();step();
     },
     pause(){if(job){job.paused=!job.paused;job.failed=false;job.blocked=false;job.since=null;show();if(!job.paused)step();}},
-    cancel(){if(job)clock.clearTimeout(job.timer);job=null;render(null);}
+    cancel(){requesting=false;if(job)clock.clearTimeout(job.timer);job=null;render(null);}
   };
 };

@@ -534,6 +534,7 @@
       });
 
       webview.addEventListener('did-start-loading', () => {
+        tab._entranceReady=false;
         clearTimeout(tab._viewportLoadTimer);
         syncTabMute(tab);
       });
