@@ -122,6 +122,9 @@ window.EasyDailyPanel=(()=>{
       </details>`;
      return `<div class="daily-field daily-single-choice"><span>${escape(field.label)}</span>${control}</div>`;
     }).join('');
+    const roundsHint=item.type==='team-dungeon'?'<p class="daily-rounds-hint">'+(item.options.rounds?
+     '本轮从零开始计数。中断后请改为剩余场次，活动结束后切回「按奖励次数」。':
+     '奖励次数用完即结束。「寻找真卷轴」不会自动识别，活动期间请按需选择固定场次。')+'</p>':'';
     return `<article class="daily-row ${status==='running'?'is-running':''}" data-type="${item.type}">
      <div class="daily-row-heading">
       <button type="button" class="daily-drag" draggable="${!disabled}" data-drag="${item.type}" data-focus="drag-${item.type}" ${disabled?'disabled':''} aria-label="拖动排序：${task.label}" title="拖动排序；也可按 Alt + 上下方向键">⠿</button>
@@ -131,7 +134,7 @@ window.EasyDailyPanel=(()=>{
       <button type="button" class="daily-info-button" data-info="${item.type}" aria-label="查看${task.label}任务说明" title="查看任务说明">ⓘ</button>
       <button type="button" class="daily-remove" data-remove="${item.type}" ${disabled?'disabled':''} aria-label="移除${task.label}" title="从队列移除">×</button>
      </div>
-     ${opened?`<div class="daily-configuration">${fields || '<p>无需额外配置，使用当前编队。可点击右侧 ⓘ 查看巡查路线和任务说明。</p>'}</div>`:''}
+     ${opened?`<div class="daily-configuration">${fields || '<p>无需额外配置，使用当前编队。可点击右侧 ⓘ 查看巡查路线和任务说明。</p>'}${roundsHint}</div>`:''}
     </article>`;
    }).join('');
    if(focus)list.querySelector(`[data-focus="${focus}"]`)?.focus({preventScroll:true});
