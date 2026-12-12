@@ -1,0 +1,75 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('fs'),path=require('path'),os=require('os');
+const {Activities,nextReminder}=require('../app/src/main/timed-activities');
+const {activityWindow}=require('../app/src/main/fairy-activity');
+test('activity preferences inherit legacy values, isolate roles and reject stale edits',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'timed-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'activities.json');
+ const a=new Activities(file,()=>true);
+ const c={fairyActivity:{completed:new Set(),stop(){}},hasAuthenticatedPlayer:()=>true,updateFairyActivity(){}};
+ a.bind(c,'1:2');const old=a.state(c);
+ assert.equal(old.value.arena,true);
+ assert.throws(()=>a.state(c,{...old,value:{...old.value,war:'24:00'}}),/HH/);
+ old.value.arena=false;a.state(c,old);
+ assert.equal(c.fairyActivity.allowed('arena'),false);
+ assert.equal(new Activities(file,()=>true).read('1:2').arena,false);
+ a.bind(c,'1:3');assert.equal(a.state(c).value.arena,true);
+ assert.throws(()=>a.state(c,old),/变化/);a.release(c);
+ assert.throws(()=>a.state(c),/角色/);
+});
+test('Beijing reminder rolls over and each activity uses its own next window',()=>{
+ const now=Date.parse('2026-12-12T07:30:00Z');
+ assert.equal(nextReminder(now,'15:30'),now+86400000);
+ assert.equal(activityWindow(now,'arena').start,now);
+ assert.equal(activityWindow(now,'battlefield').start,Date.parse('2026-12-13T11:30:00Z'));
+});
+
+test('same tab isolates completed windows and withdraws stale reminders on role change',()=>{
+ const a=new Activities('',()=>false);
+ const c={fairyActivity:{stop(){}},hasAuthenticatedPlayer:()=>true,updateFairyActivity(){}};
+ const events=[];
+ a.bind(c,'1:1',label=>events.push(label));
+ const key=activityWindow(Date.now(),'arena').key;
+ c.fairyActivity.completed.add(key);
+ a.bind(c,'1:2');
+ assert.deepEqual(events,[null]);
+ assert.equal(a.state(c).windows.arena.finished,false);
+ a.bind(c,'1:1');
+ assert.equal(a.state(c).windows.arena.finished,true);
+ a.release(c);
+});
+
+test('live legacy changes reach only inherited roles and saving a reminder preserves pending signup',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'timed-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ let enabled=true,stops=0;
+ const a=new Activities(path.join(dir,'activities.json'),()=>enabled);
+ const c={fairyActivity:{stop(){stops++;}},hasAuthenticatedPlayer:()=>true,updateFairyActivity(){}};
+ a.bind(c,'1:1',()=>{});
+ t.after(()=>a.release(c));
+ enabled=false;a.refreshDefaults();
+ assert.equal(c.fairyActivityEnabled(),false);
+ const before=stops, state=a.state(c);
+ state.value.war='19:30';
+ a.state(c,state);
+ enabled=true;a.refreshDefaults();
+ assert.equal(c.fairyActivityEnabled(),false);
+ assert.equal(stops,before);
+ a.release(c);
+});
+
+test('editing the other activity does not cancel a signup in progress',t=>{
+ const old=Date.now;
+ t.after(()=>{Date.now=old;});
+ Date.now=()=>Date.parse('2026-12-12T07:36:00Z');
+ const a=new Activities('',()=>true);
+ const c={fairyActivity:{active:true,stop(){this.request=null;}},updateFairyActivity(){}};
+ const binding={};
+ a.apply(c,binding,a.read('1:1'));
+ c.fairyActivity.request='pending';
+ a.apply(c,binding,{...binding.value,battlefield:false});
+ assert.equal(c.fairyActivity.request,'pending');
+ assert.equal(c.fairyActivity.allowed('battlefield'),false);
+ a.apply(c,binding,{...binding.value,arena:false});
+ assert.equal(c.fairyActivity.request,null);
+});
