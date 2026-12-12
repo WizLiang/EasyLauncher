@@ -877,10 +877,11 @@ function start({ app, paths, settings, resource }) {
       const a = accounts.pick(payload.accountId, payload.zoneId);
       if (a) event.reply('launch-account', forWindow(event,a));
     });
-    on('launch-all-accounts-window', (event, groupId) => {
-      for (const account of accounts.all()) {
-        if (groupId === undefined || account.groupId === groupId) event.reply('launch-account', forWindow(event,account));
-      }
+    handle('batch-settings', () => [Number(settings.get('batchInterval'))*1000,Number(settings.get('batchLimit'))]);
+    handle('batch-card', (event,id,group) => {
+      if(!games.has(BrowserWindow.fromWebContents(event.sender)))return null;
+      const card=accounts.pick(id);
+      return card && (group===undefined || group===card.groupId) ? forWindow(event,card) : null;
     });
     handle('prepare-account', async (event, tabId, accountId, target, mode) => {
       const win = BrowserWindow.fromWebContents(event.sender);

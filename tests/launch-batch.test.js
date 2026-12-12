@@ -1,0 +1,22 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const window={};
+require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../app/src/renderer/launch-batch'),'utf8'),{window});
+test('batch respects interval, loading slots, changed cards, pause and cancellation',async()=>{
+  let now=0,tick,slots=2,finish,last;
+  const cards=[1,2,3,4].map(id=>({id,qq:String(id)})),opened=[];
+  const batch=window.createLaunchBatch({clock:{Date:{now:()=>now},clearTimeout(){},setTimeout:f=>{tick=f;}},
+    lookup:id=>id===4?new Promise(r=>{finish=r;}):id===2?{qq:'changed'}:cards[id-1],
+    open:c=>opened.push(c.id),loading:()=>slots,render:s=>{last=s;}});
+  batch.start(cards,null,3000,2);
+  assert.deepEqual(opened,[]);
+  slots=0;await tick();await tick();
+  assert.deepEqual(opened,[1]);
+  batch.pause();now=3000;await tick();
+  assert.deepEqual(opened,[1]);
+  batch.pause();await Promise.resolve();await tick();
+  assert.deepEqual(opened,[1,3]);
+  assert.equal(last.skipped,1);
+  now=6000;const work=tick();batch.cancel();finish(cards[3]);await work;
+  assert.deepEqual(opened,[1,3]);assert.equal(last,null);
+});

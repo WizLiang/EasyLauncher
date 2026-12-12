@@ -229,8 +229,10 @@
         }
       },
       // 启动所有账号
-      launchAllAccounts: function(groupId) {
-        ipcRenderer.send('launch-all-accounts-window', groupId);
+      launchAllAccounts: async function(groupId) {
+        const items=accounts.filter(a=>groupId===undefined || a.groupId===groupId).map(({id,qq,zoneId})=>({id,qq,zoneId}));
+        try { batch.start(items,groupId,...await ipcRenderer.invoke('batch-settings')); }
+        catch(error){accountGroupFailure(error);}
       },
       prepareAccount: function(tabId, accountId, targetZone, mode) {
         return ipcRenderer.invoke('prepare-account', tabId, accountId, targetZone, mode);
@@ -515,6 +517,7 @@
       });
 
       webview.addEventListener('did-stop-loading', () => {
+        tab._entranceReady=true;
         tryPendingInject(tab);
         // Navigation can reset guest zoom; synchronize the viewport after loading.
         syncGuestResize();
@@ -570,6 +573,7 @@
         index: tabs.length + 1,
         name: name || '窗口' + (tabs.length + 1),
         _webview: null,
+        _openedAt: Date.now(),
         _pendingAccount: account || null,
         _account: account || null,
         _injectTimer: null
@@ -979,6 +983,27 @@
     }
     const accountListElement = document.getElementById('account-sidebar-list');
     const accountSearch = document.getElementById('accountSearch');
+    const progress=document.getElementById('launchProgress');
+    const [pauseBatch,cancelBatch]=progress.querySelectorAll('button');
+    const batch=window.createLaunchBatch({
+      lookup:(id,group)=>ipcRenderer.invoke('batch-card',id,group),
+      loading:()=>tabs.filter(t=>!t._entranceReady && !t._chooseLogin && !t._loadError && Date.now()-t._openedAt<30000).length,
+      open:card=>{
+        if(window.EasyAccountCards.findTab(tabs,card) || tabs.some(t=>!t._revoked && !t._loadError && !t._identity && t._account?.id===card.id && t._account.zoneId===card.zoneId))return false;
+        return addTab(accountTabName(card),card);
+      },
+      render:state=>{
+        progress.hidden=!state;
+        if(!state)return;
+        progress.firstElementChild.textContent='已开 '+state.opened+' · 跳过 '+state.skipped+' · 等待 '+state.remaining;
+        pauseBatch.hidden=!state.remaining;
+        pauseBatch.textContent=state.paused?'继续':'暂停';
+        cancelBatch.textContent=state.remaining?'取消剩余':'收起';
+      }
+    });
+    pauseBatch.onclick=batch.pause;
+    cancelBatch.onclick=batch.cancel;
+    window.addEventListener('pagehide',batch.cancel);
     const batchButton = document.getElementById('accountBatch');
     const targets = document.getElementById('accountTargets');
     let selectedCards = null;
