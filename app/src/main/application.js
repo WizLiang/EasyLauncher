@@ -63,6 +63,7 @@ function start({ app, paths, settings, resource }) {
     for(const win of games)if(!win.isDestroyed() && win.isFocused() && win.isVisible() && !win.isMinimized())return selectedGuests.get(win);
     return null;
   };
+  const power = require('./power-monitor').foregroundPower(() => settings.get('recordWeeklyPower') ? activeGuest() : null);
   const awakening = require('./ninja-awakening').createAwakeningService(
     (win, guest) => !win.isDestroyed() && activeGuest() === guest.id && visibleGuests.get(win) === guest.id,
     win => {
@@ -376,7 +377,7 @@ function start({ app, paths, settings, resource }) {
             });
             controller.confirmLogin();
             stopPower?.();
-            stopPower = require('./power-monitor').startPowerMonitor({
+            stopPower = power.bind({
               guest,
               eligible: () => roleActive && !loginContext.revoked && !loginContext.unverified.size &&
                 loginContext.qq === qq && loginContext.zone === zoneId && settings.get('recordWeeklyPower') &&
@@ -421,6 +422,7 @@ function start({ app, paths, settings, resource }) {
     for (const [event, message] of [['focus', 'window-focus'], ['blur', 'window-blur'], ['minimize', 'window-minimized'], ['restore', 'window-restored']]) {
       win.on(event, () => {
         recorder?.foregroundChanged();
+        power.sync();
         win.webContents.send(message);
         if (event === 'minimize' || event === 'restore') syncFpsMonitor(win);
         if (scheduler) scheduler.schedule();
@@ -429,7 +431,7 @@ function start({ app, paths, settings, resource }) {
         }
       });
     }
-    for (const event of ['show', 'hide']) win.on(event, () => { syncFpsMonitor(win); scheduler?.schedule(); });
+    for (const event of ['show', 'hide']) win.on(event, () => { power.sync(); syncFpsMonitor(win); scheduler?.schedule(); });
     win.once('closed', () => clearTimeout(repaintTimer));
     win.on('enter-full-screen', () => win.webContents.send('fullscreen-changed', true));
     win.on('leave-full-screen', () => win.webContents.send('fullscreen-changed', false));
@@ -526,6 +528,7 @@ function start({ app, paths, settings, resource }) {
       if(key==='shortcuts')bossError='';
       if (key === 'theme' || key === 'followSystem') updateTheme();
       if (key === 'shortcuts') broadcast('shortcuts-update', settings.get('shortcuts'));
+      if (key === 'recordWeeklyPower') power.sync();
       if (key === 'foregroundAudioOnly') broadcast('foreground-audio',settings.get(key));
       if (key === 'tabDisplayMode') broadcast('tab-display-mode-update', value);
       if (key === 'renderWidth') updateRenderConfig();
@@ -1048,6 +1051,7 @@ function start({ app, paths, settings, resource }) {
         if(!data.throttled)selectedGuests.set(win,guest.id);
         else if(selectedGuests.get(win)===guest.id)selectedGuests.delete(win);
         if (fpsWindows.has(win)) syncFpsMonitor(win);
+        power.sync();
         awakening.foregroundChanged();
         recorder?.foregroundChanged();
         if(scheduler)scheduler.schedule();
