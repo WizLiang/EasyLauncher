@@ -54,6 +54,10 @@ EasyLauncher 是出于个人兴趣、技术学习及软件维护目的开展的�
 
 如发现安全漏洞，请参照 [安全策略](SECURITY.md) 私下报告；版权或授权问题可通过仓库渠道联系维护者，请勿公开个人信息、登录凭证或其他敏感数据。
 
+## 反馈与贡献
+
+欢迎[提 Issue](https://github.com/WizLiang/EasyLauncher/issues/new/choose) 反馈问题或建议新功能，也欢迎参考[开发指南](docs/development.md) 提交 PR。报告故障时，请附上启动器版本、Windows 或 Wine 版本和复现步骤，截图请遮住账号信息。
+
 ## 致谢与许可
 
 - 原版 EasyLauncher（1.4.1 及此前版本）作者：**依赖小黑**。
