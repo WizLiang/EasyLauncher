@@ -4,18 +4,25 @@ const path = require('path');
 const crypto = require('crypto');
 const {Accounts} = require('./accounts');
 const {normalizeUin} = require('./credentials');
-const {migrationBackup} = require('./vault');
+const {migrationBackup,MAX_BACKUP_SIZE} = require('./vault');
 
-function list(vault) {
+function list(vault, dailyOnly=false) {
   const prefix = path.basename(vault.file)+'.before-';
   const entries = [];
   for (const file of fs.readdirSync(path.dirname(vault.file))) {
     if (!file.startsWith(prefix)) continue;
     const name = file.slice(prefix.length);
     if (!/^(manual|daily|browser-environments|shared-qq-logins|account-split)-[a-f0-9]{8}\.bak$/.test(name)) continue;
-    const stat = fs.lstatSync(vault.file+'.before-'+name);
-    if (stat.isFile() && stat.nlink === 1 && stat.size <= 16*1024*1024)
+    if (dailyOnly && !name.startsWith('daily-')) continue;
+    try {
+      const file = vault.file+'.before-'+name;
+      const stat = fs.lstatSync(file);
+      if (!stat.isFile() || stat.nlink !== 1 || stat.size > MAX_BACKUP_SIZE) continue;
+      const raw = vault.readEncrypted(file);
+      if (/^(daily|manual)-/.test(name) && raw?.format!=='account-migration-backup') continue;
+      new Accounts({write(){}},migrationBackup(raw).data);
       entries.push({name,time:stat.mtimeMs});
+    } catch { continue; }
   }
   return entries.sort((a,b)=>b.time-a.time);
 }
@@ -27,11 +34,11 @@ function create(accounts) {
 
 function daily({vault,items}) {
   if (!items.length) return;
-  const recent = list(vault).filter(row=>row.name.startsWith('daily-'));
-  if (recent.some(row=>new Date(row.time).toDateString()===new Date().toDateString())) return;
-  if (!vault.backup('daily')) throw Error('账号文件不存在');
+  const recent = list(vault,true);
+  const today = recent.some(row=>new Date(row.time).toDateString()===new Date().toDateString());
+  if (!today && !vault.backup('daily')) throw Error('账号文件不存在');
   let failed = false;
-  for (const row of recent.slice(6)) {
+  for (const row of recent.slice(today?7:6)) {
     const file = vault.file+'.before-'+row.name;
     // Leave unrecognized or unreadable files alone.
     try {

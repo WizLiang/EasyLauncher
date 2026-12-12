@@ -45,7 +45,10 @@ test('backups restore only missing roles without credentials or overwriting curr
   vault.backup('daily');
   const extra=center.list(vault)[0];
   fs.utimesSync(vault.file+'.before-'+extra.name,1,80);
-  assert.throws(()=>center.daily(accounts),/清理/);
+  fs.utimesSync(corrupt,new Date(),new Date());
+  center.daily(accounts);
+  assert.equal(center.list(vault,true).length,7);
+  assert.ok(center.list(vault,true).every(entry=>!corrupt.endsWith(entry.name)));
   assert.equal(fs.existsSync(corrupt),true);
   assert.equal(fs.existsSync(vault.file+'.before-'+extra.name),false);
   fs.renameSync(vault.file,vault.file+'.moved');
