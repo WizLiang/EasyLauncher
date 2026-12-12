@@ -161,7 +161,8 @@ class DailyQueue {
   // A different team may qualify for friendship rewards later on the same day.
   if(this.skipDone && (type!=='team-dungeon' || options.rounds>0) && this.profile?.store.hasCompleted?.(this.profile.key,this.day(),this.current)){
    this.results[type]='skipped';this.add(task.label+'：今日已完成，跳过','skipped',type);
-   this.schedule(()=>this.next(epoch),0);return;
+   // No timer gap between the last skip and reporting completion.
+   return this.next(epoch);
   }
   this.didRun=true;
   this.results[type]='running';this.summary='正在运行：'+task.label;this.lastProgress='';this.add('开始：'+task.label,'running',type);

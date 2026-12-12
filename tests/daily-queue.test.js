@@ -104,6 +104,9 @@ test('skip successful tasks across restarts per role and Beijing day, without st
   assert.equal(runs,2);
   const store = new DailyPlans(file);
   const day = queue.day();
+  store.markCompleted(role,day-1,{type:'escort',options:{}});
+  assert.equal(new DailyPlans(file).hasCompleted(role,day,queue.items[0]),true);
+  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).completed,undefined);
   assert.equal(store.hasCompleted('10001:3',day,queue.items[0]),false);
   assert.equal(store.hasCompleted(role,day,{type:'survival',options:{difficulty:99}}),false);
   await queue.unbindProfile();
