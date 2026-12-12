@@ -95,6 +95,8 @@ def update(data, releases, today, created, snapshots):
     downloads = sum(assets.values())
     data.setdefault("downloads", {})[today.isoformat()] = downloads
     lines = ["# EasyLauncher 统计", "", f"**Release 补丁累计下载 {downloads:,} 次** · 更新于 {today} UTC", ""]
+    started = data.setdefault("archive_start", min(data["downloads"]))
+    lines += [f"本段归档始于 {started} UTC。仅汇总本段采集到的附件，无法补回更早已删除的附件。", ""]
     if snapshots:
         for metric in ("clones", "views"):
             rows = data.setdefault(metric, {})
@@ -165,6 +167,7 @@ def main():
         return
     changes = [dict(path=p, mode="100644", type="blob", content=c) for p,c in files.items()]
     tree = api("git/trees", {"tree": changes})["sha"]
+    print("::warning::Starting new statistics history. If the branch was deleted, restore the previous archive.")
     commit = api("git/commits", {"message": "Initialize repository statistics", "tree": tree, "parents": []})
     api("git/refs", {"ref":"refs/heads/"+BRANCH, "sha":commit["sha"]})
 

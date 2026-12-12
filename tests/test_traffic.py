@@ -31,6 +31,7 @@ class Traffic(unittest.TestCase):
         assets[0]['id']=3
         result=update(data,[{'assets':assets}],date(2026,12,13),today,None)
         self.assertIn('10 次',result['README.md'])
+        self.assertIn('始于 2026-12-12',result['README.md'])
         self.assertNotIn('v1.4.4',result['README.md'])
         self.assertNotIn('2026-12-13',data['clones'])
         self.assertEqual(data['clones'][str(today)],[7,3])
