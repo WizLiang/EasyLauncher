@@ -410,6 +410,9 @@
     .account-sidebar.visible {
       right: 0;
     }
+    #resourcePanel { flex:none; margin:10px 14px 0; font-size:13px; max-height:28vh; overflow:auto; overflow-wrap:anywhere; }
+    #resourcePanel summary { cursor:pointer; }
+    #resourceRows { white-space:pre-line; line-height:1.55; font-variant-numeric:tabular-nums; }
     .account-sidebar-header {
       display: flex;
       align-items: center;

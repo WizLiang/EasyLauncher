@@ -17,6 +17,8 @@ invoke.add('daily-queue');
 invoke.add('meow-quiz');
 invoke.add('shop-purchase');
 invoke.add('map-players');
+invoke.add('tab-resources');
+receive.add('foreground-audio');
 invoke.add('import-ultimate-videos');
 invoke.add('easyplusplus-result');
 receive.add('easyplusplus-command');
