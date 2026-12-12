@@ -767,6 +767,11 @@ function start({ app, paths, settings, resource }) {
       officialSessions.drain();
       sendAccounts(event);
     });
+    handle('record-weekly-power', (event, id, zone, value, week) => {
+      if (!games.has(BrowserWindow.fromWebContents(event.sender))) throw new Error('请在游戏窗口操作');
+      accounts.recordPower(id, zone, value, week);
+      broadcast('accounts-changed');
+    });
     handle('reorder-accounts', (_event, ids) => { accounts.reorder(ids); changed(); return accounts.all(); });
     handle('update-account-group', (_event, action, data) => {
       accounts.updateGroup(action, data); changed();

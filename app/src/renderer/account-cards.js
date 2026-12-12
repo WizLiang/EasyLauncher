@@ -15,6 +15,8 @@
         (a.windowName ? '<div class="account-card-alias" title="' + escape(a.windowName) + '">' + escape(a.windowName) + '</div>' : '') +
         '<div class="account-card-details"><span class="account-sidebar-qq">QQ ' + escape(a.qq) + '</span>' +
         '<span class="credential-status" title="' + escape(labels[status] || labels.missing) + '"><span class="credential-dot ' + escape(status) + '" aria-hidden="true"></span>' + escape(statusNames[status] || statusNames.missing) + '</span></div>' +
+        (zone ? '<button class="weekly-power" data-power-id="' + key + '">' +
+          (window.EasyWeeklyPower.label(a.weeklyPower) || '记录本周战力') + '</button>' : '') +
         '<div class="account-sidebar-actions' + (a.deviceRemembered ? '' : ' without-credential') + '">' +
         '<button class="account-sidebar-action-btn open" data-open-id="' + key + '" data-open-zone="' + zone + '">进入</button>' +
         (a.deviceRemembered ? '<button class="account-sidebar-action-btn" data-clear-cred-id="' + key + '" data-clear-zone="' + zone + '">忘记登录</button>' : '') +

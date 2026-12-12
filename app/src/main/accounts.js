@@ -1,4 +1,5 @@
 'use strict';
+const weeklyPower = require('../shared/weekly-power');
 const crypto = require('crypto');
 const { normalizeUin } = require('./credentials');
 const { NATIVE_SESSION_FORMAT, isAccountPartition, isLegacyAccountPartition, isRememberedPartition } = require('./game-partitions');
@@ -51,6 +52,8 @@ class Accounts {
           groupId: groupIds.has(a.groupId) ? a.groupId : groups[0].id, autoSaved: a.autoSaved === true };
         // A legacy directory was named before the official page confirmed the account.
         // Only a new-format, explicitly linked profile proves that this role was remembered.
+        const sample = weeklyPower.current(a.weeklyPower);
+        if (sample && zone && zone === a.zoneId && split.length === 1) card.weeklyPower = sample;
         const partition = hasNativeSessions ? a.browserPartition : undefined;
         if (isRememberedPartition(partition) && disk.has(partition) && !pending.has(partition) && !claimed.has(partition)) {
           card.browserPartition = partition;
@@ -111,7 +114,10 @@ class Accounts {
       zoneName: String(data.zoneName === undefined ? (changedIdentity ? '' : old && old.zoneName || '') : data.zoneName).slice(0, 80),
       windowName: String(data.windowName === undefined && old ? old.windowName || '' : data.windowName || '').slice(0, 80),
       autoSaved: old ? old.autoSaved : false };
-    if (changedIdentity) delete account.browserPartition;
+    if (changedIdentity) {
+      delete account.browserPartition;
+      delete account.weeklyPower;
+    }
     const items = old ? this.items.map(a => a === old ? account : a) : [...this.items, account];
     const passwords = { ...this.passwords };
     if (data.password !== undefined) {
@@ -125,6 +131,17 @@ class Accounts {
     const pending = this.pendingPartitions.concat(changedIdentity && old.browserPartition ? [old.browserPartition] : []);
     this.commit(items, passwords, this.groups, pending);
     return this.view(account);
+  }
+
+  recordPower(key, zone, value, week) {
+    const card = this.find(key);
+    if (!card || !zone || card.zoneId !== zone) throw new Error('账号或区服已变化，请重新打开');
+    const now = Date.now();
+    if (week !== weeklyPower.weekStart(now)) throw new Error('已进入新的一周，请重新打开');
+    const updated = { ...card };
+    if (value === null) delete updated.weeklyPower;
+    else updated.weeklyPower = weeklyPower.record(card.weeklyPower, value, now);
+    this.commit(this.items.map(item => item === card ? updated : item));
   }
 
   remove(key) {

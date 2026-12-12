@@ -33,7 +33,7 @@
       if (!openSidebar) return;
       const t = e.target;
       if (!t || !t.closest) return;
-      if (t.closest('#tab-sidebar') || t.closest('#account-sidebar') ||
+      if (t.closest('.weekly-power-modal') || t.closest('#tab-sidebar') || t.closest('#account-sidebar') ||
           t.closest('#btn-tab-sidebar') || t.closest('#btn-accounts') ||
           t.closest('#sidebarBackdrop')) return;
       setSidebar(null);
@@ -1057,6 +1057,50 @@
       category.focus();
     }
 
+    function showWeeklyPower(card) {
+      if (!card || !card.zoneId) return;
+      const power = window.EasyWeeklyPower, now = Date.now();
+      const sample = power.current(card.weeklyPower, now);
+      const modal = document.createElement('div');
+      modal.className = 'add-account-modal weekly-power-modal';
+      modal.innerHTML = `<form class="add-account-box" aria-label="本周战力">
+        <h3>本周战力</h3><div class="account-edit-hint"></div>
+        <input type="text" inputmode="numeric" pattern="[1-9][0-9]{0,9}" maxlength="10" required
+          aria-label="当前战力" placeholder="输入当前战力">
+        <p class="account-group-error" role="alert" hidden></p>
+        <div class="add-account-actions"><button type="button" class="btn-cancel">取消</button>
+        <button type="button" class="reset-power">清除记录</button><button class="btn-confirm">保存</button></div></form>`;
+      const form = modal.querySelector('form'), input = form.querySelector('input');
+      const reset = form.querySelector('.reset-power'), save = form.querySelector('.btn-confirm');
+      const error = form.querySelector('[role=alert]');
+      form.querySelector('.account-edit-hint').textContent = (card.zoneName || card.zoneId + '区') + ' · ' +
+        (sample ? '首次 ' + sample.base + '，最近 ' + sample.latest + '，' + power.label(sample, now) :
+          '首次手动记录作为本周基准') + '。每周一北京时间零点重新统计。';
+      reset.hidden = !sample;
+      const close = () => { if (!save.disabled) { modal.remove(); window.gameAPI.showModal(false); } };
+      form.querySelector('.btn-cancel').onclick = close;
+      modal.onclick = event => { if (event.target === modal) close(); };
+      modal.onkeydown = event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } };
+      async function submit(value) {
+        if (save.disabled) return;
+        reset.disabled = save.disabled = true;
+        try {
+          await ipcRenderer.invoke('record-weekly-power', card.id, card.zoneId, value, power.weekStart(now));
+          save.disabled = false;
+          close();
+        } catch (reason) {
+          reset.disabled = save.disabled = false;
+          error.textContent = reason.message;
+          error.hidden = false;
+        }
+      }
+      form.onsubmit = event => { event.preventDefault(); submit(Number(input.value)); };
+      reset.onclick = () => { if (window.confirm('清除此角色本周的战力基准和最近记录？')) submit(null); };
+      window.gameAPI.showModal(true);
+      document.body.appendChild(modal);
+      input.focus();
+    }
+
     function showGroupNameModal(action, groupId) {
       const title = action === 'create' ? '新增分组' : '更改分组名';
       const modal = document.createElement('div');
@@ -1324,6 +1368,11 @@
     document.getElementById('account-sidebar-list').addEventListener('click', (e) => {
       const target = e.target;
 
+      const powerButton = target.closest('[data-power-id]');
+      if (powerButton) {
+        showWeeklyPower(accounts.find(card => card.id === powerButton.dataset.powerId));
+        return;
+      }
       if (target.classList.contains('open') || target.closest('.open')) {
         const btn = target.classList.contains('open') ? target : target.closest('.open');
         const accountId = btn.dataset.openId;
