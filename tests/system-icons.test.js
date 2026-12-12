@@ -18,3 +18,17 @@ test('Windows uses the original backed taskbar icon in both themes and falls bac
   for (const dark of [false, true]) assert.equal(windowIconPath(resource, dark, 'win32'), tile);
   assert.equal(windowIconPath(resource, true, 'linux'), resource('icons', 'EasyLauncher-dark.png'));
 });
+
+test('only Wine uses a backed tray icon, with the original PNG fallback',t=>{
+  const {trayIconPath}=require('../app/src/main/system-icons');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tray-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const resource=(folder,file)=>path.join(dir,file);
+  assert.equal(trayIconPath(resource,true,true),path.join(dir,'Tray-dark.png'));
+  const tile=path.join(dir,'EasyLauncher-app.ico');
+  fs.writeFileSync(tile,'');
+  for(const dark of [true,false]){
+    assert.equal(trayIconPath(resource,dark,true),tile);
+    assert.equal(trayIconPath(resource,dark,false),path.join(dir,dark?'Tray-dark.png':'Tray.png'));
+  }
+});
