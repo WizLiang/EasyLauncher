@@ -211,15 +211,23 @@ class DailyQueue {
    this.schedule(()=>this.observe(epoch));return;
   }
   const reason=state.summary || '任务已停止';
-  const success=reason===FIRST_WIN_COMPLETED || reason===ARENA_CUSTOM_COMPLETED || reason===ESCORT_COMPLETED || reason===PURSUIT_COMPLETED || reason===PURSUIT_ALREADY_HOME || reason===RANKED_COMPLETED || reason===RANKED_CUSTOM_COMPLETED || reason==='羁绊对决已完成' || reason==='竞技场日常已结束' || reason==='竞技场战令已用完' || reason==='通缉任务已完成，已返回木叶村' || reason==='生存演习已完成' || reason==='忍者测验已完成' || reason===ROUNDS_DONE || reason==='奖励次数已用完' || /^已完成两场封印忍者战斗|^指定地图巡查完成/.test(reason);
+  const cleanupFailed=this.roundsRewarded(state) && reason!==ROUNDS_DONE;
+  const success=cleanupFailed || reason===FIRST_WIN_COMPLETED || reason===ARENA_CUSTOM_COMPLETED || reason===ESCORT_COMPLETED || reason===PURSUIT_COMPLETED || reason===PURSUIT_ALREADY_HOME || reason===RANKED_COMPLETED || reason===RANKED_CUSTOM_COMPLETED || reason==='羁绊对决已完成' || reason==='竞技场日常已结束' || reason==='竞技场战令已用完' || reason==='通缉任务已完成，已返回木叶村' || reason==='生存演习已完成' || reason==='忍者测验已完成' || reason===ROUNDS_DONE || reason==='奖励次数已用完' || /^已完成两场封印忍者战斗|^指定地图巡查完成/.test(reason);
   const skipped=reason===ESCORT_CLOSED || reason===PURSUIT_CLOSED || reason===TEAM_DUNGEON_CLOSED || /^强者降临当前未开放|^体力不足|^所选生存演习难度尚未开放|^所选副本或难度尚未开放/.test(reason);
   this.results[type]=success?'success':skipped?'skipped':'error';this.add(task.label+'：'+reason,this.results[type],type);
   if(success && this.profile && (type!=='team-dungeon' || this.current.options.rounds>0)){
    try{this.profile.store.markCompleted?.(this.profile.key,this.day(service.finishedAt),this.current);}
    catch{this.add('完成记录保存失败，下次可能重复执行','error',type);}
   }
+  if(cleanupFailed){
+   this.active=false;this.summary='组队副本已领奖，收尾异常，请检查游戏页面';
+   this.add(this.summary,'error',type);return;
+  }
   if(!success && !skipped){this.active=false;this.summary='队列已中止：'+task.label;this.add('后续任务未执行，请检查后重新运行','error');return;}
   this.schedule(()=>this.next(epoch),0);
+ }
+ roundsRewarded(state){
+  return this.current?.type==='team-dungeon' && this.current.options.rounds>0 && state.completed>=this.current.options.rounds;
  }
  settleBeforeStop(){
   if(!this.current || this.results[this.current.type]!=='running')return;
@@ -252,8 +260,13 @@ class DailyQueue {
     if(current){
      const result=this.results[current.type];
      if(!result || result==='running'){
-      this.results[current.type]='stopped';
-      await this.services[KEYS[current.type]].stop();
+      const service=this.services[KEYS[current.type]];
+      if(current.type==='team-dungeon' && this.roundsRewarded(service.state())){
+       this.results[current.type]='success';
+       try{this.profile?.store.markCompleted?.(this.profile.key,this.day(service.finishedAt),current);}
+       catch{this.add('完成记录保存失败，下次可能重复执行','error',current.type);}
+      }else this.results[current.type]='stopped';
+      await service.stop();
      }
     }else if(this.services.trusteeship)await this.services.trusteeship.stop();
    }

@@ -252,3 +252,19 @@ test('stop observes settled fixed rounds before the next retry poll',async()=>{
  assert.equal(q.results['team-dungeon'],'success');
  assert.equal(q.report().retryable,0);
 });
+
+test('rewarded rounds count as complete but cleanup failure halts following tasks',async()=>{
+ for(const active of [false,true]){
+  let records=0;
+  const service={active,state:()=>({active,summary:'关闭页面超时',completed:5}),stop(){}};
+  const q=new DailyQueue({teamDungeon:service},{now:()=>123,setTimeout(){},clearTimeout(){}});
+  q.profile={key:'role',store:{readProfile:()=>q.profileData,markCompleted:()=>records++}};
+  q.current={type:'team-dungeon',enabled:true,options:{rounds:5}};
+  q.items=[q.current];q.active=true;q.retry=true;q.results['team-dungeon']='running';
+  if(active)await q.stop();else q.observe(q.epoch);
+  assert.equal(q.active,false);
+  assert.equal(records,1);
+  assert.equal(q.results['team-dungeon'],'success');
+  assert.equal(q.report().retryable,0);
+ }
+});
