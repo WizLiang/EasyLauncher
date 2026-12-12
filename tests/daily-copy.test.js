@@ -29,7 +29,9 @@ test('batch copy and templates preserve current selection and history, reject st
  assert.equal(store.plans['10001:2'].activeId,'default');
  assert.equal(store.plans['10001:3'].configurations.length,2);
  assert.throws(()=>call('copy',args),/变更/);
+ assert.throws(()=>call('template',{name:'模\n板'}),/模板名称/);
  call('template',{name:'模板'});
+ assert.equal(call('targets').templates[0].name,'第 1 项 · 模板');
  call('copy',{tokens:targets(),template:store.templates[0].id,overwrite:true});
  assert.equal(store.plans['10001:2'].configurations[0].options.skipDone,true);
  assert.doesNotMatch(JSON.stringify(store),/private/);

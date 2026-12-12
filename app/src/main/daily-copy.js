@@ -31,7 +31,7 @@ function copyPlans(queue,accounts,controllers,action,payload={}){
     if(!token)continue;
     targets.set(dest,{token,label,group,self:dest===key});
   }
-  if(fresh || action==='preview')return {targets:[...targets.values()],templates:templates.map(({id,name})=>({id,name}))};
+  if(fresh || action==='preview')return {targets:[...targets.values()],templates:templates.map(({id,name},index)=>({id,name:'第 '+(index+1)+' 项 · '+name.replace(/[\x00-\x1f\x7f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,' ')}))};
   const source=payload.template?templates.find(t=>t.id===payload.template):current;
   if(!source)throw Error('模板已变更');
   if(action==='remove'){
@@ -44,7 +44,7 @@ function copyPlans(queue,accounts,controllers,action,payload={}){
   const options={skipDone:source.options?.skipDone===true,trustAfter:source.options?.trustAfter===true};
   if(action==='template'){
     const name=typeof payload.name==='string'?payload.name.trim():'';
-    if(!name || name.length>40 || templates.some(t=>t.name===name))throw Error('模板名称须为 1～40 个字符且不能重复');
+    if(!name || /[\x00-\x1f\x7f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(name) || name.length>40 || templates.some(t=>t.name===name))throw Error('模板名称须为 1～40 个字符且不能重复');
     store.saveAll(store.plans,[...templates,{id:id(),name,items,options}]);
     return '模板已保存';
   }
