@@ -1,7 +1,7 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 const send = new Set(['launcher-minimize', 'launcher-close', 'launch-game', 'min-window', 'max-window', 'close-window',
-  'get-accounts-window', 'update-account', 'remove-account', 'launch-account-window', 'launch-all-accounts-window',
+  'get-accounts-window', 'update-account', 'remove-account', 'launch-account-window',
   'set-account-zone', 'cancel-account-tab', 'get-config', 'set-config', 'set-game-speed', 'toggle-game-speed', 'toggle-fullscreen', 'set-tab-throttle', 'set-render-zoom', 'send-escape-to-guest', 'show-game-fps']);
 const receive = new Set(['accounts-update', 'accounts-changed', 'theme-update', 'speed-update', 'mute-update', 'fullscreen-changed',
   'audio-volume-update', 'game-info', 'game-authenticated', 'shortcuts-update', 'render-config-update', 'tab-display-mode-update', 'flash-quality-update', 'launch-account', 'window-blur', 'window-focus', 'window-minimized', 'window-restored', 'shortcut', 'config-result', 'operation-error']);
@@ -20,6 +20,8 @@ invoke.add('daily-queue');
 invoke.add('meow-quiz');
 invoke.add('shop-purchase');
 invoke.add('map-players');
+invoke.add('batch-card');
+invoke.add('batch-settings');
 invoke.add('tab-resources');
 receive.add('foreground-audio');
 invoke.add('import-ultimate-videos');
