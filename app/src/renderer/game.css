@@ -844,3 +844,13 @@
 .activity-view p{text-align:center}
 .activity-reminders{position:fixed;top:56px;right:24px;z-index:3000;display:flex;flex-direction:column;gap:6px;max-height:70vh;overflow:auto}
 .activity-toast{flex:none;padding:14px;border-radius:8px;border:1px solid var(--border);background:var(--bg1);color:var(--text);cursor:pointer}
+
+.activity-days{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px}
+.activity-days label{gap:4px;border:0;padding:7px 0}
+.activity-view small[data-next]{display:block;margin:4px 0;color:var(--text)}
+.activity-guide{margin:8px 0 16px}
+.activity-guide summary{cursor:pointer;color:var(--accent)}
+.activity-guide p{text-align:left;line-height:1.6}
+.activity-guide button{margin:8px 0;padding:6px 12px;border-radius:6px}
+.activity-guide button:disabled{opacity:.55}
+.activity-guide small{display:block}

@@ -1,0 +1,72 @@
+'use strict';
+const { gameLocation, isQQGameHall } = require('./credentials');
+
+function findGameFrame(tree, zone) {
+  if (!isQQGameHall(tree?.frame?.url)) return null;
+  const frames = [...(tree.childFrames || [])], matches = [];
+  for (const node of frames) {
+    if (gameLocation(node.frame.url)) matches.push(node.frame);
+    frames.push(...(node.childFrames || []));
+  }
+  return matches.length === 1 && gameLocation(matches[0].url).zone === zone ? matches[0] : null;
+}
+
+// Keep the hall alive. Never send frame URLs (which may contain login data) over IPC.
+async function refreshHall(guest, zone, valid) {
+  const command = (method, params = {}) => guest.debugger.sendCommand(method, params);
+  let frame, contextId;
+  try {
+    if (!valid()) return 'cancel';
+    const { frameTree } = await command('Page.getFrameTree');
+    if (!valid()) return 'cancel';
+    frame = findGameFrame(frameTree, zone);
+    if (!frame) return 'ask';
+    const world = await command('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'easy-refresh' });
+    contextId = world.executionContextId;
+    if (!Number.isInteger(contextId)) return 'ask';
+  } catch { return 'ask'; }
+  if (!valid()) return 'cancel';
+  // A reload can destroy its own execution context. Never retry a dispatched request as a hall reload.
+  try {
+    const result = await command('Runtime.evaluate', {
+      contextId, returnByValue: true,
+      expression: '(()=>{if(window===top||location.href!==' + JSON.stringify(frame.url) +
+        ')return false;location.reload();return true;})()'
+    });
+    return result.result?.value === true ? 'frame' : 'uncertain';
+  } catch { return 'uncertain'; }
+}
+
+function createRefreshHandler({ resolve, confirm, log }) {
+  const busy = new WeakSet();
+  return async (event, id) => {
+    const target = resolve(event, id);
+    if (!target) return 'cancel';
+    if (busy.has(target.guest)) return 'busy';
+    const { guest, ctx, authenticated } = target;
+    const zone = ctx.zone, initial = guest.getURL();
+    let changed = false;
+    const navigation = (_e, _url, inPlace) => { if (!inPlace) changed = true; };
+    const valid = () => !changed && !guest.isDestroyed() && !ctx.revoked && ctx.zone === zone &&
+      guest.getURL() === initial && resolve(event, id)?.guest === guest && (!authenticated || target.isReady());
+    busy.add(guest);
+    guest.on('did-start-navigation', navigation);
+    try {
+      if (isQQGameHall(initial)) {
+        const status = authenticated ? await refreshHall(guest, zone, valid) : 'ask';
+        log('游戏刷新：' + ({frame:'已请求刷新游戏内页',uncertain:'内页刷新结果待确认，未重试',cancel:'页面已变化',ask:'未能定位唯一游戏内页'})[status]);
+        if (status !== 'ask') return status;
+        if (!valid()) return 'cancel';
+        if (!await confirm(target.win)) return 'declined';
+      }
+      if (!valid()) return 'cancel';
+      log('游戏刷新：普通页面重载');
+      guest.reload();
+      return 'outer';
+    } finally {
+      guest.removeListener('did-start-navigation', navigation);
+      busy.delete(guest);
+    }
+  };
+}
+module.exports = { createRefreshHandler, findGameFrame };

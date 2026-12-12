@@ -63,6 +63,7 @@ function start({ app, paths, settings, resource }) {
     for(const win of games)if(!win.isDestroyed() && win.isFocused() && win.isVisible() && !win.isMinimized())return selectedGuests.get(win);
     return null;
   };
+  const power = require('./power-monitor').foregroundPower(() => settings.get('recordWeeklyPower') ? activeGuest() : null);
   const awakening = require('./ninja-awakening').createAwakeningService(
     (win, guest) => !win.isDestroyed() && activeGuest() === guest.id && visibleGuests.get(win) === guest.id,
     win => {
@@ -246,7 +247,11 @@ function start({ app, paths, settings, resource }) {
         if (loginContext.revoked && !win.isDestroyed() && !guest.isDestroyed()) {
           win.webContents.send('game-authenticated', guest.id, null, true);
         }
-        if (!roleActive) return;
+        if (!roleActive) {
+          if (!loginContext.revoked && loginContext.unverified.has(guest) && !win.isDestroyed() && !guest.isDestroyed())
+            win.webContents.send('game-authenticated', guest.id, null, false, true);
+          return;
+        }
         roleActive = false;
         stopPower?.();
         stopPower = null;
@@ -257,7 +262,7 @@ function start({ app, paths, settings, resource }) {
           controller.dailyProfileReady = controller.dailyQueue.unbindProfile();
           controller.dailyProfileReady.catch(() => log('停止旧角色的日常队列失败'));
         }
-        if (!loginContext.revoked && !win.isDestroyed() && !guest.isDestroyed()) win.webContents.send('game-authenticated', guest.id, null);
+        if (!loginContext.revoked && !win.isDestroyed() && !guest.isDestroyed()) win.webContents.send('game-authenticated', guest.id, null, false, loginContext.unverified.has(guest));
       }
       const loginContext = officialSessions.attach(win, guest.session, resetRole);
       if (!loginContext) { guest.destroy(); return; }
@@ -282,6 +287,7 @@ function start({ app, paths, settings, resource }) {
       requestRouter.attach(guest.session);
       guest.once('destroyed', () => {
         set.delete(guest);
+        if (loginContext.unverified.has(guest)) log('角色会话：关闭时尚未确认，撤销记忆');
         officialSessions.release(loginContext, resetRole, guest);
         if (selectedGuests.get(win) === guest.id) selectedGuests.delete(win);
         if (fpsGuests.get(win) === guest) syncFpsMonitor(win);
@@ -301,7 +307,10 @@ function start({ app, paths, settings, resource }) {
         if(queue?.active)queue.interrupted().catch(()=>log('异常退出后停止队列失败'));
         win.webContents.send('guest-crash',guest.id,kind);
       };
-      guest.on('plugin-crashed',()=>{scheduleActiveFlash();reportCrash('plugin');});
+      guest.on('plugin-crashed',()=>{
+        log('游戏标签 '+guest.id+'：插件崩溃，已通知恢复栏');
+        scheduleActiveFlash();reportCrash('plugin');
+      });
       guest.on('render-process-gone',(_event,details)=>{
         if(details.reason!=='clean-exit'){
           diagnostic.record('renderer',details.exitCode);
@@ -348,9 +357,14 @@ function start({ app, paths, settings, resource }) {
       guest.once('destroyed', () => {activities.release(replayController);visibilityControllers.delete(guest);});
       attachLoginMemory(guest, (qq, zone, name, matched) => officialSessions.confirm(loginContext, qq, zone, name, matched, guest), log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && !loginContext.revoked && controller.hasPlayerModel(); },
-        onRoleReset: resetRole,
+        onRoleReset: () => {
+          if (roleActive) log(loginContext.unverified.has(guest) ?
+            '角色会话：等待重新确认' : '角色会话：游戏内页重置');
+          resetRole();
+        },
         onAuthenticated: (qq, zoneId) => {
           roleActive = true;
+          log('角色会话：已确认角色');
           const card = accounts.findZone(qq, zoneId);
           const controller=visibilityControllers.get(guest);
           if(controller){
@@ -365,7 +379,7 @@ function start({ app, paths, settings, resource }) {
             });
             controller.confirmLogin();
             stopPower?.();
-            stopPower = require('./power-monitor').startPowerMonitor({
+            stopPower = power.bind({
               guest,
               eligible: () => roleActive && !loginContext.revoked && !loginContext.unverified.size &&
                 loginContext.qq === qq && loginContext.zone === zoneId && settings.get('recordWeeklyPower') &&
@@ -410,6 +424,7 @@ function start({ app, paths, settings, resource }) {
     for (const [event, message] of [['focus', 'window-focus'], ['blur', 'window-blur'], ['minimize', 'window-minimized'], ['restore', 'window-restored']]) {
       win.on(event, () => {
         recorder?.foregroundChanged();
+        power.sync();
         win.webContents.send(message);
         if (event === 'minimize' || event === 'restore') syncFpsMonitor(win);
         if (scheduler) scheduler.schedule();
@@ -418,7 +433,7 @@ function start({ app, paths, settings, resource }) {
         }
       });
     }
-    for (const event of ['show', 'hide']) win.on(event, () => { syncFpsMonitor(win); scheduler?.schedule(); });
+    for (const event of ['show', 'hide']) win.on(event, () => { power.sync(); syncFpsMonitor(win); scheduler?.schedule(); });
     win.once('closed', () => clearTimeout(repaintTimer));
     win.on('enter-full-screen', () => win.webContents.send('fullscreen-changed', true));
     win.on('leave-full-screen', () => win.webContents.send('fullscreen-changed', false));
@@ -517,6 +532,7 @@ function start({ app, paths, settings, resource }) {
       if(key==='shortcuts')bossError='';
       if (key === 'theme' || key === 'followSystem') updateTheme();
       if (key === 'shortcuts') broadcast('shortcuts-update', settings.get('shortcuts'));
+      if (key === 'recordWeeklyPower') power.sync();
       if (key === 'foregroundAudioOnly') broadcast('foreground-audio',settings.get(key));
       if (key === 'tabDisplayMode') broadcast('tab-display-mode-update', value);
       if (key === 'renderWidth') updateRenderConfig();
@@ -686,16 +702,51 @@ function start({ app, paths, settings, resource }) {
     handle('daily-queue', async (event, action, id, payload) => {
       if (!settings.get('dailyTasks') && !['state','stop'].includes(action)) throw new Error('自动日常未开启');
       const win = BrowserWindow.fromWebContents(event.sender);
+      const copyActions=['targets','copy','template','remove'];
       const configurationActions=['create','select','rename','delete'];
-      if (!games.has(win) || !['state','save','start','stop','clearActivity',...configurationActions].includes(action)) throw new Error('不支持的操作');
+      if (!games.has(win) || !['state','save','start','stop','clearActivity',...configurationActions,...copyActions].includes(action)) throw new Error('不支持的操作');
       const guest = [...(guests.get(win) || [])].find(item => item.id === id && !item.isDestroyed());
       const controller = guest && visibilityControllers.get(guest);
       if (!controller) throw new Error('请先选择游戏标签');
       const queue = controller.dailyQueue;
-      const needsProfile=['save','start',...configurationActions].includes(action);
+      const needsProfile=['save','start',...configurationActions,...copyActions].includes(action);
       if((action==='state' || needsProfile) && controller.dailyProfileReady)await controller.dailyProfileReady;
       if (action === 'state') return queue.state();
       if(needsProfile && !queue.profile)throw new Error('请先进入角色，自动日常配置会按角色保存');
+      if(copyActions.includes(action)){
+        if(guest.isDestroyed() || !controller.hasAuthenticatedPlayer())throw Error('请先进入角色');
+        if(action==='copy' || action==='remove'){
+          const sourceProfile=queue.profileData;
+          const {targets,templates}=require('./daily-copy')(queue,accounts,[], 'preview',payload);
+          const clean=value=>String(value).replace(/[\r\n\t\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,' ');
+          const template=templates.find(t=>t.id===payload?.template);
+          let message,detail;
+          if(action==='remove'){
+            if(!template)throw Error('请选择模板');
+            message='删除共享模板「'+clean(template.name)+'」？';
+            detail='已复制的配置不受影响。';
+          }else{
+            if(!Array.isArray(payload?.tokens) || !payload.tokens.length)throw Error('请先选择目标角色');
+            const selected=new Set(payload.tokens);
+            const names=targets.filter(t=>selected.has(t.token)).map(t=>clean(t.group)+' · '+clean(t.label));
+            if(names.length!==selected.size)throw Error('目标已变化，请重新选择');
+            message='为 '+names.length+' 个角色'+(payload.overwrite?'覆盖当前配置？':'新增配置？');
+            const source=payload.template?template:sourceProfile.configurations.find(c=>c.id===sourceProfile.activeId);
+            if(!source)throw Error('来源已变化，请重新选择');
+            detail=(payload.template?'共享模板':'当前配置')+'「'+clean(source.name)+'」\n'+(payload.overwrite?'原当前配置会被替换。':'已有配置保持不变。')+'\n'+names.join('\n');
+          }
+          const result=await dialog.showMessageBox(win,{type:'question',buttons:['取消',action==='copy'?'确认复制':'删除模板'],
+            defaultId:0,cancelId:0,message,detail});
+          if(result.response!==1)return '已取消';
+          if(queue.profileData!==sourceProfile)throw Error('来源已变化，请重新选择');
+          if(guest.isDestroyed() || !controller.hasAuthenticatedPlayer() || !settings.get('dailyTasks'))throw Error('角色状态已变化');
+        }
+        const outcome=require('./daily-copy')(queue,accounts,visibilityControllers.values(),action,payload);
+        if(action==='copy' && !win.isDestroyed()){
+          dialog.showMessageBox(win,{type:'info',message:outcome,detail:'配置已保存。可在目标角色中查看，无需重复复制。'}).catch(()=>{});
+        }
+        return outcome;
+      }
       if (configurationActions.includes(action)) return queue.configure(action,payload || {});
       if (action === 'save') return queue.save(payload?.items,payload?.trustAfter,payload?.expectedId,payload?.expectedRevision,payload?.skipDone);
       if(action==='start' && queue.profile){
@@ -994,13 +1045,34 @@ function start({ app, paths, settings, resource }) {
       return officialSessions.prepare(win, tabId, card, destination || card, mode, entry, requestSerial);
     });
     on('cancel-account-tab', (event, tabId) => officialSessions.cancel(BrowserWindow.fromWebContents(event.sender), tabId));
+    handle('refresh-game', require('./session-refresh').createRefreshHandler({
+      log,
+      resolve(event, id) {
+        if (event.sender.isDestroyed()) return;
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (!games.has(win) || win.webContents !== event.sender || selectedGuests.get(win) !== id) return;
+        const guest = [...(guests.get(win) || [])].find(item => !item.isDestroyed() && item.id === id);
+        const ctx = guest && loginContexts.get(guest);
+        if (!ctx || ctx.revoked) return;
+        const isReady = () => !ctx.unverified.size && visibilityControllers.get(guest)?.hasAuthenticatedPlayer();
+        return { win, guest, ctx, isReady, authenticated: !!isReady() };
+      },
+      confirm: async win => (await dialog.showMessageBox(win, {
+        type:'question', message:'无法单独刷新当前游戏，是否刷新整个 QQ 游戏大厅？',
+        detail:'重新加载大厅可能需要再次扫码。取消会保留当前页面。',
+        buttons:['取消','刷新大厅'], defaultId:0, cancelId:0
+      })).response === 1
+    }));
     handle('open-official-login', async (event, id, entry) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       const guest = [...(guests.get(win) || [])].find(item => !item.isDestroyed() && item.id === id);
       const ctx = guest && loginContexts.get(guest);
       if (!ctx || ![OFFICIAL, QQGAME].includes(entry)) throw new Error('请先选择游戏标签');
       if (ctx.revoked) throw new Error('此标签的登录已撤销，请关闭标签，从原账号卡重新打开。');
-      if (ctx.remembered) ctx.unverified.add(guest);
+      if (ctx.remembered) {
+        ctx.unverified.add(guest);
+        win.webContents.send('game-authenticated', guest.id, null, false, true);
+      }
       await guest.loadURL(entry);
     });
     handle('clear-login-environment', async (_event, id, zone) => {
@@ -1044,6 +1116,7 @@ function start({ app, paths, settings, resource }) {
         if(!data.throttled)selectedGuests.set(win,guest.id);
         else if(selectedGuests.get(win)===guest.id)selectedGuests.delete(win);
         if (fpsWindows.has(win)) syncFpsMonitor(win);
+        power.sync();
         awakening.foregroundChanged();
         recorder?.foregroundChanged();
         if(scheduler)scheduler.schedule();
