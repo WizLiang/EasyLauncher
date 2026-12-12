@@ -244,7 +244,15 @@ class DailyQueue {
   this.active=false;this.stopping=true;this.epoch++;this.clock.clearTimeout(this.timer);this.timer=null;
   const current=this.current;this.summary='正在停止';this.revision++;
   this.stopWork=(async()=>{
-   try{if(current){if(!this.results[current.type] || this.results[current.type]==='running')this.results[current.type]='stopped';await this.services[KEYS[current.type]].stop();}else if(this.services.trusteeship)await this.services.trusteeship.stop();}
+   try{
+    if(current){
+     const result=this.results[current.type];
+     if(!result || result==='running'){
+      this.results[current.type]='stopped';
+      await this.services[KEYS[current.type]].stop();
+     }
+    }else if(this.services.trusteeship)await this.services.trusteeship.stop();
+   }
    finally{this.stopping=false;this.summary=reason;this.add(reason,'stopped');}
    return this.state();
   })();

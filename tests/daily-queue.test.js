@@ -222,3 +222,19 @@ test('stop between successful retry and next tick preserves settled result',asyn
  assert.equal(q.results.escort,'success');
  assert.equal(q.report().retryable,0);
 });
+
+test('completed survival retry cannot be stopped or dispatched twice before next tick',async()=>{
+ let starts=0,stops=0;
+ const service={state:()=>({active:false,summary:'生存演习已完成'}),start:()=>starts++,stop:()=>stops++};
+ const q=new DailyQueue({survival:service},{now:()=>1,setTimeout(){},clearTimeout(){}});
+ q.setPlan([{type:'survival',enabled:true}],false);
+ q.skipDone=false;q.results.survival='error';
+ q.start(undefined,undefined,true);
+ await q.next(q.epoch);
+ assert.equal(q.results.survival,'success');
+ await q.stop();
+ assert.equal(stops,0);
+ assert.equal(q.report().retryable,0);
+ assert.throws(()=>q.start(undefined,undefined,true),/没有可重试/);
+ assert.equal(starts,1);
+});
