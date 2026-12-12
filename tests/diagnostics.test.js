@@ -48,4 +48,10 @@ test('closing the original window during export still reports publication',async
  const dialog={showMessageBox:(parent,options)=>{if(options)return {response:1};notice=parent;},showSaveDialog:()=>({filePath})};
  assert.equal(await notifyExport(dialog,win,'{}'),true);
  assert.match(notice.message,/已保存/);
+ const alive={isDestroyed:()=>false};
+ assert.equal(await notifyExport(dialog,alive,'{}'),false);
+ assert.match(notice.message,/文件已存在/);
+ const another=path.join(dir,'next.json');
+ assert.equal(await notifyExport({...dialog,showSaveDialog:()=>({filePath:another})},alive,'{}'),true);
+ assert.match(notice.message,/已保存/);
 });

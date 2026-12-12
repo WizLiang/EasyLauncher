@@ -70,11 +70,9 @@ async function notifyExport(dialog,win,content){
     message='诊断信息已保存到所选位置';
   }catch(error){
     message=error.message;
-    if(!win.isDestroyed())throw error;
   }
-  if(win.isDestroyed()){
-    await dialog.showMessageBox({title:'EasyLauncher 诊断导出',type:saved?'info':'warning',message});
-  }
+  // The initiating renderer may have exited or reloaded while writing.
+  await dialog.showMessageBox({title:'EasyLauncher 诊断导出',type:saved?'info':'warning',message});
   return saved;
 }
 module.exports={diagnostics,exportReport,notifyExport};
