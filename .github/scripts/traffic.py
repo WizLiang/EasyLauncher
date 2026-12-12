@@ -4,11 +4,11 @@ import json
 import os
 import re
 import subprocess
-from base64 import b64decode, b64encode
+from zipfile import ZipFile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-BRANCH = "traffic-history"
+
 
 def daily_csv(rows, metric, unique_column):
     output = io.StringIO()
@@ -71,17 +71,6 @@ def traffic_chart(clones, views):
 '''
 
 
-def api(path, payload=None, method=None):
-    command = ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}"]
-    if method:
-        command.extend(["--method", method])
-    if payload is not None:
-        command.extend(["--input", "-"])
-    response = subprocess.check_output(command, input=json.dumps(payload), text=True)
-    return json.loads(response)
-
-
-
 def update(data, releases, today, created, snapshots):
     assets = data.setdefault("assets", {})
     for release in releases:
@@ -124,6 +113,7 @@ def update(data, releases, today, created, snapshots):
             files[m+".csv"] = daily_csv(rows, m, unique)
             series.append(rows)
         if all(series):
+            lines.append(f"\n归档期累计克隆 {sum(v[0] for v in series[0].values()):,} 次，浏览 {sum(v[0] for v in series[1].values()):,} 次。")
             files["traffic.svg"] = traffic_chart(*series)
             lines += ["", "![归档期累计及每日新增](traffic.svg)", "",
                       "曲线只统计已记录日期，最后一天为暂计。去重数不能按日相加。"]
@@ -133,42 +123,57 @@ def update(data, releases, today, created, snapshots):
     return files
 
 
-def publish_existing(repo, head, files):
-    payload = {
-        "query": "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
-        "variables": {"input": {
-            "branch": {"repositoryNameWithOwner": repo, "branchName": BRANCH},
-            "expectedHeadOid": head,
-            "message": {"headline": "Update repository statistics"},
-            "fileChanges": {"additions": [
-                {"path": p, "contents": b64encode(c.encode()).decode()} for p, c in files.items()
-            ]}
-        }}
-    }
-    result = json.loads(subprocess.check_output(
-        ["gh", "api", "graphql", "--input", "-"], input=json.dumps(payload), text=True))
-    if result.get("errors") or not result["data"]["createCommitOnBranch"]["commit"]["oid"]:
-        raise RuntimeError("Archive update rejected. Check branch head and retry.")
+def get(path):
+    endpoint = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/{path}"
+    return subprocess.check_output(["gh", "api", endpoint])
+
+
+def previous(get_data=get):
+    # Only trust successful runs of this workflow on the default branch.
+    repo = os.environ["GITHUB_REPOSITORY"]
+    query = "workflows/traffic.yml/runs?branch=main&status=success&per_page=100"
+    runs = json.loads(get_data(query))["workflow_runs"]
+    runs = [r for r in runs if r["head_branch"] == "main" and r["conclusion"] == "success"
+            and r["event"] in ("schedule", "push", "workflow_dispatch")
+            and (r.get("head_repository") or {}).get("full_name") == repo
+            and r["path"] == ".github/workflows/traffic.yml"]
+    runs.sort(key=lambda r: (r["updated_at"], r["id"]), reverse=True)
+    for run in runs:
+        artifacts = json.loads(get_data(f"runs/{int(run['id'])}/artifacts?per_page=100"))["artifacts"]
+        for artifact in artifacts:
+            if artifact["name"] != "traffic-history-" + str(run["run_attempt"]) or artifact["expired"]:
+                continue
+            if run["id"] != runs[0]["id"]:
+                print("::warning::Using an earlier available archive. Check for collection gaps.")
+            if artifact["size_in_bytes"] > 16000000:
+                raise ValueError("Unexpected archive size")
+            raw = get_data(f"artifacts/{int(artifact['id'])}/zip")
+            with ZipFile(io.BytesIO(raw)) as archive:
+                if archive.getinfo("history.json").file_size > 8000000:
+                    raise ValueError("Unexpected history size")
+                data = json.loads(archive.read("history.json"))
+                if not isinstance(data, dict) or not data.get("downloads"):
+                    raise ValueError("Incomplete history")
+                return data
+    print("::warning::No previous artifact available. Starting a new history segment.")
+    return {}
 
 
 def main():
-    refs = api("git/matching-refs/heads/"+BRANCH)
-    head = next((r["object"]["sha"] for r in refs if r["ref"]=="refs/heads/"+BRANCH), None)
-    data = {}
-    if head:
-        response = api(f"contents/history.json?ref={head}")
-        data = json.loads(b64decode(response["content"]))
+    data = previous()
+    fresh = not data
     releases = [item for page in json.loads(Path("releases.json").read_text()) for item in page]
     snapshots = {m: json.loads(Path(m+".json").read_text()) for m in ("clones", "views")} if Path("available").exists() else None
     files = update(data, releases, datetime.now(timezone.utc).date(), date.fromisoformat(Path("created").read_text()[:10]), snapshots)
-    if head:
-        publish_existing(os.environ["GITHUB_REPOSITORY"], head, files)
-        return
-    changes = [dict(path=p, mode="100644", type="blob", content=c) for p,c in files.items()]
-    tree = api("git/trees", {"tree": changes})["sha"]
-    print("::warning::Starting new statistics history. If the branch was deleted, restore the previous archive.")
-    commit = api("git/commits", {"message": "Initialize repository statistics", "tree": tree, "parents": []})
-    api("git/refs", {"ref":"refs/heads/"+BRANCH, "sha":commit["sha"]})
+    out = Path("report")
+    out.mkdir()
+    for name, body in files.items():
+        (out/name).write_text(body, encoding="utf-8")
+    summary = files["README.md"].replace("![归档期累计及每日新增](traffic.svg)", "趋势图与按日明细见本次运行的统计构件。")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
+        if fresh:
+            stream.write("未找到可接续的历史构件，本次开始新一段统计。\n\n")
+        stream.write(summary)
 
 
 if __name__ == "__main__":
