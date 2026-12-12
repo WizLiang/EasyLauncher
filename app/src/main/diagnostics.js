@@ -56,23 +56,30 @@ async function exportReport(dialog,win,content){
     if(handle){
       try{await fs.promises.unlink(tmp);}
       catch(error){
-        if(error.code!=='ENOENT')throw Error((failure?'本次未保存。'+failure:'诊断 JSON 已保存，无需再次导出')+'。请删除所选目录中残留的诊断临时文件 '+path.basename(tmp));
+        if(error.code!=='ENOENT'){
+          const detail='。请删除所选目录中残留的诊断临时文件 '+path.basename(tmp);
+          if(failure)throw Error('本次未保存。'+failure+detail);
+          return {saved:true,cleanupPending:true,message:'诊断 JSON 已保存，无需再次导出'+detail};
+        }
       }
     }
   if(failure)throw Error(failure);
   return true;
 }
 async function notifyExport(dialog,win,content){
-  let saved=false,message;
+  let result;
   try{
-    saved=await exportReport(dialog,win,content);
-    if(!saved)return false;
-    message='诊断信息已保存到所选位置';
+    const outcome=await exportReport(dialog,win,content);
+    if(!outcome)return {saved:false,cleanupPending:false,message:''};
+    result=outcome===true?{saved:true,cleanupPending:false,message:'诊断信息已保存到所选位置'}:outcome;
   }catch(error){
-    message=error.message;
+    result={saved:false,cleanupPending:false,message:error.message};
   }
   // The initiating renderer may have exited or reloaded while writing.
-  await dialog.showMessageBox({title:'EasyLauncher 诊断导出',type:saved?'info':'warning',message});
-  return saved;
+  try{
+    await dialog.showMessageBox({title:'EasyLauncher 诊断导出',
+      type:result.saved&&!result.cleanupPending?'info':'warning',message:result.message});
+  }catch{ /* The renderer can still display the publication result. */ }
+  return result;
 }
 module.exports={diagnostics,exportReport,notifyExport};

@@ -31,7 +31,16 @@ test('preview before local save, cancellation and no overwrite',async t=>{
    fs.promises.unlink=async()=>{throw Error('busy');};
    await assert.rejects(exportReport(dialog,win,'{}'),/未保存.*文件已存在.*el-diag-[a-f0-9]+\.tmp/);
    const other=path.join(dir,'second.json');
-   await assert.rejects(exportReport({...dialog,showSaveDialog:()=>({filePath:other})},win,'{}'),/JSON 已保存.*el-diag-/);
+   let notice;
+   const pending=await require('../app/src/main/diagnostics').notifyExport({
+     showMessageBox:(parent,options)=>{if(options)return {response:1};notice=parent;},
+     showSaveDialog:()=>({filePath:other})
+   },win,'{}');
+   assert.equal(pending.saved,true);
+   assert.equal(pending.cleanupPending,true);
+   assert.match(pending.message,/JSON 已保存.*el-diag-/);
+   assert.equal(notice.type,'warning');
+   assert.equal(notice.message,pending.message);
    assert.equal(fs.readFileSync(other,'utf8'),'{}\n');
  }finally{fs.promises.unlink=unlink;}
  assert.equal(fs.readFileSync(filePath,'utf8'),'{}\n');
@@ -46,12 +55,12 @@ test('closing the original window during export still reports publication',async
  const win={isDestroyed:()=>fs.existsSync(filePath)};
  let notice;
  const dialog={showMessageBox:(parent,options)=>{if(options)return {response:1};notice=parent;},showSaveDialog:()=>({filePath})};
- assert.equal(await notifyExport(dialog,win,'{}'),true);
+ assert.equal((await notifyExport(dialog,win,'{}')).saved,true);
  assert.match(notice.message,/已保存/);
  const alive={isDestroyed:()=>false};
- assert.equal(await notifyExport(dialog,alive,'{}'),false);
+ assert.equal((await notifyExport(dialog,alive,'{}')).saved,false);
  assert.match(notice.message,/文件已存在/);
  const another=path.join(dir,'next.json');
- assert.equal(await notifyExport({...dialog,showSaveDialog:()=>({filePath:another})},alive,'{}'),true);
+ assert.equal((await notifyExport({...dialog,showSaveDialog:()=>({filePath:another})},alive,'{}')).saved,true);
  assert.match(notice.message,/已保存/);
 });
