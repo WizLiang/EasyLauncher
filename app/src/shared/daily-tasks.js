@@ -39,7 +39,7 @@
   {type:'team-dungeon',label:'组队副本',defaults:{formation:0,dungeon:dungeons[0],difficulty:1,rounds:0},
    fields:[formation,{key:'dungeon',label:'副本',choices:dungeons.map(value=>({value,label:value}))},{key:'difficulty',label:'难度',choices:[{value:1,label:'简单'},{value:2,label:'普通'},{value:3,label:'困难'}]},
     {key:'rounds',label:'挑战场次',choices:[{value:0,label:'按奖励次数'},...Array.from({length:10},(_,i)=>({value:i+1,label:(i+1)+' 场'}))]}],
-   description:'使用所选编队和难度挑战组队副本，遇到精英忍者时继续挑战并领奖。\n\n支持单人挑战，也可由队长带已有队伍挑战。默认用完当天普通奖励与可用友情奖励后结束。寻找真卷轴等活动可选固定场次，按本轮总场数计算，奖励为零也会挑战。不会自动识别活动或卷轴掉落，活动结束后请切回按奖励次数。战败或异常时停止。'},
+   description:'使用所选编队和难度挑战组队副本，遇到精英忍者时继续挑战并领奖。\n\n支持单人挑战，也可由队长带已有队伍挑战。默认用完当天普通奖励与可用友情奖励后结束。寻找真卷轴等活动可选固定场次，按本轮总场数计算，奖励为零也会挑战。中断后重跑会从零计数，请手动改为剩余场次。不会自动识别活动或卷轴掉落，活动结束后请切回按奖励次数。战败或异常时停止。'},
   {type:'abundance',label:'丰饶之间刷铜币',defaults:{formation:0},fields:[formation],
    description:'使用所选编队挑战「赏金试炼 · 简单」，获取铜币。每场消耗10点体力。\n\n挑战次数用完、体力不足或试炼未开放时结束；战败或异常时停止。'}
  ];
