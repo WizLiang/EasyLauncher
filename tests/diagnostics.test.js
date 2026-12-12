@@ -19,7 +19,7 @@ test('preview before local save, cancellation and no overwrite',async t=>{
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const filePath=path.join(dir,'report.json'),win={isDestroyed:()=>false};
  let response=0;
- const dialog={showMessageBox:(_,args)=>{assert.equal(args.detail,'{}');return {response};},showSaveDialog:()=>({filePath})};
+ const dialog={showMessageBox:(_,args)=>{assert.equal(args.detail,'{}');assert.match(args.message,/先检查所选 JSON.*再清理/);return {response};},showSaveDialog:()=>({filePath})};
  assert.equal(await exportReport(dialog,win,'{}'),false);
  assert.equal(fs.existsSync(filePath),false);
  response=1;

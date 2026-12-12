@@ -33,7 +33,7 @@ function diagnostics(){
 }
 async function exportReport(dialog,win,content){
   const confirm=await dialog.showMessageBox(win,{title:'预览脱敏诊断信息',type:'info',
-    message:'请选择支持硬链接的私人目录（如 NTFS），避免共享或同步文件夹。若导出时意外退出，请检查并清理目录中的 el-diag-*.tmp 诊断文件。',detail:content,
+    message:'请选择支持硬链接的私人目录（如 NTFS），避免共享或同步文件夹。若导出时意外退出，请先检查所选 JSON 是否已保存，已保存则无需重试。再清理本次导出残留的 el-diag-*.tmp 临时文件。',detail:content,
     buttons:['取消','选择保存位置'],defaultId:0,cancelId:0});
   if(confirm.response!==1 || win.isDestroyed())return false;
   const result=await dialog.showSaveDialog(win,{title:'保存诊断信息',
