@@ -29,7 +29,10 @@ test('preview before local save, cancellation and no overwrite',async t=>{
  const unlink=fs.promises.unlink;
  try{
    fs.promises.unlink=async()=>{throw Error('busy');};
-   await assert.rejects(exportReport(dialog,win,'{}'),/el-diag-[a-f0-9]+\.tmp/);
+   await assert.rejects(exportReport(dialog,win,'{}'),/未保存.*文件已存在.*el-diag-[a-f0-9]+\.tmp/);
+   const other=path.join(dir,'second.json');
+   await assert.rejects(exportReport({...dialog,showSaveDialog:()=>({filePath:other})},win,'{}'),/JSON 已保存.*el-diag-/);
+   assert.equal(fs.readFileSync(other,'utf8'),'{}\n');
  }finally{fs.promises.unlink=unlink;}
  assert.equal(fs.readFileSync(filePath,'utf8'),'{}\n');
 });
