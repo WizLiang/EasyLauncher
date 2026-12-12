@@ -90,7 +90,7 @@ test('an explicit Easy++ layout replaces saved Wine maximize bounds on a reused 
   });
   const screen = {getDisplayMatching:() => ({workArea})};
   toggleGameMaximize(win, screen, true);
-  await easyplusplus.openGame({games:new Set([win]), speed:{setMode:async () => {}}, settings:{set() {}},
+  await easyplusplus.openGame({games:new Set([win]), speed:{setMode:async () => {}}, settings:{set() {}, get() { return false; }, display() { return 'high'; }},
     qualityControllers:new Map(), renderScales:new Map(), updateRenderConfig() {}, broadcast() {}, sendSpeeds() {}});
   const layout = {x:0, y:0, width:1920, height:1032};
   assert.deepEqual(bounds, layout);
