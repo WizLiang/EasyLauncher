@@ -64,7 +64,12 @@
 <p>启动时每天备份一次账号卡和分组，保留最近 7 份自动备份。仅限本机，不含密码和会话。恢复只补回缺失角色。</p>
 <div class="actions"><button id="diagnostics">导出脱敏诊断信息</button></div><p id="diagnosticStatus" role="status"></p>
 <div class="actions"><button id="backupNow">立即备份</button><button id="checkOriginal">校验原版备份</button></div>
-<p id="backupWarning" role="alert" hidden></p><p id="backupStatus" role="status"></p><div id="backupHistory" style="max-height:160px;overflow:auto"></div><div id="localInfo"></div><p id="dataPath"></p><div class="actions"><button id="openData">打开数据目录</button><button id="clearCache">清理浏览器缓存</button><button id="importUltimateVideos">导入奥义视频</button><button id="clearVideoCache">清理奥义缓存</button></div></div></details>
+<p id="backupWarning" role="alert" hidden></p><p id="backupStatus" role="status"></p><div id="backupHistory" style="max-height:160px;overflow:auto"></div><div id="localInfo"></div>
+<h3>缓存管理</h3>
+<label>网页缓存上限<select id="diskCacheMiB"><option value="512">512 MiB</option><option value="768">768 MiB</option><option value="1024">1 GiB</option><option value="2048">约 2 GiB</option></select></label>
+<p>重启后生效。此值用于浏览器磁盘缓存，不限制整个数据目录。</p>
+<p id="cacheUsage" role="status">点击刷新查看缓存占用。</p>
+<div class="actions"><button id="inspectCache">刷新占用</button><button id="clearCache">清网页缓存</button><button id="clearLegacy">删旧临时分区</button></div><p id="dataPath"></p><div class="actions"><button id="openData">打开数据目录</button><button id="importUltimateVideos">导入奥义视频</button><button id="clearVideoCache">清理奥义缓存</button></div></div></details>
 <details class="settings settings-panel" id="aboutPanel"><summary>关于</summary><div class="panel-content"><dl class="about-list">
 <div><dt>项目地址</dt><dd><a id="projectHome" href="https://github.com/WizLiang/EasyLauncher" rel="noopener noreferrer">https://github.com/WizLiang/EasyLauncher</a></dd></div>
 <div><dt>版本发布</dt><dd><a id="projectReleases" href="https://github.com/WizLiang/EasyLauncher/releases" rel="noopener noreferrer">https://github.com/WizLiang/EasyLauncher/releases</a></dd></div>

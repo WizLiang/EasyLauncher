@@ -41,12 +41,22 @@ async function openGame(context) {
   sendSpeeds();
   if (!existing.length || win.webContents.isLoading()) {
     await new Promise((resolve, reject) => {
-      const done = () => { win.removeListener('closed', closed); resolve(); };
-      const closed = () => {
-        win.webContents.removeListener('did-finish-load', done);
-        reject(new Error('游戏窗口在启动完成前关闭'));
+      const contents = win.webContents;
+      const settle = error => {
+        clearTimeout(timer);
+        win.removeListener('closed', closed);
+        contents.removeListener('did-finish-load', done);
+        contents.removeListener('did-fail-load', failed);
+        if (error) reject(error); else resolve();
       };
-      win.webContents.once('did-finish-load', done);
+      const done = () => settle();
+      const closed = () => settle(new Error('游戏窗口在启动完成前关闭'));
+      const failed = (_event, code, _description, _url, main) => {
+        if (main && code !== -3) settle(new Error('游戏窗口加载失败'));
+      };
+      const timer = setTimeout(() => settle(new Error('游戏窗口加载超时')), 30000);
+      contents.on('did-fail-load', failed);
+      contents.once('did-finish-load', done);
       win.once('closed', closed);
     });
   }

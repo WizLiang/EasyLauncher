@@ -40,9 +40,9 @@ class VideoCache {
     }
     if (total > 128 * 1024 * 1024) throw new Error('视频清单超出缓存上限');
   }
-  safeDirectory() {
+  safeDirectory(create=true) {
     for (const dir of [path.dirname(this.directory), this.directory]) {
-      fs.mkdirSync(dir, { recursive: true });
+      if(create)fs.mkdirSync(dir, { recursive: true });
       if (fs.lstatSync(dir).isSymbolicLink() || path.resolve(fs.realpathSync(dir)).toLowerCase() !== dir.toLowerCase()) throw new Error('拒绝链接视频缓存目录');
     }
   }
@@ -210,6 +210,18 @@ class VideoCache {
     });
     stream.once('error', () => { if (!res.headersSent) this.fallback(entry, res); else { this.entries.delete(videoKey(entry.source)); this.tokens.delete(entry.token); res.destroy(); } });
     res.once('close', () => stream.destroy());
+  }
+  async cacheBytes() {
+    try { this.safeDirectory(false); }
+    catch(error) { if(error.code==='ENOENT')return 0; throw error; }
+    let bytes=0;
+    for(const {file} of this.manifest){
+      try{
+        const stat=await fs.promises.lstat(path.join(this.directory,file));
+        if(stat.isFile())bytes+=stat.size;
+      }catch(error){if(error.code!=='ENOENT')throw error;}
+    }
+    return bytes;
   }
   clear() {
     if (this.importing) throw new Error('请等奥义视频导入完成再清理');

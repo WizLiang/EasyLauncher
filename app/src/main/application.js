@@ -214,7 +214,9 @@ function start({ app, paths, settings, resource }) {
     }
     if (launcher && !launcher.isDestroyed()) launcher.webContents.send('render-config-update', { renderWidth });
   }
+  let clearing=false, launching=false;
   function createGame(account = null, dedicatedLayout = false) {
+    if(clearing)throw Error('正在清理缓存，请稍后启动游戏');
     audioVolume.start();
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize;
     const url = settings.get('gameEntry') === 'qqgame' ? QQGAME : OFFICIAL;
@@ -516,6 +518,8 @@ function start({ app, paths, settings, resource }) {
     });
     handle('quit', () => app.quit());
     handle('set-setting', async (_event, key, value) => {
+      if(key==='diskCacheMiB' && (!launcher||launcher.isDestroyed()||_event.sender!==launcher.webContents))
+        throw Error('请从启动器调整缓存上限');
       if(key==='speedMode') {
         const previous=settings.get(key); settings.set(key,value);
         try { await speed.setMode(value); } catch(error) {settings.set(key,previous);throw error;}
@@ -903,19 +907,45 @@ function start({ app, paths, settings, resource }) {
       if (choice.canceled || !choice.filePaths.length) return null;
       return videoCache.importArchive(choice.filePaths[0]);
     });
-    handle('clear-video-cache', () => {
-      if (games.size) throw new Error('请先关闭所有游戏窗口，再清理奥义视频缓存');
-      if (videoCache) videoCache.clear();
+    function cacheOwner(event,inspect=false){
+      if(!launcher||launcher.isDestroyed()||event.sender!==launcher.webContents)throw Error('请从启动器管理缓存');
+      if(clearing)throw Error('请等待缓存清理完成');
+      if(launching&&!inspect)throw Error('请等待游戏启动完成');
+    }
+    handle('clear-video-cache',event=>{
+      cacheOwner(event);
+      if(games.size)throw Error('请先关闭所有游戏窗口，再清理奥义视频缓存');
+      if(!videoCache)throw Error('视频缓存不可用');
+      videoCache.clear();
       return true;
     });
-    handle('clear-cache', async () => {
-      if (games.size) throw new Error('请先关闭所有游戏窗口，再清理缓存');
-      const report = await clearPartitionCaches(paths.profile, name => clearSessionCache(session.fromPartition('persist:' + name)));
-      const defaultCacheBytes = await clearSessionCache(session.defaultSession);
-      report.cacheSessions++;
-      if (defaultCacheBytes === null) report.unmeasured++;
-      else report.cacheBytes += defaultCacheBytes;
-      return report;
+    handle('clear-cache',async(event,mode='web')=>{
+      cacheOwner(event,mode==='inspect');
+      if(!['inspect','web','legacy'].includes(mode))throw Error('缓存操作无效');
+      const inspect=mode==='inspect';
+      if(!inspect&&games.size)throw Error('请先关闭所有游戏窗口，再清理缓存');
+      if(mode==='legacy'){
+        const result=await dialog.showMessageBox(launcher,{type:'warning',message:'删除旧临时标签分区？',
+          detail:'这些旧分区的 Cookie 和本地数据也会删除。保留角色登录分区。',buttons:['取消','删除旧分区'],defaultId:0,cancelId:0});
+        if(result.response!==1)return null;
+        cacheOwner(event);
+        if(games.size)throw Error('请先关闭游戏窗口');
+      }
+      if(!inspect)clearing=true;
+      try{
+        const measure=async ses=>{
+          if(!inspect)return clearSessionCache(ses);
+          try{const size=await ses.getCacheSize();return Number.isFinite(size)&&size>=0?size:null;}catch{return null;}
+        };
+        const report=await clearPartitionCaches(paths.profile,name=>measure(session.fromPartition('persist:'+name)),mode);
+        if(mode!=='legacy'){
+          const bytes=await measure(session.defaultSession);
+          report.cacheSessions++;
+          if(bytes===null)report.unmeasured++;else report.cacheBytes+=bytes;
+        }
+        if(inspect)report.videoBytes=videoCache?await videoCache.cacheBytes().catch(()=>null):null;
+        return report;
+      }finally{if(!inspect)clearing=false;}
     });
     on('launcher-minimize', () => launcher && launcher.minimize());
     on('launcher-close', () => launcher && launcher.close());
@@ -1124,13 +1154,21 @@ function start({ app, paths, settings, resource }) {
   function launchAutomation(launch) {
     automationQueue = automationQueue.then(async () => {
       await automationReady;
-      await easyplusplus.openGame({
+      if(clearing){
+        const message='正在清理缓存，请在清理结束后重新启动 Easy++。';
+        throw Error(message);
+      }
+      launching=true;
+      try {
+        await easyplusplus.openGame({
         games, speed, settings, qualityControllers, updateRenderConfig, broadcast, sendSpeeds, createGame, launcher
-      });
+        });
+      } finally { launching=false; }
       easyplusplus.complete(launch, { success: true, pid: process.pid });
       log('Easy++：高画质、自适应、标签页单独变速已设置，游戏窗口已最大化');
     }).catch(error => {
       log('Easy++ 自动启动失败：' + error.message);
+      if(!launch.receipt && !quitting)dialog.showErrorBox('暂时无法启动 Easy++',error.message);
       try { easyplusplus.complete(launch, { success: false, error: error.message }); }
       catch (writeError) { log('Easy++ 启动结果写入失败：' + writeError.message); }
     });
@@ -1211,7 +1249,10 @@ function start({ app, paths, settings, resource }) {
     tray = new Tray(systemIcons.path(true));
     systemIcons.setTray(tray);
     tray.setToolTip('EasyLauncher');
-    trayMenu = require('./tray-menu')({ tray, screen, colors, openLauncher:() => showLauncher(), newGame:() => createGame(), quit:() => app.quit() });
+    trayMenu = require('./tray-menu')({ tray, screen, colors, openLauncher:() => showLauncher(), newGame:() => {
+      try { createGame(); }
+      catch(error) { dialog.showErrorBox('暂时无法新建游戏窗口',error.message); }
+    }, quit:() => app.quit() });
     app.once('will-quit', () => trayMenu.destroy());
     const launch = easyplusplus.request(process.argv);
     if (launch) await launchAutomation(launch);
