@@ -3,13 +3,13 @@ const crypto = require('crypto');
 const DAY = 86400000, OFFSET = 8 * 3600000;
 
 // Beijing wall time; independent of Windows timezone and Flash speed.
-function activityWindow(now) {
+function activityWindow(now,only) {
   const local = new Date(now + OFFSET);
   const midnight = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - OFFSET;
   for (let i = 0; i <= 7; i++) {
     const day = new Date(midnight + i * DAY + OFFSET).getUTCDay();
     const kind = day === 6 ? 'arena' : [0, 2].includes(day) ? 'battlefield' : null;
-    if (!kind) continue;
+    if (!kind || (only && only !== kind)) continue;
     const start = midnight + i * DAY + (kind === 'arena' ? 15.5 : 19.5) * 3600000;
     const end = start + 35 * 60000;
     if (now < end) return { kind, start, signupEnd: start + 10 * 60000, end, key: kind + ':' + start, active: now >= start };
@@ -65,6 +65,10 @@ class FairyActivity {
   async tick() {
     if (!this.active) return;
     const epoch = this.epoch, now = this.clock.now(), window = activityWindow(now);
+    if (this.allowed && !this.allowed(window.kind)) {
+      this.request=null;this.nextAction='query';
+      this.schedule(activityWindow(window.end).start-now+1500);return;
+    }
     if (!window.active || this.completed.has(window.key)) {
       this.request = null; this.nextAction = 'query';
       const next = this.completed.has(window.key) ? activityWindow(window.end) : window;
@@ -72,7 +76,7 @@ class FairyActivity {
     }
     if (this.eventKey !== window.key) {
       this.eventKey = window.key; this.request = null; this.nextAction = 'query'; this.failures = 0;
-      this.completed = new Set([...this.completed].filter(key => Number(key.split(':')[1]) >= now - DAY));
+      for (const key of this.completed) if (Number(key.split(':')[1]) < now - DAY) this.completed.delete(key);
     }
     // A queued sign-up must never survive the ten-minute registration deadline.
     if (this.nextAction === 'signup' && now >= window.signupEnd) this.nextAction = 'query';

@@ -90,6 +90,7 @@ function start({ app, paths, settings, resource }) {
     win.webContents.send('game-fps', next?.id, null);
   }
   const replayStore=new (require('./battle-replays').BattleReplays)(path.join(paths.root,'replays'),()=>broadcast('battle-replays-changed'));
+  const activities=new (require('./timed-activities').Activities)(path.join(paths.root,'timed-activities.json'),()=>settings.get('autoFairyActivity'));
   let dailyPlans;
   let shopPlans;
   let mapPlayersToggle = Promise.resolve();
@@ -249,6 +250,7 @@ function start({ app, paths, settings, resource }) {
         stopPower = null;
         const controller = visibilityControllers.get(guest);
         if (controller) {
+          activities.release(controller);
           controller.resetRole();
           controller.dailyProfileReady = controller.dailyQueue.unbindProfile();
           controller.dailyProfileReady.catch(() => log('停止旧角色的日常队列失败'));
@@ -320,7 +322,7 @@ function start({ app, paths, settings, resource }) {
         combatChangeDetailsEnabled: () => settings.get('combatChangeDetails'),
         gameFrameRate: () => settings.display('gameFrameRate'),
         onFps: fps => { if (!win.isDestroyed() && fpsGuests.get(win) === guest) win.webContents.send('game-fps', guest.id, fps); },
-        fairyActivityEnabled: () => settings.get('autoFairyActivity'),
+        fairyActivityEnabled: () => false,
         onlineGiftsEnabled: () => settings.get('autoOnlineGifts'),
         festivalGiftsEnabled: () => settings.get('autoFestivalGifts'),
         merchantPurchasesEnabled: () => settings.get('autoMerchantPotions'),
@@ -341,7 +343,7 @@ function start({ app, paths, settings, resource }) {
       const replayController=visibilityControllers.get(guest);
       replayController.battleReplays=new (require('./battle-replay-capture').BattleReplayCapture)(replayController,replayStore,()=>settings.get('battleReplayCapture'),log);
       guest.once('destroyed', () => qualityControllers.delete(guest));
-      guest.once('destroyed', () => visibilityControllers.delete(guest));
+      guest.once('destroyed', () => {activities.release(replayController);visibilityControllers.delete(guest);});
       attachLoginMemory(guest, (qq, zone, name, matched) => officialSessions.confirm(loginContext, qq, zone, name, matched, guest), log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && !loginContext.revoked && controller.hasPlayerModel(); },
         onRoleReset: resetRole,
@@ -356,6 +358,9 @@ function start({ app, paths, settings, resource }) {
               try { controller.bindMerchantPreference(qq, zoneId, merchantPotions.get(key), enabled => merchantPotions.set(key, enabled)); }
               catch (_) { log('商人体力药水：读取角色勾选状态失败'); }
             }
+            activities.bind(controller,qq+':'+zoneId,label=>{
+              if(!guest.isDestroyed()&&!win.isDestroyed())win.webContents.send('activity-reminder',guest.id,label);
+            });
             controller.confirmLogin();
             stopPower?.();
             stopPower = require('./power-monitor').startPowerMonitor({
@@ -530,7 +535,7 @@ function start({ app, paths, settings, resource }) {
       if (key === 'fragmentDetails' || key === 'skillTooltipScroll' || key === 'combatChangeDetails' || key === 'gameFrameRate' || key === 'minimalBattle') {
         for (const controller of visibilityControllers.values()) controller.updateDisplaySettings();
       }
-      if (key === 'autoFairyActivity') for (const controller of visibilityControllers.values()) controller.updateFairyActivity();
+      if (key === 'autoFairyActivity') activities.refreshDefaults();
       if (key === 'autoOnlineGifts') for (const controller of visibilityControllers.values()) controller.updateOnlineGifts();
       if (key === 'autoFestivalGifts' && !value) for (const controller of visibilityControllers.values()) controller.festivalGifts.stop();
       if (key === 'recordPotionGains') {
@@ -667,6 +672,12 @@ function start({ app, paths, settings, resource }) {
       const win = BrowserWindow.fromWebContents(event.sender);
       if (!games.has(win) || !win.isVisible() || win.isMinimized()) return [];
       return sampleResources(guests.get(win));
+    });
+    handle('timed-activities',(event,id,payload)=>{
+      const win=BrowserWindow.fromWebContents(event.sender);
+      if(!games.has(win))throw Error('请在游戏窗口操作');
+      const guest=[...(guests.get(win)||[])].find(item=>item.id===id&&!item.isDestroyed());
+      return activities.state(visibilityControllers.get(guest),payload);
     });
     handle('daily-queue', async (event, action, id, payload) => {
       if (!settings.get('dailyTasks') && !['state','stop'].includes(action)) throw new Error('自动日常未开启');

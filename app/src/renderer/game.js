@@ -89,16 +89,35 @@
     }
     window.easyIPC.on('meow-quiz-enabled', (_event, enabled) => setMeowQuizEnabled(enabled));
     window.easyIPC.on('meow-quiz-changed', (_event, id, state) => window.EasyMeowQuizPanel.update(id, state));
+    const reminders=document.createElement('div');
+    reminders.className='activity-reminders';
+    document.body.appendChild(reminders);
+    function clearActivityReminders(id){
+      for(const item of Array.from(reminders.children))if(item.dataset.guest===String(id))item.remove();
+    }
+    window.easyIPC.on('activity-reminder',(_event,id,label)=>{
+      if(!label)return clearActivityReminders(id);
+      const tab=tabs.find(item=>guestIdFor(item)===id);
+      if(!tab)return;
+      const toast=document.createElement('button');
+      toast.className='activity-toast';
+      toast.dataset.guest=String(id);
+      toast.textContent=(tab.name||'标签 '+id)+' · '+label+' 到提醒时间了　×';
+      toast.onclick=()=>toast.remove();
+      reminders.appendChild(toast);
+      setTimeout(()=>toast.remove(),15000);
+    });
     let dailyEnabled = false;
     function setDailyEnabled(enabled) {
-      dailyEnabled = enabled !== false; btnDaily.hidden = !dailyEnabled;
+      dailyEnabled = enabled !== false; btnDaily.hidden = false;
+      btnDaily.title=dailyEnabled?'自动日常':'限时活动';
+      btnDaily.setAttribute('aria-label',btnDaily.title);
       if (!dailyEnabled) window.EasyDailyPanel.close();
     }
     window.easyIPC.on('daily-tasks-enabled', (_event, enabled) => setDailyEnabled(enabled));
     btnDaily.addEventListener('click', () => {
-      if (!dailyEnabled) return;
       closeMoreMenu(); closeSpeedMenu();
-      window.EasyDailyPanel.open({guestId:activeGuestId(),invoke:(...args)=>ipcRenderer.invoke(...args),restoreFocus:btnDaily});
+      window.EasyDailyPanel.open({activitiesOnly:!dailyEnabled,guestId:activeGuestId(),invoke:(...args)=>ipcRenderer.invoke(...args),restoreFocus:btnDaily});
     });
     let recordingEnabled = false, recordingPanel, recordingModule;
     function setRecordingEnabled(enabled) {
@@ -606,6 +625,7 @@
       if (idx === -1) return;
 
       const tab = tabs[idx];
+      clearActivityReminders(guestIdFor(tab));
       tab.recovery?.dispose();
       clearTimeout(tab._loadTimer);
       clearTimeout(tab._viewportLoadTimer);
