@@ -22,19 +22,23 @@ function list(vault) {
 
 function create(accounts) {
   if (!accounts.items.length) throw Error('还没有账号卡');
-  accounts.vault.backup('manual');
+  if (!accounts.vault.backup('manual')) throw Error('账号文件不存在，未创建备份');
 }
 
 function daily({vault,items}) {
   if (!items.length) return;
   const recent = list(vault).filter(row=>row.name.startsWith('daily-'));
   if (recent.some(row=>new Date(row.time).toDateString()===new Date().toDateString())) return;
-  vault.backup('daily');
+  if (!vault.backup('daily')) throw Error('账号文件不存在');
+  let failed = false;
   for (const row of recent.slice(6)) {
     const file = vault.file+'.before-'+row.name;
     // Leave unrecognized or unreadable files alone.
-    if (vault.readEncrypted(file)?.format==='account-migration-backup') fs.unlinkSync(file);
+    try {
+      if (vault.readEncrypted(file)?.format==='account-migration-backup') fs.unlinkSync(file);
+    } catch { failed = true; }
   }
+  if (failed) throw Error('部分旧备份无法清理');
 }
 
 function restore(accounts,name) {

@@ -37,4 +37,17 @@ test('backups restore only missing roles without credentials or overwriting curr
   assert.match(await center.checkOriginal(dir),/未找到/);
   fs.writeFileSync(path.join(dir,'app.asar.before-pr6'),'invalid');
   assert.match(await center.checkOriginal(dir),/不符/);
+  const old=center.list(vault).filter(row=>row.name.startsWith('daily-'));
+  old.forEach((row,i)=>fs.utimesSync(vault.file+'.before-'+row.name,1,100-i));
+  const corrupt=vault.file+'.before-'+old[6].name;
+  fs.writeFileSync(corrupt,'invalid');
+  fs.utimesSync(corrupt,1,90);
+  vault.backup('daily');
+  const extra=center.list(vault)[0];
+  fs.utimesSync(vault.file+'.before-'+extra.name,1,80);
+  assert.throws(()=>center.daily(accounts),/清理/);
+  assert.equal(fs.existsSync(corrupt),true);
+  assert.equal(fs.existsSync(vault.file+'.before-'+extra.name),false);
+  fs.renameSync(vault.file,vault.file+'.moved');
+  assert.throws(()=>center.create(accounts),/不存在/);
 });

@@ -1011,7 +1011,7 @@ function start({ app, paths, settings, resource }) {
       dialog.showMessageBoxSync({ type: 'warning', message: '无法检查历史账号迁移备份', detail: '旧备份可能仍包含登录凭证或密码，请妥善保管。' });
     }
     try { require('./backup-center').daily(accounts); }
-    catch (_) { log('无法创建今日账号卡备份'); }
+    catch (_) { log('账号卡自动备份或清理未全部完成'); }
     await officialSessions.drain();
     publishCards();
     speed = new SpeedControl(app, resource, paths.temp, log);

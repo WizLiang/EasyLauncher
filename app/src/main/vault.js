@@ -120,6 +120,7 @@ class Vault {
     const target = this.file + '.before-' + label + '-' + crypto.randomBytes(4).toString('hex') + '.bak';
     // Never write the original secret-bearing payload to a backup, even temporarily.
     this.writeBackup(target, migrationBackup(this.read()), false);
+    return true;
   }
   writeBackup(target, metadata, replace) {
     const temporary = target + '.' + crypto.randomBytes(8).toString('hex') + '.tmp';
