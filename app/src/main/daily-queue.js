@@ -217,7 +217,7 @@ class DailyQueue {
   this.results[type]=success?'success':skipped?'skipped':'error';this.add(task.label+'：'+reason,this.results[type],type);
   if(success && this.profile && (type!=='team-dungeon' || this.current.options.rounds>0)){
    try{this.profile.store.markCompleted?.(this.profile.key,this.day(this.roundsRewarded(state)?service.rewardedAt ?? service.finishedAt:service.finishedAt),this.current);}
-   catch{this.add('完成记录保存失败，下次可能重复执行','error',type);}
+   catch{this.completionWriteFailed(this.current);}
   }
   if(cleanupFailed){
    this.active=false;this.summary='组队副本已领奖，收尾异常，请检查游戏页面';
@@ -225,6 +225,14 @@ class DailyQueue {
   }
   if(!success && !skipped){this.active=false;this.summary='队列已中止：'+task.label;this.add('后续任务未执行，请检查后重新运行','error');return;}
   this.schedule(()=>this.next(epoch),0);
+ }
+ completionWriteFailed(item){
+  if(this.profile && item.type==='team-dungeon' && item.options.rounds>0){
+   const {store,key}=this.profile;
+   if(!store.interrupted)store.interrupted=new Map();
+   store.interrupted.set(key,{type:item.type,day:this.day()});
+  }
+  this.add('完成记录保存失败，下次可能重复执行','error',item.type);
  }
  roundsRewarded(state){
   return this.current?.type==='team-dungeon' && this.current.options.rounds>0 && state.completed>=this.current.options.rounds;
@@ -266,7 +274,7 @@ class DailyQueue {
       if(current.type==='team-dungeon' && this.roundsRewarded(service.state())){
        this.results[current.type]='success';
        try{this.profile?.store.markCompleted?.(this.profile.key,this.day(service.rewardedAt ?? service.finishedAt),current);}
-       catch{this.add('完成记录保存失败，下次可能重复执行','error',current.type);}
+       catch{this.completionWriteFailed(current);}
       }else this.results[current.type]='stopped';
       await service.stop();
      }

@@ -270,3 +270,17 @@ test('rewarded rounds count as complete but cleanup failure halts following task
   assert.equal(q.report().retryable,0);
  }
 });
+
+test('rewarded team runs with failed local writes retain a verification prompt after interruption',async()=>{
+ for(const active of [true,false]){
+  const service={active,rewardedAt:100,finishedAt:101,state:()=>({active,summary:'关闭页面超时',completed:5}),stop(){}};
+  const q=new DailyQueue({teamDungeon:service},{now:()=>123,setTimeout(){},clearTimeout(){}});
+  const store={readProfile:()=>q.profileData,markCompleted(){throw Error('disk full');}};
+  q.profile={key:'role',store};
+  q.current={type:'team-dungeon',enabled:true,options:{rounds:5}};
+  q.items=[q.current];q.active=true;q.results['team-dungeon']='running';
+  await q.interrupted();
+  assert.deepEqual(store.interrupted.get('role'),{type:'team-dungeon',day:q.day()});
+  assert.equal(q.results['team-dungeon'],'success');
+ }
+});
