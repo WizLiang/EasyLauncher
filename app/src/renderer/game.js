@@ -13,6 +13,7 @@
     function setSidebar(mode) {
       const next = (openSidebar === mode) ? null : mode;
       openSidebar = next;
+      refreshResources();
       tabSidebar.classList.toggle('visible', next === 'tabs');
       if (accountSidebarEl) accountSidebarEl.classList.toggle('visible', next === 'accounts');
       if (sidebarBackdrop) sidebarBackdrop.classList.toggle('open', !!next);
@@ -139,6 +140,7 @@
       document.body.classList.toggle('easyplusplus-mode', easyPlusPlusMode);
     }
     let dragState = null;        // 标签拖拽状态
+    let foregroundAudioOnly = true;
     let isMuted = false;
     let tabCounter = 0;
     let currentSpeed = 1;
@@ -170,6 +172,15 @@
     }
     let isWindowActive = true;
     let isWindowMinimized = false;
+    const resourcePanel = document.getElementById('resourcePanel');
+    const refreshResources = window.createResourceMonitor({
+      visible: () => resourcePanel.open && openSidebar === 'accounts' && !document.hidden && !isWindowMinimized,
+      sample: () => window.easyIPC.invoke('tab-resources'),
+      name: id => tabs.find(tab => guestIdFor(tab) === id)?.name,
+      render: text => { document.getElementById('resourceRows').textContent = text; }
+    });
+    resourcePanel.ontoggle = refreshResources;
+    document.addEventListener('visibilitychange', refreshResources);
     let tabDisplayMode = 'taskbar';
 
 
@@ -1281,10 +1292,14 @@
       const guest = tab._webview;
       if (!guest) return;
       try {
-        guest.setAudioMuted(isMuted || tab.id !== activeTabId || isWindowMinimized);
+        guest.setAudioMuted(isMuted || (foregroundAudioOnly && tab.id !== activeTabId) || isWindowMinimized);
       } catch (e) { /* The guest may still be attaching. */ }
     }
 
+    ipcRenderer.on('foreground-audio', (_event, enabled) => {
+      foregroundAudioOnly = enabled !== false;
+      tabs.forEach(syncTabMute);
+    });
     function applyMute(muted) {
       isMuted = muted;
       syncMuteLabel();
@@ -1602,6 +1617,7 @@
     function markWindowActive() {
       isWindowActive = true;
       isWindowMinimized = false;
+      refreshResources();
       tabs.forEach(tab => {
         if (!tab._webview) return;
         const active = tab.id === activeTabId;
@@ -1618,6 +1634,7 @@
     ipcRenderer.on('window-minimized', () => {
       isWindowActive = false;
       isWindowMinimized = true;
+      refreshResources();
       tabs.forEach(tab => {
         if (tab._webview) {
           tab._webview.classList.add('paused');

@@ -78,3 +78,98 @@ test('a stale panel cannot overwrite a plan saved in another window', async () =
   assert.equal(latest.trustAfter, false);
   assert.equal(second.save(latest.items, true, 'old', latest.planRevision).trustAfter, true);
 });
+
+test('skip successful tasks across restarts per role and Beijing day, without starting trusteeship', async t => {
+  const fs = require('node:fs');
+  const {DailyPlans} = require('../app/src/main/daily-plans');
+  const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'el-daily-'));
+  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  const file = dir+'/plans.json';
+  let now = Date.parse('2026-01-02T15:59:59Z'), runs = 0, summary = '体力不足';
+  const work = [];
+  const clock = {now:()=>now, setTimeout:fn=>work.push(fn),clearTimeout(){}};
+  const survival = {start(){runs++},state:()=>({summary})};
+  const queue = new DailyQueue({survival},clock);
+  const role = '10001:2';
+  await queue.bindProfile(new DailyPlans(file),role);
+  queue.save([{type:'survival',enabled:true,options:{}}],true,undefined,undefined,true);
+  async function run(){
+    queue.start();
+    while(work.length)await work.shift()();
+  }
+  await run();
+  summary = '生存演习已完成';
+  queue.save(queue.items,false);
+  await run();
+  assert.equal(runs,2);
+  const store = new DailyPlans(file);
+  const day = queue.day();
+  store.markCompleted(role,day-1,{type:'escort',options:{}});
+  assert.equal(new DailyPlans(file).hasCompleted(role,day,queue.items[0]),true);
+  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).completed,undefined);
+  assert.equal(store.hasCompleted('10001:3',day,queue.items[0]),false);
+  assert.equal(store.hasCompleted(role,day,{type:'survival',options:{difficulty:99}}),false);
+  await queue.unbindProfile();
+  await queue.bindProfile(store,role);
+  assert.equal(queue.state().skipDone,true);
+  queue.save(queue.items,true);
+  await run();
+  assert.equal(queue.summary,'今日已全部完成');
+  assert.equal(runs,2);
+  now+=1000;
+  queue.save(queue.items,false);
+  await run();
+  assert.equal(runs,3);
+  queue.save(queue.items,false,undefined,undefined,false);
+  await run();
+  assert.equal(runs,4);
+});
+
+test('late polling does not credit yesterday’s completion to today',async()=>{
+  let now=Date.parse('2026-01-02T15:59:59Z'), recorded;
+  const clock={now:()=>now,setTimeout(){},clearTimeout(){}};
+  const {NinjaQuiz}=require('../app/src/main/ninja-quiz');
+  const ninjaQuiz=new NinjaQuiz({},()=>[],()=>{},clock);
+  ninjaQuiz.start=async()=>{ninjaQuiz.active=true;};
+  const queue=new DailyQueue({ninjaQuiz},clock);
+  const profile={activeId:'a',configurations:[{id:'a',name:'test',items:[{type:'ninja-quiz',enabled:true}]}]};
+  await queue.bindProfile({readProfile:()=>profile,markCompleted:(_,day)=>{recorded=day;}},'role');
+  queue.start();
+  await queue.next(queue.epoch);
+  const yesterday=queue.day();
+  await ninjaQuiz.stop('忍者测验已完成');
+  now+=2000;
+  queue.observe(queue.epoch);
+  assert.equal(recorded,yesterday);
+  assert.notEqual(recorded,queue.day());
+});
+
+test('team friendship eligibility is always rechecked in quota mode',async()=>{
+  let runs=0;
+  const teamDungeon={start(){runs++;},state:()=>({summary:'奖励次数已用完'})};
+  const queue=new DailyQueue({teamDungeon},{now:()=>1,setTimeout(){},clearTimeout(){}});
+  const profile={activeId:'a',configurations:[{id:'a',name:'test',options:{skipDone:true},items:[{type:'team-dungeon',enabled:true}]}]};
+  await queue.bindProfile({readProfile:()=>profile,hasCompleted:()=>true},'role');
+  queue.start();
+  await queue.next(queue.epoch);
+  assert.equal(runs,1);
+});
+
+test('unreadable history is preserved and retried before saving another role',t=>{
+  const fs=require('node:fs');
+  const {DailyPlans}=require('../app/src/main/daily-plans');
+  const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'el-history-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const file=dir+'/plans.json', item={type:'escort',options:{}};
+  const first=new DailyPlans(file);
+  first.markCompleted('10001:2',7,item);
+  const original=fs.readFileSync(first.historyFile);
+  fs.writeFileSync(first.historyFile,'!');
+  const retry=new DailyPlans(file);
+  assert.throws(()=>retry.markCompleted('10002:3',7,item),/保留/);
+  assert.equal(fs.readFileSync(first.historyFile,'utf8'),'!');
+  fs.writeFileSync(first.historyFile,original);
+  retry.markCompleted('10002:3',7,item);
+  const reopened=new DailyPlans(file);
+  for(const key of ['10001:2','10002:3'])assert.equal(reopened.hasCompleted(key,7,item),true);
+});
