@@ -140,8 +140,13 @@ class Accounts {
     if (week !== weeklyPower.weekStart(now)) throw new Error('已进入新的一周，请重新打开');
     const updated = { ...card };
     if (value === null) delete updated.weeklyPower;
-    else updated.weeklyPower = weeklyPower.record(card.weeklyPower, value, now);
+    else {
+      const sample = weeklyPower.record(card.weeklyPower, value, now);
+      if (card.weeklyPower?.week === week && card.weeklyPower.peak === sample.peak) return false;
+      updated.weeklyPower = sample;
+    }
     this.commit(this.items.map(item => item === card ? updated : item));
+    return true;
   }
 
   remove(key) {

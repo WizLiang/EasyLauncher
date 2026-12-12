@@ -5,6 +5,7 @@ const shortcutKeys = require('../renderer/shortcut-keys');
 const { widths: renderWidths } = require('../renderer/viewport-layout');
 const { validRate } = require('./speed');
 const defaults = Object.freeze({ theme: 'light', followSystem: true, flashChoice: 'bundled', flashRenderMode: 'auto', flashQuality: 'low', renderWidth:'auto',
+  recordWeeklyPower: false,
   gameRenderDensity: 'auto', gameFrameRate: 0, isolateMapPlayers: true, mapPlayersHidden: false, speedMode: 'tab', speedToggleRate: 10, shortcuts: shortcutKeys.defaults, autoEightGates: true, autoDamo: false,
   autoNinjaJigsaw: false, weaponTrainingAssist: true, autoMerchantPotions: false, autoOnlineGifts: false, dailyTasks: true, meowQuizAssist: true, mailAssist: true, battleReplayCapture: true, fragmentDetails: true, fashionFilters: true, assistLevels: true, autoFairyActivity: false, recordPotionGains: false, operationRecording: true, skipUsageNotice: false,
   skillTooltipScroll: true, combatChangeDetails: true, battleStatusDisplay: true, shopAutoPurchase: true, missionCardsAssist: true, autoFestivalGifts: true, tabDisplayMode: 'taskbar', h264Cache: true, forceGpu: true, softwareRender: false, gameEntry: 'qqgame', muted: false, audioVolume: 100 });

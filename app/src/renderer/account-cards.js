@@ -7,6 +7,7 @@
     if (!accounts.length) return '<div class="account-sidebar-hint">暂无账号<br>新建游戏标签并登录后，将自动记录账号与区服</div>';
     return accounts.map(a => {
       const key = escape(a.id), zone = escape(a.zoneId);
+      const power = zone && window.EasyWeeklyPower.label(a.weeklyPower);
       const status = a.deviceRemembered ? 'saved' : 'missing';
       const title = a.zoneName || (a.zoneId ? a.zoneId + '区' : '未绑定区服');
       return '<div class="account-sidebar-item" draggable="true" data-account-id="' + key + '">' +
@@ -15,8 +16,8 @@
         (a.windowName ? '<div class="account-card-alias" title="' + escape(a.windowName) + '">' + escape(a.windowName) + '</div>' : '') +
         '<div class="account-card-details"><span class="account-sidebar-qq">QQ ' + escape(a.qq) + '</span>' +
         '<span class="credential-status" title="' + escape(labels[status] || labels.missing) + '"><span class="credential-dot ' + escape(status) + '" aria-hidden="true"></span>' + escape(statusNames[status] || statusNames.missing) + '</span></div>' +
-        (zone ? '<button class="weekly-power" data-power-id="' + key + '">' +
-          (window.EasyWeeklyPower.label(a.weeklyPower) || '记录本周战力') + '</button>' : '') +
+        (power ? '<button class="weekly-power" title="查看或清除战力记录" data-power-id="' + key + '">' +
+          escape(power) + '</button>' : '') +
         '<div class="account-sidebar-actions' + (a.deviceRemembered ? '' : ' without-credential') + '">' +
         '<button class="account-sidebar-action-btn open" data-open-id="' + key + '" data-open-zone="' + zone + '">进入</button>' +
         (a.deviceRemembered ? '<button class="account-sidebar-action-btn" data-clear-cred-id="' + key + '" data-clear-zone="' + zone + '">忘记登录</button>' : '') +

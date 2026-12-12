@@ -233,13 +233,16 @@ function start({ app, paths, settings, resource }) {
         dedicated?'auto':settings.get('renderWidth')).zoom;
     });
     win.webContents.on('did-attach-webview', (_event, guest) => {
-      let roleActive = false;
+      let roleActive = false, stopPower;
+      guest.once('destroyed', () => stopPower?.());
       function resetRole() {
         if (loginContext.revoked && !win.isDestroyed() && !guest.isDestroyed()) {
           win.webContents.send('game-authenticated', guest.id, null, true);
         }
         if (!roleActive) return;
         roleActive = false;
+        stopPower?.();
+        stopPower = null;
         const controller = visibilityControllers.get(guest);
         if (controller) {
           controller.resetRole();
@@ -336,6 +339,19 @@ function start({ app, paths, settings, resource }) {
               catch (_) { log('商人体力药水：读取角色勾选状态失败'); }
             }
             controller.confirmLogin();
+            stopPower?.();
+            stopPower = require('./power-monitor').startPowerMonitor({
+              guest,
+              eligible: () => roleActive && !loginContext.revoked && !loginContext.unverified.size &&
+                loginContext.qq === qq && loginContext.zone === zoneId && settings.get('recordWeeklyPower') &&
+                !guest.isDestroyed() && !win.isDestroyed() && activeGuest() === guest.id &&
+                visibleGuests.get(win) === guest.id && controller.hasAuthenticatedPlayer() &&
+                require('./ninja-awakening').officialGuest(guest),
+              save(value, week) {
+                const role = accounts.findZone(qq, zoneId);
+                if (role && accounts.recordPower(role.id, zoneId, value, week)) broadcast('accounts-changed');
+              }
+            });
             controller.dailyProfileReady=(async()=>{
               dailyPlans=dailyPlans || new (require('./daily-plans').DailyPlans)(path.join(paths.root,'daily-plans.json'));
               return controller.dailyQueue.bindProfile(dailyPlans,dailyPlans.key(qq,zoneId));
@@ -767,9 +783,9 @@ function start({ app, paths, settings, resource }) {
       officialSessions.drain();
       sendAccounts(event);
     });
-    handle('record-weekly-power', (event, id, zone, value, week) => {
+    handle('clear-weekly-power', (event, id, zone, week) => {
       if (!games.has(BrowserWindow.fromWebContents(event.sender))) throw new Error('请在游戏窗口操作');
-      accounts.recordPower(id, zone, value, week);
+      accounts.recordPower(id, zone, null, week);
       broadcast('accounts-changed');
     });
     handle('reorder-accounts', (_event, ids) => { accounts.reorder(ids); changed(); return accounts.all(); });

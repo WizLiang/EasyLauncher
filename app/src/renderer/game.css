@@ -571,7 +571,6 @@
     .credential-dot.saved { background:var(--online); }
     .credential-dot.possibly-expired { background:#e3ad19; }
     .weekly-power { margin-top:5px; padding:2px 0; color:var(--accent); background:none; border:none; font-size:12px; cursor:pointer; }
-    .weekly-power-modal .reset-power { background:rgba(128,128,128,.1); color:var(--text); }
     .weekly-power:hover { text-decoration:underline; }
     .account-card-details { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:6px; }
     .account-drag-handle { color:var(--sub); font-size:14px; cursor:grab; width:18px; text-align:center; opacity:.5; }
