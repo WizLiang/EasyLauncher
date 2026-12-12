@@ -802,3 +802,19 @@ test('deleting a zoneless source card invalidates a failed first binding before 
   await f.sessions.release(tab.ctx);
   assert.deepEqual(f.erased,[tab.plan.partition]);
 });
+
+test('deleting a zoneless source preserves a remembered destination session', async () => {
+  const f = fixture([{ ...card, zoneId:'' }, { ...card, id:'b' }]);
+  const source = f.accounts.find(card.id);
+  const first = f.open('remember', f.accounts.find('b'));
+  f.sessions.confirm(first.ctx, qq, '1', '一区');
+  await f.sessions.release(first.ctx);
+  const owner = {};
+  const plan = f.sessions.prepare(owner,'tab-123-1',source,{zoneId:'1'},undefined,OFFICIAL);
+  assert.equal(plan.partition,first.plan.partition);
+  assert.ok(f.sessions.authorize(owner,plan.partition,plan.url));
+  const ctx = f.sessions.attach(owner,f.fromPartition(plan.partition));
+  f.sessions.forget(source,true);
+  assert.equal(ctx.revoked,false);
+  await f.sessions.release(ctx);
+});

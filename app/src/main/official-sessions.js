@@ -58,7 +58,7 @@ class OfficialSessions {
       // Arm recovery before Chromium can change the profile. A clean last close disarms it.
       if (remembered) this.accounts.queuePartition(partition);
       ctx = { partition, remembered, fixedRole: !!card || remembered, qq, zone, serial: requestSerial,
-        pendingCardId: card && !card.zoneId ? card.id : null,
+        pendingCardId: card && !card.zoneId && partition !== role?.browserPartition ? card.id : null,
         uses: 0, revoked: false, resetTabs: new Set(), unverified: new Set() };
       this.live.set(partition, ctx);
     }

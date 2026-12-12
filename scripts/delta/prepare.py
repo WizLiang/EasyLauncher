@@ -72,12 +72,17 @@ def verify(base, previous, patch, work):
     return expected
 
 
-def draft(tag, commit, patch, notes):
-    if api('commits/main')['sha'] != commit:
-        raise ValueError('远程 main 与已验证提交不同，请同步后重试')
+def check_tag(tag):
     refs = api('git/matching-refs/tags/' + tag)
     if any(ref['ref'] == 'refs/tags/' + tag for ref in refs):
         raise ValueError('远程已有同名标签，请检查对应版本')
+
+
+def draft(tag, commit, patch, notes):
+    if api('commits/main')['sha'] != commit:
+        raise ValueError('远程 main 与已验证提交不同，请同步后重试')
+    check_tag(tag)
+    digest = sha(patch)
     releases = api('releases?per_page=100')
     matches = [r for r in releases if r['tag_name'] == tag]
     if not matches:
@@ -89,15 +94,17 @@ def draft(tag, commit, patch, notes):
     release = matches[0]
     if not release['draft'] or release['target_commitish'] != commit:
         raise ValueError('同名版本已发布或指向不同提交')
-    if sha(patch) not in (release['body'] or ''):
+    if digest not in (release['body'] or ''):
         raise ValueError('同名草稿的校验值不同，请检查已有草稿')
     if not release['assets']:
         gh('release', 'upload', tag, str(patch), '--repo', REPO)
     current = api(f"releases/{release['id']}")
     assets = current['assets']
-    if (not current['draft'] or len(assets) != 1 or assets[0]['name'] != patch.name
-            or assets[0].get('digest') != 'sha256:' + sha(patch) or sha(patch) not in (current['body'] or '')):
-        raise ValueError('草稿附件或说明与本地不一致，请检查草稿')
+    check_tag(tag)
+    if (current['tag_name'] != tag or current['target_commitish'] != commit or not current['draft']
+            or len(assets) != 1 or assets[0]['name'] != patch.name
+            or assets[0].get('digest') != 'sha256:' + digest or digest not in (current['body'] or '')):
+        raise ValueError('草稿目标、附件或说明不一致，请检查草稿及未完成的上传')
     print('草稿已验证，确认后点击 Publish', current['html_url'])
 
 
@@ -156,10 +163,12 @@ app.asar SHA-256  `{output_hash}`
         checksum = work / (patch.name + '.sha256')
         checksum.write_text(f'{sha(patch)}  {patch.name}\n', encoding='ascii')
         for file in [patch, checksum, notes]:
-            os.replace(file, dist / file.name)
+            staged = work / (file.name + '.copy')
+            shutil.copyfile(file, staged)
+            os.replace(staged, dist / file.name)
         print('三项安装校验通过', dist)
         if not args.dry_run:
-            draft(tag, commit, dist / patch.name, dist / notes.name)
+            draft(tag, commit, patch, notes)
 
 
 if __name__ == '__main__':

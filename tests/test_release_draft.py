@@ -31,14 +31,21 @@ class DraftTests(unittest.TestCase):
         head = ['{"sha":"abc"}', '[]']
         empty = json.dumps([self.release])
         done = json.dumps(dict(self.release, assets=[self.asset]))
-        calls = self.run_draft(head + ['[]', '', empty, '', done])
+        calls = self.run_draft(head + ['[]', '', empty, '', done, '[]'])
         self.assertEqual(calls[3][:2], ('release', 'create'))
         self.assertIn('--draft', calls[3])
         self.assertEqual(calls[5][:2], ('release', 'upload'))
-        calls = self.run_draft(head + [empty, '', done])
+        calls = self.run_draft(head + [empty, '', done, '[]'])
         self.assertEqual(calls[3][:2], ('release', 'upload'))
-        calls = self.run_draft(head + ['[' + done + ']', done])
+        calls = self.run_draft(head + ['[' + done + ']', done, '[]'])
         self.assertTrue(all(call[0] == 'api' for call in calls))
+
+    def test_reject_changed_target_or_tag_after_upload(self):
+        for changes, refs in [(dict(target_commitish='other'), '[]'), (dict(tag_name='other'), '[]'),
+                              ({}, '[{"ref":"refs/tags/v2.0.0"}]')]:
+            done = dict(self.release, assets=[self.asset], **changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.run_draft(['{"sha":"abc"}', '[]', json.dumps([self.release]), '', json.dumps(done), refs])
 
     def test_reject_conflicts_before_upload(self):
         for changes in [dict(draft=False), dict(target_commitish='other'), dict(body='different')]:
