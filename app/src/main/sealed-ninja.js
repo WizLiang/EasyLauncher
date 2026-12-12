@@ -34,6 +34,7 @@ class SealedNinja {
   this.summary=this.formation?'正在切换封印忍者出战编队':'正在前往木叶训练场';this.schedule(0);return this.state();
  }
  async stop(reason='已停止'){
+  this.finishedAt=this.clock.now();
   this.stopCount=(this.stopCount || 0)+1;
   this.active=false;this.epoch++;this.clock.clearTimeout(this.timer);this.timer=null;this.summary=reason;
   try{if(this.token){try{await this.call('stop');}catch(_){}this.log('封印忍者：'+reason);}}
