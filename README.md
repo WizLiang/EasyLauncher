@@ -1,26 +1,54 @@
 # EasyLauncher
 
-《火影忍者 Online》非官方桌面启动器，支持多账号分组、自动日常和战斗回放，由社区从依赖小黑的 1.4.1 版继续维护。
+[![最新正式版](https://img.shields.io/github/v/release/WizLiang/EasyLauncher?style=flat-square&label=Release)](https://github.com/WizLiang/EasyLauncher/releases/latest)
+[![CI](https://github.com/WizLiang/EasyLauncher/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/WizLiang/EasyLauncher/actions/workflows/ci.yml)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#三步安装或更新)
+[![Linux Wine](https://img.shields.io/badge/Linux-Wine-1793D1?style=flat-square)](#linux-wine)
+
+《火影忍者 Online》非官方桌面启动器，支持多账号分组、独立角色会话、自动日常和战斗回放。原版由依赖小黑开发，社区从 1.4.1 版起继续维护。
+
+## 下载最新补丁
 
 **[下载最新正式补丁](https://github.com/WizLiang/EasyLauncher/releases/latest)** · [历史版本与更新记录](https://github.com/WizLiang/EasyLauncher/releases) · [反馈问题](https://github.com/WizLiang/EasyLauncher/issues)
 
 需要自备 Windows x64 原版 1.4.1。发布页只提供累积补丁，可从原版或保留原版备份的旧补丁直接更新。
 
-**v1.4.4 更新提醒**　首次升级会清理旧扫码票据和旧 QQ 分区，请提前备份 `data`，并准备好重新扫码。详见[本版更新说明](docs/releases/v1.4.4.md)。
+> [!IMPORTANT]
+> 从旧版升级到 [v1.4.4](docs/releases/v1.4.4.md) 会清理旧扫码票据和旧 QQ 分区。请提前备份 `data`，并准备好重新扫码。
+
+## 界面截图
 
 <img src="docs/launcher.png" alt="EasyLauncher 首页展开辅助功能，可设置变速方式、快捷键和自动日常" width="320">
 
+## 核心功能
+
+- **多账号管理** · 按区服建立角色卡，分组启动，每个角色独立保留官方登录会话。
+- **自动日常** · 按角色安排任务队列，配置任务顺序和难度。
+- **批量觉醒** · 按忍者列表顺序检查并执行一键觉醒，跳过不可用的按钮。
+- **战斗回放与倍速** · 保存和播放战斗回放，游戏倍速可按标签单独控制或统一调整。
+- **极简模式（实验）** · 多开时可一键降低画质、恢复原版帧率，减少奥义视频播放。
+- **每周最高战力（实验）** · 在账号卡对比本周与上周识别到的最高战力。
+
 ## 三步安装或更新
 
-1. 首次使用请完整解压原版。已有启动器请完全退出（包括托盘），将整个 `data` 文件夹复制到别处备份。
+1. 首次使用请将原版完整解压到固定、可写的目录。已有启动器请完全退出（包括托盘），将整个 `data` 文件夹复制到本机其他位置备份。
 2. 在发布页的 **Assets** 下载 `EasyLauncher-1.4.1-update-*.zip`，解压到启动器目录，确认 `Update.cmd` 与 `EasyLauncher.exe` 在同一层。
 3. 双击 `Update.cmd`，看到「更新完成」后启动 `EasyLauncher.exe`。请保留自动生成的 `resources/app.asar.before-pr6`，以后可跳过中间版本直接更新。
 
 ## 常见问题
 
+### 账号与登录
+
 **更新后要重新扫码吗？** 从旧版升级后请从原卡进入，按官方页面提示重新登录。角色卡、分组、备注和手工保存的 QQ 密码都会保留，无需删卡。
 
 **登录能保持多久？** 新版取消本地 5 天上限，登录有效期由官方决定。「仅本次登录」随标签关闭清理。「记住此设备」只供同一角色卡复用，换区、异常退出或官方会话过期都可能要再扫码。「忘记登录」会停止共用该会话的标签上的角色任务，最后一个标签关闭后清理会话。
+
+### 游戏与辅助功能
+
+**怎样设置倍速？Wine 下倍速无效怎么办？** 在首页「辅助功能 → 变速设置」选择控制方式。默认「标签页单独控制」只影响当前标签。Wine 单开时若无法确认 Flash 进程，可改用「统一控制」，所有游戏标签会共用倍率。
+
+1. 画面载入后，点击游戏窗口顶部的倍率菜单，选择所需倍率。选「1x 还原」可恢复原速。
+2. 首页「变速设置」下一行可设置目标倍率和快捷键。默认用空格在 1× 和目标倍率之间切换。
 
 **怎样批量觉醒？** 在游戏「忍者 → 觉醒」选好一名忍者，再点窗口右上角「更多 → 批量觉醒」。确认后按右侧列表顺序滚动到底，每名带感叹号且橙色「一键觉醒」可用的忍者点一次。共用材料按顺序消耗，实际阶数由游戏决定。感叹号可能滞后，按钮变灰就跳过。可点「停止觉醒」或切换标签停止。
 
@@ -28,16 +56,43 @@
 
 **怎样看每周最高战力？** 在首页「辅助功能」开启「战力变动详情」和「自动记录每周最高战力（实验）」。使用原始缩放，在前台主城完整显示左上角战力约 20 秒，再看账号卡。只比较本周与上周实际识别到的最高值，未展示的阵容不计入。北京时间周一换周。点击卡片上的战力可清除误读记录。
 
+### 版本更新
+
 **收到更新提示怎么办？** 点「前往下载页」下载补丁，再点「打开安装目录」定位文件夹，按上面三步操作。关闭弹窗后可点首页右下角版本号再看。
 
-**Wine 下倍速无效？** 使用 64 位 Wine 运行 `wine EasyLauncher.exe`。单开时可在首页「辅助功能 → 变速设置」选「统一控制」，再从游戏窗口顶部选倍率。统一控制会影响所有标签。
+<a id="linux-wine"></a>
+<details>
+<summary><strong>Linux / Wine 使用说明</strong></summary>
+
+使用 64 位 Wine，在启动器解压目录打开终端运行：
+
+```sh
+wine EasyLauncher.exe
+```
+
+- 启动器在 Wine 下默认使用简体中文，减少 Flash 动态文字显示成细线的问题。
+- 点击游戏窗口右上角的最大化按钮可放大到当前显示器的工作区，再点一次可还原。
+- 在 Wine 11.0 的离线测试中，单开使用「统一控制」能切换倍率和还原 1×。「标签页单独控制」可能无法识别对应的 Flash 进程。
+- 切换控制方式时，启动器会先尝试将所有标签还原为 1×。若提示还原失败，请等其他标签加载完成后重试。
+
+</details>
 
 <details>
-<summary>底包校验失败、回退或恢复账号</summary>
+<summary><strong>安全与隐私</strong></summary>
+
+- **完整的 `data` 备份含账号与会话信息，仅保存在本机，不要发给他人，也不要上传到 Issue 或 PR。**
+- 只在可信设备上扫码。清除本机登录状态无法撤销其他设备上已有的会话。怀疑账号泄露时，请通过官方账号安全渠道处理。
+- 旧版 Electron 和 Flash 存在安全限制。共用电脑上建议选择「仅本次登录」，不要保存密码。
+- 每周战力识别仅在本机内存中处理前台游戏标签左上角的画面，不保存或上传截图。
+
+详见[安全策略](SECURITY.md)和[威胁模型](docs/security/threat-model.md)。发现漏洞请按安全策略私下报告。
+
+</details>
+
+<details>
+<summary><strong>备份与回退 · 底包校验与账号恢复</strong></summary>
 
 原版 `resources/app.asar` 的 SHA-256 应为 `8f4b03afb28faf2ae5ca457b765c4c066cb9e5b5b27cf1d3fcc0c282613cd57a`。
-
-### 备份与回退
 
 - 首次更新会在 `resources/app.asar.before-pr6` 自动保留原版备份。请保留该文件，后续跨版本更新会自动校验并复用这份备份；若底包校验不匹配，请从自己的原版发行包恢复。
 - 如果日常面板提示跳过了任务，请在回退前核对当前计划，补回需要的任务并保存，或切换到旧版能正常打开的配置；重新打开面板确认当前配置无跳过提示后再回退。若回退后日常面板打不开，可重新应用新版补丁并按上述步骤修复配置。
@@ -47,6 +102,10 @@
 恢复迁移备份会清理所有新旧游戏分区的 Cookie 和站点存储，所有角色都要重新登录。迁移备份只包含账号和分组等资料，请先备份完整的 `data`。
 
 </details>
+
+## 反馈与贡献
+
+欢迎[提 Issue](https://github.com/WizLiang/EasyLauncher/issues/new/choose) 反馈问题或建议新功能，也欢迎参考[开发、调试与发版指南](docs/development.md) 提交 PR。报告故障时，请附上启动器版本、Windows 或 Wine 版本和复现步骤，截图请遮住账号信息。
 
 ## 项目声明与使用须知
 
@@ -58,16 +117,10 @@ EasyLauncher 是出于个人兴趣、技术学习及软件维护目的开展的�
 - 本项目为业余兴趣项目，不提供商业服务或持续更新、技术支持承诺。维护者可根据个人情况暂停或终止维护。
 - 游戏名称、商标、素材及第三方组件的相关权利归各自权利人所有。原代码包及第三方资源的授权范围仍需核实，详见 [第三方组件说明](app/THIRD-PARTY-NOTICES.md)。本声明不替代权利人的授权。
 
-如发现安全漏洞，请参照 [安全策略](SECURITY.md) 私下报告；版权或授权问题可通过仓库渠道联系维护者，请勿公开个人信息、登录凭证或其他敏感数据。
+版权或授权问题可通过仓库渠道联系维护者，请勿公开个人信息、登录凭证或其他敏感数据。
 
-## 反馈与贡献
-
-欢迎[提 Issue](https://github.com/WizLiang/EasyLauncher/issues/new/choose) 反馈问题或建议新功能，也欢迎参考[开发指南](docs/development.md) 提交 PR。报告故障时，请附上启动器版本、Windows 或 Wine 版本和复现步骤，截图请遮住账号信息。
-
-## 致谢与许可
+### 致谢与许可
 
 - 原版 EasyLauncher（1.4.1 及此前版本）作者：**依赖小黑**。
 - 原项目参考：火影OL助手、[NarutoOnlineLauncher](https://github.com/kirito10010/naruto-launcher)、GameLauncher、360游戏大厅、KonohaHubLauncher。
 - 1.4.1 的应用代码来自原发行包，元数据与声明见 [app/package.json](app/package.json)，第三方组件与授权边界详见 [第三方组件说明](app/THIRD-PARTY-NOTICES.md)。
-
-[开发、调试与发版](docs/development.md) · [安全策略](SECURITY.md) · [威胁模型](docs/security/threat-model.md)
