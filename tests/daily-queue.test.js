@@ -255,13 +255,15 @@ test('stop observes settled fixed rounds before the next retry poll',async()=>{
 
 test('rewarded rounds count as complete but cleanup failure halts following tasks',async()=>{
  for(const active of [false,true]){
-  let records=0;
-  const service={active,state:()=>({active,summary:'关闭页面超时',completed:5}),stop(){}};
+  let records=0,recordDay;
+  const service={active,rewardedAt:57599999,finishedAt:57600001,state:()=>({active,summary:'关闭页面超时',completed:5}),stop(){}};
   const q=new DailyQueue({teamDungeon:service},{now:()=>123,setTimeout(){},clearTimeout(){}});
-  q.profile={key:'role',store:{readProfile:()=>q.profileData,markCompleted:()=>records++}};
+  q.profile={key:'role',store:{readProfile:()=>q.profileData,markCompleted:(_,day)=>{records++;recordDay=day;}}};
   q.current={type:'team-dungeon',enabled:true,options:{rounds:5}};
   q.items=[q.current];q.active=true;q.retry=true;q.results['team-dungeon']='running';
-  if(active)await q.stop();else q.observe(q.epoch);
+  if(active)await q.interrupted();else q.observe(q.epoch);
+  assert.equal(q.profile.store.interrupted,undefined);
+  assert.equal(recordDay,0);
   assert.equal(q.active,false);
   assert.equal(records,1);
   assert.equal(q.results['team-dungeon'],'success');

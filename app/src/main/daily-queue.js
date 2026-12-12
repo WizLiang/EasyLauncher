@@ -216,7 +216,7 @@ class DailyQueue {
   const skipped=reason===ESCORT_CLOSED || reason===PURSUIT_CLOSED || reason===TEAM_DUNGEON_CLOSED || /^强者降临当前未开放|^体力不足|^所选生存演习难度尚未开放|^所选副本或难度尚未开放/.test(reason);
   this.results[type]=success?'success':skipped?'skipped':'error';this.add(task.label+'：'+reason,this.results[type],type);
   if(success && this.profile && (type!=='team-dungeon' || this.current.options.rounds>0)){
-   try{this.profile.store.markCompleted?.(this.profile.key,this.day(service.finishedAt),this.current);}
+   try{this.profile.store.markCompleted?.(this.profile.key,this.day(this.roundsRewarded(state)?service.rewardedAt ?? service.finishedAt:service.finishedAt),this.current);}
    catch{this.add('完成记录保存失败，下次可能重复执行','error',type);}
   }
   if(cleanupFailed){
@@ -241,7 +241,7 @@ class DailyQueue {
   if(this.current && this.profile){
    const {store,key}=this.profile;
    this.settleBeforeStop();
-   if(this.results[this.current.type]!=='success'){
+   if(this.results[this.current.type]!=='success' && !(this.current.type==='team-dungeon' && this.roundsRewarded(this.services.teamDungeon.state()))){
     if(!store.interrupted)store.interrupted=new Map();
     store.interrupted.set(key,{type:this.current.type,day:this.day()});
    }
@@ -263,7 +263,7 @@ class DailyQueue {
       const service=this.services[KEYS[current.type]];
       if(current.type==='team-dungeon' && this.roundsRewarded(service.state())){
        this.results[current.type]='success';
-       try{this.profile?.store.markCompleted?.(this.profile.key,this.day(service.finishedAt),current);}
+       try{this.profile?.store.markCompleted?.(this.profile.key,this.day(service.rewardedAt ?? service.finishedAt),current);}
        catch{this.add('完成记录保存失败，下次可能重复执行','error',current.type);}
       }else this.results[current.type]='stopped';
       await service.stop();
