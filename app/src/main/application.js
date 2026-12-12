@@ -658,7 +658,7 @@ function start({ app, paths, settings, resource }) {
       if (action === 'stop') return queue.stop();
       if (!controller.hasAuthenticatedPlayer()) throw new Error('请先进入游戏');
       requireMeowIdle(controller);
-      return queue.start(payload?.expectedId,payload?.expectedRevision);
+      return queue.start(payload?.expectedId,payload?.expectedRevision,payload?.retry===true);
     });
     handle('meow-quiz', async (event, action, id) => {
       const win = BrowserWindow.fromWebContents(event.sender);

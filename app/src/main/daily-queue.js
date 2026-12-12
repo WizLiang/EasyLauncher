@@ -33,10 +33,25 @@ class DailyQueue {
   this.stopping=false;this.summary='未运行';this.revision=0;this.epoch=0;this.serial=0;this.current=null;
   this.planRevision=0;this.skipDone=false;this.trustAfter=false;this.skippedItems=0;this.profileGeneration=0;this.stopWork=null;
  }
+ report(){
+  const counts={total:0,today:0,tracked:0,success:0,already:0,skipped:0,error:0,stopped:0,running:0,waiting:0};
+  const day=this.day();
+  for(const item of this.items){
+   if(!item.enabled)continue;
+   counts.total++;
+   if(item.type!=='team-dungeon' || item.options.rounds>0){
+    counts.tracked++;
+    if(this.profile?.store.hasCompleted?.(this.profile.key,day,item))counts.today++;
+   }
+   const result=this.results[item.type] || 'waiting';
+   counts[result==='skipped' && this.already?.has(item.type)?'already':result]++;
+  }
+  return counts;
+ }
  state(){
   this.syncProfile();
   const configurations=this.profileData?.configurations.map(({id,name})=>({id,name})) || [];
-  return JSON.parse(JSON.stringify({configurations,configurationId:this.profileData?.activeId || null,items:this.items,planRevision:this.planRevision,skippedItems:this.skippedItems,trustAfter:this.trustAfter,skipDone:this.skipDone,activity:this.activity,results:this.results,active:this.active,stopping:this.stopping,summary:this.summary,current:this.current?.type || null,revision:this.revision}));
+  return JSON.parse(JSON.stringify({report:this.report(),configurations,configurationId:this.profileData?.activeId || null,items:this.items,planRevision:this.planRevision,skippedItems:this.skippedItems,trustAfter:this.trustAfter,skipDone:this.skipDone,activity:this.activity,results:this.results,active:this.active,stopping:this.stopping,summary:this.summary,current:this.current?.type || null,revision:this.revision}));
  }
  add(message,kind='info',type=null){
   const last=this.activity[this.activity.length-1];
@@ -81,7 +96,7 @@ class DailyQueue {
   this.planRevision++;
   this.skippedItems=skippedItems;
   this.trustAfter=trustAfter;this.skipDone=skipDone;
-  this.items=items;this.results={};this.current=null;this.revision++;
+  this.items=items;this.already=new Set();this.results={};this.current=null;this.revision++;
  }
  save(items,trustAfter=this.trustAfter,expectedId,expectedRevision,skipDone=this.skipDone){
   if(typeof skipDone!=='boolean')throw Error('无效的跳过设置');
@@ -130,15 +145,18 @@ class DailyQueue {
   return this.state();
  }
  clearActivity(){this.activity=[];this.revision++;return this.state();}
- start(expectedId,expectedRevision){
+ start(expectedId,expectedRevision,retry=false){
   if(this.active || this.stopping)throw Error('队列正在运行或停止');
   this.checkSelection(expectedId,expectedRevision);
   if(!this.items.some(item=>item.enabled))throw Error('请先添加并勾选至少一个任务');
   if(Object.values(this.services).some(service=>service.active || service.state().stopping))throw Error('请先停止当前标签页正在执行的日常任务');
-  this.didRun=false;this.runItems=JSON.parse(JSON.stringify(this.items.filter(item=>item.enabled)));this.index=-1;this.results={};this.current=null;
+  const selected=this.items.filter(item=>item.enabled && (!retry || this.results[item.type]==='error'));
+  if(!selected.length)throw Error('没有可重试的失败任务');
+  if(!retry){this.results={};this.already=new Set();}
+  this.retry=retry;this.didRun=false;this.runItems=JSON.parse(JSON.stringify(selected));this.index=-1;this.current=null;
   const configuration=this.profileData?.configurations.find(config=>config.id===this.profileData.activeId);
   this.active=true;this.summary='准备开始';const epoch=++this.epoch;
-  this.add(configuration?'开始运行任务队列（'+configuration.name+'）':'开始运行任务队列','running');
+  this.add(retry?'仅重试失败任务':configuration?'开始运行任务队列（'+configuration.name+'）':'开始运行任务队列','running');
   this.schedule(()=>this.next(epoch),0);return this.state();
  }
  schedule(fn,delay=1000){if(this.active)this.timer=this.clock.setTimeout(()=>{this.timer=null;fn();},delay);}
@@ -150,17 +168,18 @@ class DailyQueue {
    if(!this.didRun){
     this.active=false;this.summary='今日已全部完成';this.add('全部跳过，未进入托管','skipped');return;
    }
-   if(this.trustAfter){
+   if(this.trustAfter && !this.retry){
     this.summary='正在进入游戏托管';this.add(this.summary,'running');
     try{await this.services.trusteeship.start();if(!this.active || epoch!==this.epoch)return;this.waitForTrust(epoch);}
     catch(error){if(this.active && epoch===this.epoch){this.active=false;this.summary='任务已结束，进入游戏托管失败';this.add(this.summary+'：'+error.message,'error');}}return;
    }
+   if(this.retry){this.active=false;this.summary='失败任务重试结束';this.add(this.summary,'success');return;}
    this.active=false;this.summary='队列已完成';this.add('所有已勾选任务执行结束','success');return;
   }
   const {type,options}=this.current, task=catalog.get(type), service=this.services[KEYS[type]];
   // A different team may qualify for friendship rewards later on the same day.
-  if(this.skipDone && (type!=='team-dungeon' || options.rounds>0) && this.profile?.store.hasCompleted?.(this.profile.key,this.day(),this.current)){
-   this.results[type]='skipped';this.add(task.label+'：今日已完成，跳过','skipped',type);
+  if(!this.retry && this.skipDone && (type!=='team-dungeon' || options.rounds>0) && this.profile?.store.hasCompleted?.(this.profile.key,this.day(),this.current)){
+   this.already.add(type);this.results[type]='skipped';this.add(task.label+'：今日已完成，跳过','skipped',type);
    // No timer gap between the last skip and reporting completion.
    return this.next(epoch);
   }

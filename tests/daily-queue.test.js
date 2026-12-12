@@ -173,3 +173,25 @@ test('unreadable history is preserved and retried before saving another role',t=
   const reopened=new DailyPlans(file);
   for(const key of ['10001:2','10002:3'])assert.equal(reopened.hasCompleted(key,7,item),true);
 });
+
+test('retry runs only failures without trusteeship or losing previous results',async()=>{
+  const work=[],ran=[];
+  let summary='异常';
+  const queue=new DailyQueue({survival:{start(){ran.push('survival');},state:()=>({summary})}},
+    {now:()=>1,setTimeout:fn=>work.push(fn),clearTimeout(){}});
+  const profile={activeId:'a',configurations:[{id:'a',name:'test',options:{skipDone:true,trustAfter:true},
+    items:['escort','survival','team-dungeon'].map(type=>({type,enabled:true}))}]};
+  await queue.bindProfile({readProfile:()=>profile,hasCompleted:(_,day,item)=>item.type==='escort'},'role');
+  queue.start();
+  while(work.length)await work.shift()();
+  const report=queue.state().report;
+  assert.deepEqual([report.today,report.tracked,report.already,report.error,report.waiting],[1,2,1,1,1]);
+  summary='生存演习已完成';
+  queue.start('a',queue.planRevision,true);
+  while(work.length)await work.shift()();
+  assert.deepEqual(ran,['survival','survival']);
+  assert.equal(queue.state().report.success,1);
+  assert.equal(queue.state().report.waiting,1);
+  assert.equal(queue.summary,'失败任务重试结束');
+  assert.throws(()=>queue.start('a',queue.planRevision,true),/没有可重试/);
+});
