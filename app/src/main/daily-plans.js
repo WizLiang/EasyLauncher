@@ -8,12 +8,7 @@ class DailyPlans {
  constructor(file){
   this.file=file;this.plans={};this.completed={};
   this.historyFile=file+'.completed.json';
-  if(fs.existsSync(this.historyFile)){
-   try{
-    const saved=JSON.parse(fs.readFileSync(this.historyFile,'utf8'));
-    if(saved && typeof saved==='object' && !Array.isArray(saved))this.completed=saved;
-   }catch{ /* A broken completion cache must not prevent loading plans. */ }
-  }
+  this.loadHistory();
   if(fs.existsSync(file)){
    const saved=JSON.parse(fs.readFileSync(file,'utf8'));
    if(![1,2].includes(saved?.format) || !saved.plans || typeof saved.plans!=='object' || Array.isArray(saved.plans))throw Error('自动日常配置格式错误');
@@ -38,11 +33,24 @@ class DailyPlans {
   this.persist(this.file,{format:2,plans:next});
   this.plans=next;
  }
+ loadHistory(){
+  try{
+   const saved=JSON.parse(fs.readFileSync(this.historyFile,'utf8'));
+   if(!saved || typeof saved!=='object' || Array.isArray(saved))throw Error('无效的完成记录');
+   this.completed=saved;
+   this.historyUnavailable=false;
+  }catch(error){
+   this.historyUnavailable=error.code!=='ENOENT';
+  }
+ }
  hasCompleted(key,day,item){
+  if(this.historyUnavailable)this.loadHistory();
   const entry=this.completed[key];
   return entry?.day===day && Array.isArray(entry.tasks) && entry.tasks.includes(JSON.stringify([item.type,item.options]))===true;
  }
  markCompleted(key,day,item){
+  if(this.historyUnavailable)this.loadHistory();
+  if(this.historyUnavailable)throw Error('无法读取原有完成记录，已保留原文件');
   const previous=this.completed[key];
   if(Number.isSafeInteger(previous?.day) && previous.day>day)return;
   const tasks=previous?.day===day && Array.isArray(previous.tasks)?previous.tasks:[];

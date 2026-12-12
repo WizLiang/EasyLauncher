@@ -154,3 +154,22 @@ test('team friendship eligibility is always rechecked in quota mode',async()=>{
   await queue.next(queue.epoch);
   assert.equal(runs,1);
 });
+
+test('unreadable history is preserved and retried before saving another role',t=>{
+  const fs=require('node:fs');
+  const {DailyPlans}=require('../app/src/main/daily-plans');
+  const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'el-history-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const file=dir+'/plans.json', item={type:'escort',options:{}};
+  const first=new DailyPlans(file);
+  first.markCompleted('10001:2',7,item);
+  const original=fs.readFileSync(first.historyFile);
+  fs.writeFileSync(first.historyFile,'!');
+  const retry=new DailyPlans(file);
+  assert.throws(()=>retry.markCompleted('10002:3',7,item),/保留/);
+  assert.equal(fs.readFileSync(first.historyFile,'utf8'),'!');
+  fs.writeFileSync(first.historyFile,original);
+  retry.markCompleted('10002:3',7,item);
+  const reopened=new DailyPlans(file);
+  for(const key of ['10001:2','10002:3'])assert.equal(reopened.hasCompleted(key,7,item),true);
+});
