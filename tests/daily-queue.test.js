@@ -173,3 +173,100 @@ test('unreadable history is preserved and retried before saving another role',t=
   const reopened=new DailyPlans(file);
   for(const key of ['10001:2','10002:3'])assert.equal(reopened.hasCompleted(key,7,item),true);
 });
+
+test('retry runs only failures without trusteeship or losing previous results',async()=>{
+  const work=[],ran=[];
+  let summary='异常';
+  const queue=new DailyQueue({survival:{start(){ran.push('survival');},state:()=>({summary})}},
+    {now:()=>1,setTimeout:fn=>work.push(fn),clearTimeout(){}});
+  const profile={activeId:'a',configurations:[{id:'a',name:'test',options:{skipDone:true,trustAfter:true},
+    items:['escort','survival','team-dungeon'].map(type=>({type,enabled:true}))}]};
+  await queue.bindProfile({readProfile:()=>profile,hasCompleted:(_,day,item)=>item.type==='escort'},'role');
+  queue.start();
+  while(work.length)await work.shift()();
+  const report=queue.state().report;
+  assert.deepEqual([report.today,report.tracked,report.already,report.error,report.waiting],[1,2,1,1,1]);
+  summary='生存演习已完成';
+  queue.start('a',queue.planRevision,true);
+  while(work.length)await work.shift()();
+  assert.deepEqual(ran,['survival','survival']);
+  assert.equal(queue.state().report.success,1);
+  assert.equal(queue.state().report.waiting,1);
+  assert.equal(queue.summary,'失败任务重试结束');
+  assert.throws(()=>queue.start('a',queue.planRevision,true),/没有可重试/);
+});
+
+test('retry respects newer completion records and shows unavailable history',async()=>{
+ const store={historyUnavailable:true,hasCompleted:()=>!store.historyUnavailable,
+  readProfile:()=>({activeId:'a',configurations:[{id:'a',name:'A',items:[{type:'escort',enabled:true}],options:{skipDone:true}}]})};
+ const q=new DailyQueue({},{now:()=>1,setTimeout(){},clearTimeout(){}});
+ const profile=store.readProfile();
+ store.readProfile=()=>profile;
+ await q.bindProfile(store,'a');
+ assert.equal(q.report().unavailable,true);
+ q.retry=true;q.results.escort='stopped';
+ assert.equal(q.report().retryable,1);
+ store.historyUnavailable=false;
+ q.start('a',q.planRevision,true);
+ await q.next(q.epoch);
+ assert.equal(q.report().already,1);
+ assert.equal(q.report().retryable,0);
+});
+
+test('stop between successful retry and next tick preserves settled result',async()=>{
+ const q=new DailyQueue({escort:{stop(){}}},{now:()=>1,setTimeout(){},clearTimeout(){}});
+ q.items=[{type:'escort',enabled:true}];
+ q.active=true;q.retry=true;q.skipDone=false;q.current=q.items[0];
+ q.results.escort='success';
+ await q.stop();
+ assert.equal(q.results.escort,'success');
+ assert.equal(q.report().retryable,0);
+});
+
+test('completed survival retry cannot be stopped or dispatched twice before next tick',async()=>{
+ let starts=0,stops=0;
+ const service={state:()=>({active:false,summary:'生存演习已完成'}),start:()=>starts++,stop:()=>stops++};
+ const q=new DailyQueue({survival:service},{now:()=>1,setTimeout(){},clearTimeout(){}});
+ q.setPlan([{type:'survival',enabled:true}],false);
+ q.skipDone=false;q.results.survival='error';
+ q.start(undefined,undefined,true);
+ await q.next(q.epoch);
+ assert.equal(q.results.survival,'success');
+ await q.stop();
+ assert.equal(stops,0);
+ assert.equal(q.report().retryable,0);
+ assert.throws(()=>q.start(undefined,undefined,true),/没有可重试/);
+ assert.equal(starts,1);
+});
+
+test('stop observes settled fixed rounds before the next retry poll',async()=>{
+ const {ROUNDS_DONE}=require('../app/src/main/team-dungeon');
+ let completed=0;
+ const service={active:false,finishedAt:123,state:()=>({active:false,summary:ROUNDS_DONE})};
+ const q=new DailyQueue({teamDungeon:service},{now:()=>123,setTimeout(){},clearTimeout(){}});
+ q.profile={key:'role',store:{readProfile:()=>q.profileData,markCompleted:()=>completed++}};
+ q.current={type:'team-dungeon',enabled:true,options:{rounds:5}};
+ q.items=[q.current];q.active=true;q.retry=true;q.results['team-dungeon']='running';
+ await q.stop();
+ assert.equal(completed,1);
+ assert.equal(q.results['team-dungeon'],'success');
+ assert.equal(q.report().retryable,0);
+});
+
+test('rewarded rounds count as complete but cleanup failure halts following tasks',async()=>{
+ for(const active of [false,true]){
+  let records=0,recordDay;
+  const service={active,rewardedAt:57599999,finishedAt:57600001,state:()=>({active,summary:'关闭页面超时',completed:5}),stop(){}};
+  const q=new DailyQueue({teamDungeon:service},{now:()=>123,setTimeout(){},clearTimeout(){}});
+  q.profile={key:'role',store:{readProfile:()=>q.profileData,markCompleted:(_,day)=>{records++;recordDay=day;}}};
+  q.current={type:'team-dungeon',enabled:true,options:{rounds:5}};
+  q.items=[q.current];q.active=true;q.retry=true;q.results['team-dungeon']='running';
+  if(active)await q.interrupted();else q.observe(q.epoch);
+  assert.equal(q.profile.store.interrupted,undefined);
+  assert.equal(recordDay,0);
+  assert.equal(q.active,false);
+  assert.equal(records,1);
+  assert.equal(q.results['team-dungeon'],'success');
+  assert.equal(q.report().retryable,0);
+ }
+});
