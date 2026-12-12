@@ -5,6 +5,7 @@ const shortcutKeys = require('../renderer/shortcut-keys');
 const { widths: renderWidths } = require('../renderer/viewport-layout');
 const { validRate } = require('./speed');
 const defaults = Object.freeze({ theme: 'light', followSystem: true, flashChoice: 'bundled', flashRenderMode: 'auto', flashQuality: 'low', renderWidth:'auto',
+  batchInterval:'3', batchLimit:'2',
   foregroundAudioOnly: true, diskCacheMiB:'1024',
   recordWeeklyPower: false,
   gameRenderDensity: 'auto', gameFrameRate: 0, isolateMapPlayers: true, mapPlayersHidden: false, speedMode: 'tab', speedToggleRate: 10, shortcuts: shortcutKeys.defaults, autoEightGates: true, autoDamo: false,
@@ -31,7 +32,7 @@ function normalize(key, value) {
     if (typeof value !== 'boolean') throw new Error('设置值必须是布尔值');
     return value;
   }
-  const choices = { diskCacheMiB:['512','768','1024','2048'], speedMode: ['global', 'tab'], theme: Object.keys(THEMES), flashChoice: ['system', 'bundled'],
+  const choices = { diskCacheMiB:['512','768','1024','2048'], batchInterval:['1','2','3','5','10'],batchLimit:['1','2','3','4'],speedMode: ['global', 'tab'], theme: Object.keys(THEMES), flashChoice: ['system', 'bundled'],
     flashRenderMode: ['direct', 'gpu', 'auto'], flashQuality: ['low', 'medium', 'high'], gameFrameRate: [0, 60],
     gameEntry: ['official', 'qqgame'], tabDisplayMode: ['taskbar', 'sidebar'] };
   if (!choices[key].includes(value)) throw new Error('无效设置值');
