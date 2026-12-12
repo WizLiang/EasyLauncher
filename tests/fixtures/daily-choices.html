@@ -78,11 +78,17 @@
       state.active = true;
       await open('wanted');
       check(!get('.daily-choice') && !!get('.daily-choice-disabled:disabled'), 'running queue locks fields');
-      let saved;
+      let saved, poll, finishRead, blockRead=false;
+      const realInterval=window.setInterval;
+      window.setInterval=(callback,ms,...args)=>{
+        if(ms===1000)poll=callback;
+        return realInterval(callback,ms,...args);
+      };
       const w={start:Date.now()+60000,end:Date.now()+120000};
       const activity={token:'one',windows:{arena:w,battlefield:w},value:{arena:false,battlefield:true,war:'',cross:'',beast:'',fox:''}};
       panel.open({activitiesOnly:true,guestId:1,invoke:async(channel,id,value)=>{
         check(channel==='timed-activities' && id===1,'isolated activity channel');
+        if(!value && blockRead)return new Promise(resolve=>{finishRead=()=>resolve({...activity,token:'stale'});});
         if(value)saved=value;
         if(value?.reward==='beast')activity.value.beastCount=1;
         return activity;
@@ -90,11 +96,21 @@
       await tick();
       check(get('.daily-workspace').hidden && get('[name=battlefield]').checked,'activities without daily');
       check(get('.activity-view').textContent.includes('未经测试'),'fox test status');
+      window.setInterval=realInterval;
+      check(get('.activity-guide p').textContent.includes('抓捕'),'entry guide survives first read');
+      check(get('.activity-view p[role=status]').textContent==='','loading status cleared');
+      blockRead=true;
+      for(let i=0;i<15;i++)poll();
+      check(!!finishRead,'poll delayed');
       get('[name=fox]').value='20:00';
       get('[data-start=beast]').click();
       check(get('[data-timer=beast]').textContent.includes('秒'),'manual countdown');
       get('[data-reward=beast]').click();
       await tick();
+      finishRead();
+      await tick();
+      check(!get('.activity-view fieldset').disabled,'stale response cannot disable the form');
+      check(get('.activity-guide p').textContent.includes('抓捕'),'reward status preserves guide');
       check(saved.reward==='beast' && !saved.value && get('[name=fox]').value==='20:00','independent progress save');
       check(get('[name=beastCount][value="1"]').checked,'one confirmed');
       get('[name=fox1]').click();
