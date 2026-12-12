@@ -45,7 +45,7 @@ class TeamDungeon {
   if(this.stopCount)throw Error('上一项任务正在停止，请稍后重试');
   if(this.active)return this.state();
   this.options=this.prepareOptions?this.prepareOptions(value):this.kind==='abundance'?abundanceOptions(value):options(value);
-  this.active=true;const epoch=++this.epoch;this.token=require('crypto').randomBytes(12).toString('hex');this.contextId=undefined;
+  this.rewardedAt=undefined;this.completed=0;this.active=true;const epoch=++this.epoch;this.token=require('crypto').randomBytes(12).toString('hex');this.contextId=undefined;
   try {
    const r=await this.call('start');
    if(!this.active || epoch!==this.epoch)return this.state();
@@ -139,7 +139,9 @@ class TeamDungeon {
    } else if(this.phase==='enter' || this.phase==='battle') {
     if(this.phase==='enter' && s.command==='failed')return this.stop('进入副本失败，已停止');
     if(s.rewardDone) {
-     this.completed++;this.rewardRefreshRetried=false;this.summary=this.fixedRounds?'组队副本已完成 '+this.completed+'/'+this.options.rounds+' 场':'已完成 '+this.completed+' 次，正在更新奖励次数';
+     this.completed++;
+     if(this.fixedRounds && this.completed===this.options.rounds)this.rewardedAt=this.clock.now();
+     this.rewardRefreshRetried=false;this.summary=this.fixedRounds?'组队副本已完成 '+this.completed+'/'+this.options.rounds+' 场':'已完成 '+this.completed+' 次，正在更新奖励次数';
      const r=await this.call('list');if(!this.active || epoch!==this.epoch)return;
      if(r.status==='closed')return this.stop(CLOSED);
      if(!['ok','pending'].includes(r.status))return this.stop('刷新奖励次数失败，已停止');
