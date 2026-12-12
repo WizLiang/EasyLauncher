@@ -11,6 +11,7 @@ invoke.add('account-backups');
 invoke.add('ninja-awakening');
 receive.add('ninja-awakening-progress');
 invoke.add('operation-recording');
+receive.add('guest-crash');
 invoke.add('battle-replays');
 invoke.add('sealed-ninja');
 invoke.add('team-dungeon');
