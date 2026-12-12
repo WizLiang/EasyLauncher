@@ -1,9 +1,12 @@
 'use strict';
 const DUNGEONS = Object.freeze(['桥上的决战','追击我爱罗','音之五人众','上忍试炼','晓组织降临','蛇之诞生','痛苦轮回','兄弟诀别','五影会谈']);
 const CLOSED = '组队副本当前未开放，已跳过';
+const ROUNDS_DONE = '组队副本已完成指定场次';
 function options(value = {}) {
  if (!value || typeof value !== 'object' || !DUNGEONS.includes(value.dungeon) || ![1,2,3].includes(value.difficulty) || !Number.isInteger(value.formation) || value.formation < 0 || value.formation > 8) throw Error('请选择有效的编队、副本和难度');
- return {dungeon:value.dungeon,difficulty:value.difficulty,formation:value.formation};
+ const rounds=value.rounds===undefined?0:value.rounds;
+ if(!Number.isInteger(rounds) || rounds<0 || rounds>10)throw Error('组队副本场次无效');
+ return {dungeon:value.dungeon,difficulty:value.difficulty,formation:value.formation,rounds};
 }
 function abundanceOptions(value = {}) {
  if(!value || !Number.isInteger(value.formation) || value.formation<0 || value.formation>8)throw Error('请选择有效的出战编队');
@@ -18,7 +21,10 @@ function flashCall(action, value, token) {
 class TeamDungeon {
  constructor(api, contexts, log, clock = {now:Date.now,setTimeout,clearTimeout}, kind='team') {Object.assign(this,{api,contexts,log,clock,kind});this.active=false;this.epoch=0;this.summary='未启动';this.completed=0;this.remaining=null;}
  get label(){return this.kind==='abundance'?'丰饶之间刷铜币':'组队副本';}
+ get fixedRounds(){return this.kind==='team' && this.options?.rounds>0;}
+ get finishedReason(){return this.fixedRounds?ROUNDS_DONE:'奖励次数已用完';}
  rewardQuotas(s) {
+  if(this.fixedRounds)return null;
   if(this.kind==='team')return [s.today,s.week,s.friendship ?? 0];
   if(this.kind==='befall')return [s.week,s.guildTimes];
   return null;
@@ -80,7 +86,7 @@ class TeamDungeon {
      if(s.unavailableReason)return this.stop(s.unavailableReason);
      const friendship=s.friendship ?? 0;
      const quotas=this.rewardQuotas(s);
-     this.remaining=this.kind==='team' ? Math.max(0,s.today)+(s.friendStatus==='eligible'?friendship:0) : Math.max(0,Math.min(s.today,s.week));
+     this.remaining=this.fixedRounds ? Math.max(0,this.options.rounds-this.completed) : this.kind==='team' ? Math.max(0,s.today)+(s.friendStatus==='eligible'?friendship:0) : Math.max(0,Math.min(s.today,s.week));
      if(quotas){
       const previous=this.previousQuotas;
       if(previous && !quotas.some((count,i)=>count<previous[i])){
@@ -93,7 +99,7 @@ class TeamDungeon {
       }
       this.previousQuotas=null;
      }
-     if(this.kind==='team'){
+     if(this.kind==='team' && !this.fixedRounds){
       if(friendship>0 && s.friendStatus==='pending'){
        this.summary='正在确认当前队伍的友情奖励资格';this.schedule();return;
       }
@@ -101,9 +107,9 @@ class TeamDungeon {
      }
      if(this.remaining===0){
       const r=await this.call('closePanel');if(!this.active || epoch!==this.epoch)return;
-      if(r.status==='ok')return this.stop('奖励次数已用完');
-      if(r.status!=='pending')return this.stop('奖励次数已用完，副本页面未能自动关闭');
-      this.phase='closing';this.summary='奖励次数已用完，正在关闭'+this.label+'页面';this.deadline=this.clock.now()+5000;this.schedule();return;
+      if(r.status==='ok')return this.stop(this.finishedReason);
+      if(r.status!=='pending')return this.stop(this.finishedReason+'，副本页面未能自动关闭');
+      this.phase='closing';this.summary=this.finishedReason+'，正在关闭'+this.label+'页面';this.deadline=this.clock.now()+5000;this.schedule();return;
      }
      if(!quotas && this.previousRemaining!==null && this.remaining>=this.previousRemaining)return this.stop('奖励次数未减少，已停止，请检查本次领奖结果');
      if(!s.available)return this.stop('所选副本或难度尚未开放');
@@ -118,7 +124,7 @@ class TeamDungeon {
      this.phase=next;this.summary=next==='formation'?'正在切换出战编队':'正在进入'+this.options.dungeon;this.deadline=this.clock.now()+30000;
     }
    } else if(this.phase==='closing') {
-    if(s.panelClosed)return this.stop('奖励次数已用完');
+    if(s.panelClosed)return this.stop(this.finishedReason);
    } else if(this.phase==='formation') {
     if(s.command==='failed')return this.stop('出战编队切换失败，已停止');
     if(s.command==='ok') {
@@ -132,7 +138,7 @@ class TeamDungeon {
    } else if(this.phase==='enter' || this.phase==='battle') {
     if(this.phase==='enter' && s.command==='failed')return this.stop('进入副本失败，已停止');
     if(s.rewardDone) {
-     this.completed++;this.rewardRefreshRetried=false;this.summary='已完成 '+this.completed+' 次，正在更新奖励次数';
+     this.completed++;this.rewardRefreshRetried=false;this.summary=this.fixedRounds?'组队副本已完成 '+this.completed+'/'+this.options.rounds+' 场':'已完成 '+this.completed+' 次，正在更新奖励次数';
      const r=await this.call('list');if(!this.active || epoch!==this.epoch)return;
      if(r.status==='closed')return this.stop(CLOSED);
      if(!['ok','pending'].includes(r.status))return this.stop('刷新奖励次数失败，已停止');
@@ -144,4 +150,4 @@ class TeamDungeon {
  }
 }
 class Abundance extends TeamDungeon {constructor(api,contexts,log,clock){super(api,contexts,log,clock,'abundance');}}
-module.exports={TeamDungeon,Abundance,DUNGEONS,options,abundanceOptions,CLOSED};
+module.exports={TeamDungeon,Abundance,DUNGEONS,options,abundanceOptions,CLOSED,ROUNDS_DONE};
