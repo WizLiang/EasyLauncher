@@ -16,13 +16,21 @@ function windowIconPath(resource, dark, platform=process.platform) {
  }
  return resource('icons', dark ? 'EasyLauncher-dark.png' : 'EasyLauncher.png');
 }
+function trayIconPath(resource, dark, wine = require('./wine-compat').runningInWine) {
+ // Wine's Windows theme does not describe the host desktop panel.
+ if (wine) {
+  const tile = resource('icons', 'EasyLauncher-app.ico');
+  if (existsSync(tile)) return tile;
+ }
+ return resource('icons', dark ? 'Tray-dark.png' : 'Tray.png');
+}
 class SystemIcons {
  constructor(nativeTheme,resource,read=()=>readSystemDark(nativeTheme)){
   Object.assign(this,{nativeTheme,resource,read});this.dark=nativeTheme.shouldUseDarkColors;this.windows=new Set();this.revision=0;
   this.updated=()=>{clearTimeout(this.timer);this.timer=setTimeout(()=>{this.refresh();},75);};nativeTheme.on('updated',this.updated);this.ready=this.refresh();
  }
  path(tray=false){
-  return tray ? this.resource('icons', this.dark ? 'Tray-dark.png' : 'Tray.png') : windowIconPath(this.resource, this.dark);
+  return tray ? trayIconPath(this.resource, this.dark) : windowIconPath(this.resource, this.dark);
  }
  applyWindow(win){
   const icon = this.path();
@@ -40,4 +48,4 @@ class SystemIcons {
  }
  dispose(){this.disposed=true;clearTimeout(this.timer);this.nativeTheme.removeListener('updated',this.updated);for(const win of this.windows)if(!win.isDestroyed() && typeof win.unhookWindowMessage==='function')win.unhookWindowMessage(0x001a);this.windows.clear();this.tray=null;}
 }
-module.exports={SystemIcons,readSystemDark,windowIconPath};
+module.exports={SystemIcons,readSystemDark,windowIconPath,trayIconPath};
