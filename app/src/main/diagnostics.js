@@ -62,4 +62,19 @@ async function exportReport(dialog,win,content){
   if(failure)throw Error(failure);
   return true;
 }
-module.exports={diagnostics,exportReport};
+async function notifyExport(dialog,win,content){
+  let saved=false,message;
+  try{
+    saved=await exportReport(dialog,win,content);
+    if(!saved)return false;
+    message='诊断信息已保存到所选位置';
+  }catch(error){
+    message=error.message;
+    if(!win.isDestroyed())throw error;
+  }
+  if(win.isDestroyed()){
+    await dialog.showMessageBox({title:'EasyLauncher 诊断导出',type:saved?'info':'warning',message});
+  }
+  return saved;
+}
+module.exports={diagnostics,exportReport,notifyExport};

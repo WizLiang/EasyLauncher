@@ -36,3 +36,16 @@ test('preview before local save, cancellation and no overwrite',async t=>{
  }finally{fs.promises.unlink=unlink;}
  assert.equal(fs.readFileSync(filePath,'utf8'),'{}\n');
 });
+
+test('closing the original window during export still reports publication',async t=>{
+ const {notifyExport}=require('../app/src/main/diagnostics');
+ const fs=require('node:fs'),path=require('node:path');
+ const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'el-report-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const filePath=path.join(dir,'report.json');
+ const win={isDestroyed:()=>fs.existsSync(filePath)};
+ let notice;
+ const dialog={showMessageBox:(parent,options)=>{if(options)return {response:1};notice=parent;},showSaveDialog:()=>({filePath})};
+ assert.equal(await notifyExport(dialog,win,'{}'),true);
+ assert.match(notice.message,/已保存/);
+});

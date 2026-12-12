@@ -38,7 +38,7 @@ function start({ app, paths, settings, resource }) {
   const merchantPotions = require('./merchant-potion-preferences').merchantPotionPreferences(path.join(paths.root, 'merchant-potions.json'));
   const renderer = name => path.join(__dirname, '../renderer', name);
   const preload = path.join(__dirname, '../preload/bridge.js');
-  const {diagnostics,exportReport}=require('./diagnostics');
+  const {diagnostics,notifyExport}=require('./diagnostics');
   const diagnostic=diagnostics();
   const exporting=new WeakSet();
   let backupWarning = '';
@@ -474,7 +474,8 @@ function start({ app, paths, settings, resource }) {
         let metrics=[];
         try{metrics=app.getAppMetrics();}catch{ /* report unavailable memory */ }
         const tabs=[...guests.values()].reduce((sum,set)=>sum+set.size,0);
-        return await exportReport(dialog,win,diagnostic.report({version,wine:runningInWine,settings,tabs,metrics}));
+        const content=diagnostic.report({version,wine:runningInWine,settings,tabs,metrics});
+        return await notifyExport(dialog,win,content);
       }finally{exporting.delete(win);}
     });
     handle('open-data', () => shell.openPath(paths.root));
