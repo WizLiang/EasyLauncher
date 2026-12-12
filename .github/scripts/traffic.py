@@ -5,7 +5,7 @@ import json
 import os
 import re
 import subprocess
-from base64 import b64decode
+from base64 import b64decode, b64encode
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -132,6 +132,24 @@ def update(data, releases, today, created, snapshots):
     return files
 
 
+def publish_existing(repo, head, files):
+    payload = {
+        "query": "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+        "variables": {"input": {
+            "branch": {"repositoryNameWithOwner": repo, "branchName": BRANCH},
+            "expectedHeadOid": head,
+            "message": {"headline": "Update repository statistics"},
+            "fileChanges": {"additions": [
+                {"path": p, "contents": b64encode(c.encode()).decode()} for p, c in files.items()
+            ]}
+        }}
+    }
+    result = json.loads(subprocess.check_output(
+        ["gh", "api", "graphql", "--input", "-"], input=json.dumps(payload), text=True))
+    if result.get("errors") or not result["data"]["createCommitOnBranch"]["commit"]["oid"]:
+        raise RuntimeError("Archive update rejected. Check branch head and retry.")
+
+
 def main():
     refs = api("git/matching-refs/heads/"+BRANCH)
     head = next((r["object"]["sha"] for r in refs if r["ref"]=="refs/heads/"+BRANCH), None)
@@ -142,15 +160,13 @@ def main():
     releases = [item for page in json.loads(Path("releases.json").read_text()) for item in page]
     snapshots = {m: json.loads(Path(m+".json").read_text()) for m in ("clones", "views")} if Path("available").exists() else None
     files = update(data, releases, datetime.now(timezone.utc).date(), date.fromisoformat(Path("created").read_text()[:10]), snapshots)
+    if head:
+        publish_existing(os.environ["GITHUB_REPOSITORY"], head, files)
+        return
     changes = [dict(path=p, mode="100644", type="blob", content=c) for p,c in files.items()]
     tree = api("git/trees", {"tree": changes})["sha"]
-    if head and api("git/commits/"+head)["tree"]["sha"] == tree:
-        return
-    commit = api("git/commits", {"message": "Update repository statistics", "tree": tree, "parents": [head] if head else []})
-    if head:
-        api("git/refs/heads/"+BRANCH, {"sha":commit["sha"], "force":False}, "PATCH")
-    else:
-        api("git/refs", {"ref":"refs/heads/"+BRANCH, "sha":commit["sha"]})
+    commit = api("git/commits", {"message": "Initialize repository statistics", "tree": tree, "parents": []})
+    api("git/refs", {"ref":"refs/heads/"+BRANCH, "sha":commit["sha"]})
 
 
 if __name__ == "__main__":

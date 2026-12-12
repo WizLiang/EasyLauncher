@@ -1,4 +1,6 @@
 import runpy
+import json
+from unittest.mock import patch
 import unittest
 from datetime import date
 from pathlib import Path
@@ -6,6 +8,16 @@ update = runpy.run_path(str(Path(__file__).resolve().parents[1]/'.github/scripts
 
 
 class Traffic(unittest.TestCase):
+    def test_stale_head(self):
+        publish = update.__globals__["publish_existing"]
+        with patch("subprocess.check_output", return_value='{"errors":[{}]}') as gh:
+            with self.assertRaises(RuntimeError):
+                publish("owner/repo", "old-head", {"README.md":"统计"})
+            args = json.loads(gh.call_args.kwargs["input"])["variables"]["input"]
+            self.assertEqual(args["expectedHeadOid"], "old-head")
+            self.assertEqual(args["branch"]["branchName"], "traffic-history")
+            gh.assert_called_once()
+
     def test_rollup(self):
         data = {}
         today = date(2026, 12, 12)

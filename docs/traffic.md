@@ -8,3 +8,5 @@
 - 在本仓库 Actions Secrets 设置 TRAFFIC_TOKEN，使用仅限本仓库、Administration 只读的细粒度令牌。未设置或过期时仍更新补丁下载量。写入统计使用工作流自带的令牌。
 - Release 仅统计公开版本中符合补丁命名规则的 ZIP。按附件 ID 保留已观测最大计数，删除附件后已采集的次数仍保留。首次采集前已删除的附件无法补算。页面仅显示总计。
 - 统计分支公开，不记录访问者身份。参考 [OpenLA500](https://github.com/WizLiang/LLaMA2-on-OpenLA500/tree/master/doc/traffic) 的每日归档方式。
+
+归档作业需要仓库级 Contents 写权限，工作流自身不能把令牌限制到一个分支。建议用仓库规则保护 main 和发布标签，审查工作流和采集脚本的修改。写入时如果统计分支已变化，任务会失败，请检查分支后重新运行。

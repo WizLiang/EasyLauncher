@@ -9,15 +9,16 @@ on:
     - cron: '37 5 * * *'
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 concurrency:
   group: archive-clone-history
   cancel-in-progress: false
 
 jobs:
   archive:
-    if: github.ref_name == github.event.repository.default_branch
+    permissions:
+      contents: write
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
