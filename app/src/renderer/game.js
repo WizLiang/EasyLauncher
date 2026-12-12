@@ -231,8 +231,7 @@
       // 启动所有账号
       launchAllAccounts: async function(groupId) {
         try {
-          const [items,interval,limit]=await ipcRenderer.invoke('batch-settings',groupId);
-          batch.start(items,groupId,interval,limit);
+          await batch.request(groupId,()=>ipcRenderer.invoke('batch-settings',groupId));
         }
         catch(error){accountGroupFailure(error);}
       },

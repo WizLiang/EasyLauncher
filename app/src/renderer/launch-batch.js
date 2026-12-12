@@ -1,6 +1,6 @@
 'use strict';
 window.createLaunchBatch = function({lookup,open,loading,render,clock=window}){
-  let job;
+  let job,requesting=false;
   function show(){
     const {index,items,opened,paused}=job;
     render({remaining:items.length-index,opened,skipped:index-opened,paused,pending:job.pending,failed:job.failed,blocked:job.blocked});
@@ -46,6 +46,14 @@ window.createLaunchBatch = function({lookup,open,loading,render,clock=window}){
     else schedule(opened?run.interval:0);
   }
   return {
+    async request(group,read){
+      if(job || requesting)throw Error('还有启动批次未结束，请先完成或取消');
+      requesting=true;
+      try{
+        const [items,interval,limit]=await read();
+        this.start(items,group,interval,limit);
+      }finally{requesting=false;}
+    },
     start(items,group,interval,limit){
       if(job)throw Error('还有启动批次未结束，请先完成或取消');
       if(!items.length)throw Error('当前分组没有可启动的角色');

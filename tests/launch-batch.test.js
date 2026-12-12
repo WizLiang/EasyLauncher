@@ -55,3 +55,16 @@ test('pending verification is reported separately from other skipped cards',asyn
  assert.equal(last.skipped,1);
  assert.equal(last.remaining,0);
 });
+
+test('duplicate batch requests cannot restart after cancellation',async()=>{
+ let finish,reads=0;
+ const read=()=>{reads++;return new Promise(resolve=>{finish=resolve;});};
+ const b=window.createLaunchBatch({clock:{Date,clearTimeout(){}},loading:()=>0,lookup:()=>new Promise(()=>{}),render(){}});
+ const first=b.request(null,read);
+ await assert.rejects(b.request(null,read),/批次/);
+ finish([[{id:1}],3000,1]);await first;
+ const duplicate=b.request(null,read);
+ b.cancel();
+ await assert.rejects(duplicate,/批次/);
+ assert.equal(reads,1);
+});
