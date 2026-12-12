@@ -78,3 +78,46 @@ test('a stale panel cannot overwrite a plan saved in another window', async () =
   assert.equal(latest.trustAfter, false);
   assert.equal(second.save(latest.items, true, 'old', latest.planRevision).trustAfter, true);
 });
+
+test('skip successful tasks across restarts per role and Beijing day, without starting trusteeship', async t => {
+  const fs = require('node:fs');
+  const {DailyPlans} = require('../app/src/main/daily-plans');
+  const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'el-daily-'));
+  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  const file = dir+'/plans.json';
+  let now = Date.parse('2026-01-02T15:59:59Z'), runs = 0, summary = '体力不足';
+  const work = [];
+  const clock = {now:()=>now, setTimeout:fn=>work.push(fn),clearTimeout(){}};
+  const survival = {start(){runs++},state:()=>({summary})};
+  const queue = new DailyQueue({survival},clock);
+  const role = '10001:2';
+  await queue.bindProfile(new DailyPlans(file),role);
+  queue.save([{type:'survival',enabled:true,options:{}}],true,undefined,undefined,true);
+  async function run(){
+    queue.start();
+    while(work.length)await work.shift()();
+  }
+  await run();
+  summary = '生存演习已完成';
+  queue.save(queue.items,false);
+  await run();
+  assert.equal(runs,2);
+  const store = new DailyPlans(file);
+  const day = queue.day();
+  assert.equal(store.hasCompleted('10001:3',day,queue.items[0]),false);
+  assert.equal(store.hasCompleted(role,day,{type:'survival',options:{difficulty:99}}),false);
+  await queue.unbindProfile();
+  await queue.bindProfile(store,role);
+  assert.equal(queue.state().skipDone,true);
+  queue.save(queue.items,true);
+  await run();
+  assert.equal(queue.summary,'今日已全部完成');
+  assert.equal(runs,2);
+  now+=1000;
+  queue.save(queue.items,false);
+  await run();
+  assert.equal(runs,3);
+  queue.save(queue.items,false,undefined,undefined,false);
+  await run();
+  assert.equal(runs,4);
+});

@@ -622,7 +622,7 @@ function start({ app, paths, settings, resource }) {
       if (action === 'state') return queue.state();
       if(needsProfile && !queue.profile)throw new Error('请先进入角色，自动日常配置会按角色保存');
       if (configurationActions.includes(action)) return queue.configure(action,payload || {});
-      if (action === 'save') return queue.save(payload?.items,payload?.trustAfter,payload?.expectedId,payload?.expectedRevision);
+      if (action === 'save') return queue.save(payload?.items,payload?.trustAfter,payload?.expectedId,payload?.expectedRevision,payload?.skipDone);
       if (action === 'clearActivity') return queue.clearActivity();
       if (action === 'stop') return queue.stop();
       if (!controller.hasAuthenticatedPlayer()) throw new Error('请先进入游戏');
