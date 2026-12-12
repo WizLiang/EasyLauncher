@@ -29,6 +29,10 @@ window.EasyDailyPanel=(()=>{
     </section>
     <aside class="daily-monitor" aria-label="运行监控">
      <div class="daily-run-controls"><p class="daily-run-status" role="status">正在读取队列…</p><div class="daily-run-buttons"><button type="button" class="daily-run" disabled>▷ 开始运行</button><button type="button" class="daily-stop" disabled>停止</button></div></div>
+     <div class="daily-report" style="padding:10px 16px;font-size:13px;line-height:1.7;border-bottom:1px solid var(--border)">
+      <div title="按当前配置勾选的相同任务与选项统计本机今日记录。按奖励次数的组队副本不计入今日进度。"></div>
+      <div></div><button type="button" class="daily-retry" hidden>仅重试失败任务</button>
+     </div>
      <div class="daily-feed-heading"><h3>运行动态</h3><button type="button" class="daily-clear">清空</button></div>
      <div class="daily-feed" role="log" aria-live="polite" aria-label="运行动态"></div>
     </aside>
@@ -55,6 +59,15 @@ window.EasyDailyPanel=(()=>{
    add.textContent=shelfOpen?'⌃ 完成添加':'＋ 添加任务';add.setAttribute('aria-expanded',String(shelfOpen));shelf.hidden=!shelfOpen;
    const nextShelfKey=JSON.stringify([items.map(item=>item.type),canEdit]);
    if(shelfKey!==nextShelfKey){shelfKey=nextShelfKey;shelfCards.innerHTML=catalog.tasks.map(task=>`<button type="button" class="daily-available" data-add="${task.type}" ${canEdit?'':'disabled'}>${task.label}<span>${items.some(item=>item.type===task.type)?'已添加':'＋'}</span></button>`).join('');}
+   const counts=state?.report;
+   const report=query('.daily-report');
+   report.hidden=!counts;
+   if(counts){
+    report.children[0].textContent=counts.unavailable?'今日完成记录暂不可用，请核对后运行':'今日已完成 '+counts.today+' / '+counts.tracked+(counts.tracked<counts.total?'（按奖励组队另计）':'');
+    report.children[1].textContent='本轮完成 '+counts.success+' · 已做跳过 '+counts.already+' · 条件跳过 '+counts.skipped+
+      ' · 失败 '+counts.error+' · 停止 '+counts.stopped+' · 待执行 '+counts.waiting+' · 运行中 '+counts.running;
+    query('.daily-retry').hidden=!canEdit || !counts.retryable;
+   }
    query('.daily-run').disabled=!canEdit || !guestId || !items.some(item=>item.enabled);
    query('.daily-stop').disabled=pending || !state?.active;
    query('.daily-clear').disabled=pending || !state?.activity.length;
@@ -365,6 +378,10 @@ window.EasyDailyPanel=(()=>{
   query('.daily-config-create').onclick=()=>configure('create');
   query('.daily-config-rename').onclick=event=>editConfiguration('rename',event.currentTarget);
   query('.daily-config-delete').onclick=event=>editConfiguration('delete',event.currentTarget);
+  query('.daily-retry').onclick=()=>{
+   if(!locked() && state?.report?.retryable)
+    command('start',{retry:true,expectedId:state.configurationId,expectedRevision:state.planRevision});
+  };
   query('.daily-run').onclick=()=>command('start',{expectedId:state?.configurationId,expectedRevision:state?.planRevision});query('.daily-stop').onclick=()=>command('stop');query('.daily-clear').onclick=()=>command('clearActivity');
   function close(){
    if(closed)return;closed=true;request++;clearTimeout(timer);overlay.remove();

@@ -286,7 +286,16 @@ function start({ app, paths, settings, resource }) {
         if (activeGuest() === guest.id) scheduler?.schedule();
       };
       guest.on('did-frame-finish-load', scheduleActiveFlash);
-      guest.on('plugin-crashed', scheduleActiveFlash);
+      const reportCrash=kind=>{
+        if(guest.isDestroyed() || win.isDestroyed())return;
+        const queue=visibilityControllers.get(guest)?.dailyQueue;
+        if(queue?.active)queue.interrupted().catch(()=>log('异常退出后停止队列失败'));
+        win.webContents.send('guest-crash',guest.id,kind);
+      };
+      guest.on('plugin-crashed',()=>{scheduleActiveFlash();reportCrash('plugin');});
+      guest.on('render-process-gone',(_event,details)=>{
+        if(details.reason!=='clean-exit')reportCrash('renderer');
+      });
       qualityControllers.set(guest, new FlashQuality(guest, settings.display('flashQuality'), log, settings.get('flashRenderMode')));
       renderScales.set(guest,new GameRenderScale(guest,log,easyplusplus.usesLayout(win)||settings.get('renderWidth')==='auto',settings.get('gameRenderDensity')));
       guest.once('destroyed',()=>renderScales.delete(guest));
@@ -689,11 +698,34 @@ function start({ app, paths, settings, resource }) {
       }
       if (configurationActions.includes(action)) return queue.configure(action,payload || {});
       if (action === 'save') return queue.save(payload?.items,payload?.trustAfter,payload?.expectedId,payload?.expectedRevision,payload?.skipDone);
+      if(action==='start' && queue.profile){
+        const {key,store}=queue.profile;
+        const interrupted=store.interrupted?.get(key);
+        if(interrupted && interrupted.day===queue.day()){
+          const label=require('../shared/daily-tasks').get(interrupted.type)?.label || '日常任务';
+          const result=await dialog.showMessageBox(win,{type:'warning',buttons:['取消','已核对，继续'],defaultId:0,cancelId:0,
+            message:label+' 上次异常中断，完成情况待核对。',detail:'请先查看游戏内记录，避免重复消耗资源。'});
+          if(result.response!==1)return queue.state();
+          if(guest.isDestroyed() || queue.profile?.key!==key || store.interrupted.get(key)!==interrupted || !settings.get('dailyTasks'))throw Error('角色状态已变化');
+          store.interrupted.delete(key);
+        }
+      }
       if (action === 'clearActivity') return queue.clearActivity();
       if (action === 'stop') return queue.stop();
       if (!controller.hasAuthenticatedPlayer()) throw new Error('请先进入游戏');
       requireMeowIdle(controller);
-      return queue.start(payload?.expectedId,payload?.expectedRevision);
+      if(payload?.retry===true){
+        queue.checkSelection(payload.expectedId,payload.expectedRevision);
+        if(!queue.report().retryable || queue.active || queue.stopping)throw Error('没有可重试的任务');
+        const revision=queue.revision,profile=queue.profile;
+        const answer=await dialog.showMessageBox(win,{type:'question',buttons:['取消','仅重试失败任务'],cancelId:0,defaultId:0,
+          message:'仅重新执行失败任务？',detail:'已消耗的资源不会返还，固定场次会从头开始。仍遵守今日跳过设置，不会启动托管。'});
+        if(answer.response!==1)return queue.state();
+        if(guest.isDestroyed() || queue.profile!==profile || profile.store.interrupted?.get(profile.key)?.day===queue.day() || queue.revision!==revision || !settings.get('dailyTasks') || !controller.hasAuthenticatedPlayer())
+          throw Error('角色或队列已变化，请重试');
+        requireMeowIdle(controller);
+      }
+      return queue.start(payload?.expectedId,payload?.expectedRevision,payload?.retry===true);
     });
     handle('meow-quiz', async (event, action, id) => {
       const win = BrowserWindow.fromWebContents(event.sender);
