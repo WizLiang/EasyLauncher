@@ -255,6 +255,8 @@ class DailyQueue {
   if(!this.active)return Promise.resolve(this.state());
   this.active=false;this.stopping=true;this.epoch++;this.clock.clearTimeout(this.timer);this.timer=null;
   const current=this.current;this.summary='正在停止';this.revision++;
+  const role=this.profile?.key,stopping=this.profile?.store.stoppingRoles;
+  if(stopping)stopping.set(role,(stopping.get(role)||0)+1);
   this.stopWork=(async()=>{
    try{
     if(current){
@@ -272,8 +274,13 @@ class DailyQueue {
    }
    finally{this.stopping=false;this.summary=reason;this.add(reason,'stopped');}
    return this.state();
-  })();
+  })().finally(()=>{
+   if(stopping){
+    if(stopping.get(role)>1)stopping.set(role,stopping.get(role)-1);
+    else stopping.delete(role);
+   }
+  });
   return this.stopWork;
  }
 }
-module.exports={DailyQueue};
+module.exports={DailyQueue,restoreItems};

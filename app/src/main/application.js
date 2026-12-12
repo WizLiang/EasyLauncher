@@ -698,16 +698,51 @@ function start({ app, paths, settings, resource }) {
     handle('daily-queue', async (event, action, id, payload) => {
       if (!settings.get('dailyTasks') && !['state','stop'].includes(action)) throw new Error('自动日常未开启');
       const win = BrowserWindow.fromWebContents(event.sender);
+      const copyActions=['targets','copy','template','remove'];
       const configurationActions=['create','select','rename','delete'];
-      if (!games.has(win) || !['state','save','start','stop','clearActivity',...configurationActions].includes(action)) throw new Error('不支持的操作');
+      if (!games.has(win) || !['state','save','start','stop','clearActivity',...configurationActions,...copyActions].includes(action)) throw new Error('不支持的操作');
       const guest = [...(guests.get(win) || [])].find(item => item.id === id && !item.isDestroyed());
       const controller = guest && visibilityControllers.get(guest);
       if (!controller) throw new Error('请先选择游戏标签');
       const queue = controller.dailyQueue;
-      const needsProfile=['save','start',...configurationActions].includes(action);
+      const needsProfile=['save','start',...configurationActions,...copyActions].includes(action);
       if((action==='state' || needsProfile) && controller.dailyProfileReady)await controller.dailyProfileReady;
       if (action === 'state') return queue.state();
       if(needsProfile && !queue.profile)throw new Error('请先进入角色，自动日常配置会按角色保存');
+      if(copyActions.includes(action)){
+        if(guest.isDestroyed() || !controller.hasAuthenticatedPlayer())throw Error('请先进入角色');
+        if(action==='copy' || action==='remove'){
+          const sourceProfile=queue.profileData;
+          const {targets,templates}=require('./daily-copy')(queue,accounts,[], 'preview',payload);
+          const clean=value=>String(value).replace(/[\r\n\t\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,' ');
+          const template=templates.find(t=>t.id===payload?.template);
+          let message,detail;
+          if(action==='remove'){
+            if(!template)throw Error('请选择模板');
+            message='删除共享模板「'+clean(template.name)+'」？';
+            detail='已复制的配置不受影响。';
+          }else{
+            if(!Array.isArray(payload?.tokens) || !payload.tokens.length)throw Error('请先选择目标角色');
+            const selected=new Set(payload.tokens);
+            const names=targets.filter(t=>selected.has(t.token)).map(t=>clean(t.group)+' · '+clean(t.label));
+            if(names.length!==selected.size)throw Error('目标已变化，请重新选择');
+            message='为 '+names.length+' 个角色'+(payload.overwrite?'覆盖当前配置？':'新增配置？');
+            const source=payload.template?template:sourceProfile.configurations.find(c=>c.id===sourceProfile.activeId);
+            if(!source)throw Error('来源已变化，请重新选择');
+            detail=(payload.template?'共享模板':'当前配置')+'「'+clean(source.name)+'」\n'+(payload.overwrite?'原当前配置会被替换。':'已有配置保持不变。')+'\n'+names.join('\n');
+          }
+          const result=await dialog.showMessageBox(win,{type:'question',buttons:['取消',action==='copy'?'确认复制':'删除模板'],
+            defaultId:0,cancelId:0,message,detail});
+          if(result.response!==1)return '已取消';
+          if(queue.profileData!==sourceProfile)throw Error('来源已变化，请重新选择');
+          if(guest.isDestroyed() || !controller.hasAuthenticatedPlayer() || !settings.get('dailyTasks'))throw Error('角色状态已变化');
+        }
+        const outcome=require('./daily-copy')(queue,accounts,visibilityControllers.values(),action,payload);
+        if(action==='copy' && !win.isDestroyed()){
+          dialog.showMessageBox(win,{type:'info',message:outcome,detail:'配置已保存。可在目标角色中查看，无需重复复制。'}).catch(()=>{});
+        }
+        return outcome;
+      }
       if (configurationActions.includes(action)) return queue.configure(action,payload || {});
       if (action === 'save') return queue.save(payload?.items,payload?.trustAfter,payload?.expectedId,payload?.expectedRevision,payload?.skipDone);
       if(action==='start' && queue.profile){
