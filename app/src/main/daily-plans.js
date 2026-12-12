@@ -6,12 +6,13 @@ const initialProfile=(items=[],options={})=>({
 const emptyProfile=initialProfile();
 class DailyPlans {
  constructor(file){
-  this.file=file;this.plans={};this.completed={};
+  this.file=file;this.plans={};this.completed={};this.templates=[];
   this.historyFile=file+'.completed.json';
   this.loadHistory();
   if(fs.existsSync(file)){
    const saved=JSON.parse(fs.readFileSync(file,'utf8'));
    if(![1,2].includes(saved?.format) || !saved.plans || typeof saved.plans!=='object' || Array.isArray(saved.plans))throw Error('自动日常配置格式错误');
+   if(Array.isArray(saved.templates))this.templates=saved.templates;
    this.plans=Object.fromEntries(Object.entries(saved.plans).map(([key,plan])=>[
     key, saved.format===2?plan:initialProfile(Array.isArray(plan)?plan:plan?.items || [],plan?.options)
    ]));
@@ -30,7 +31,11 @@ class DailyPlans {
  }
  writeProfile(key,profile){
   const next={...this.plans,[key]:profile};
-  this.persist(this.file,{format:2,plans:next});
+  this.saveAll(next,this.templates);
+ }
+ saveAll(next,templates){
+  this.persist(this.file,{format:2,plans:next,templates});
+  this.templates=templates;
   this.plans=next;
  }
  loadHistory(){

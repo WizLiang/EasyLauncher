@@ -642,16 +642,21 @@ function start({ app, paths, settings, resource }) {
     handle('daily-queue', async (event, action, id, payload) => {
       if (!settings.get('dailyTasks') && !['state','stop'].includes(action)) throw new Error('自动日常未开启');
       const win = BrowserWindow.fromWebContents(event.sender);
+      const copyActions=['targets','copy','template','remove'];
       const configurationActions=['create','select','rename','delete'];
-      if (!games.has(win) || !['state','save','start','stop','clearActivity',...configurationActions].includes(action)) throw new Error('不支持的操作');
+      if (!games.has(win) || !['state','save','start','stop','clearActivity',...configurationActions,...copyActions].includes(action)) throw new Error('不支持的操作');
       const guest = [...(guests.get(win) || [])].find(item => item.id === id && !item.isDestroyed());
       const controller = guest && visibilityControllers.get(guest);
       if (!controller) throw new Error('请先选择游戏标签');
       const queue = controller.dailyQueue;
-      const needsProfile=['save','start',...configurationActions].includes(action);
+      const needsProfile=['save','start',...configurationActions,...copyActions].includes(action);
       if((action==='state' || needsProfile) && controller.dailyProfileReady)await controller.dailyProfileReady;
       if (action === 'state') return queue.state();
       if(needsProfile && !queue.profile)throw new Error('请先进入角色，自动日常配置会按角色保存');
+      if(copyActions.includes(action)){
+        if(guest.isDestroyed() || !controller.hasAuthenticatedPlayer())throw Error('请先进入角色');
+        return require('./daily-copy')(queue,accounts,visibilityControllers.values(),action,payload);
+      }
       if (configurationActions.includes(action)) return queue.configure(action,payload || {});
       if (action === 'save') return queue.save(payload?.items,payload?.trustAfter,payload?.expectedId,payload?.expectedRevision,payload?.skipDone);
       if (action === 'clearActivity') return queue.clearActivity();

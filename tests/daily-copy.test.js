@@ -1,0 +1,25 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {DailyPlans}=require('../app/src/main/daily-plans');
+const copy=require('../app/src/main/daily-copy');
+test('batch copy and templates preserve current selection and history, reject stale or busy targets',()=>{
+ const store=new DailyPlans('unused');store.persist=()=>{};
+ const items=[{type:'escort',enabled:true,options:{},secret:'private'}];
+ const current={activeId:'x',configurations:[{id:'x',name:'A',items,options:{skipDone:true}}]};
+ const queue={profile:{store,key:'10001:1'},profileData:current,checkSelection(){}};
+ const accounts={items:[1,2,3].map(n=>({id:String(n),qq:'10001',zoneId:String(n),qqPwd:'private'})),groups:[]};
+ const call=(action,args={},controllers=[])=>copy(queue,accounts,controllers,action,{expectedRevision:1,expectedId:'x',...args});
+ const targets=()=>call('targets').targets.slice(1).map(t=>t.token);
+ const args={tokens:targets(),overwrite:false};
+ assert.throws(()=>call('copy',args,[{dailyQueue:{active:true,profile:{key:'10001:3'}}}]),/运行中/);
+ assert.deepEqual(store.plans,{});
+ call('copy',args);
+ assert.equal(store.plans['10001:2'].activeId,'default');
+ assert.equal(store.plans['10001:3'].configurations.length,2);
+ assert.throws(()=>call('copy',args),/变更/);
+ call('template',{name:'模板'});
+ call('copy',{tokens:targets(),template:store.templates[0].id,overwrite:true});
+ assert.equal(store.plans['10001:2'].configurations[0].options.skipDone,true);
+ assert.doesNotMatch(JSON.stringify(store),/private/);
+ assert.deepEqual(store.completed,{});
+});

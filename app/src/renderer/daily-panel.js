@@ -17,6 +17,7 @@ window.EasyDailyPanel=(()=>{
       <div class="daily-config-actions">
        <button type="button" class="daily-config-create" aria-label="新建配置" title="新建配置">＋</button>
        <button type="button" class="daily-config-rename">重命名</button>
+       <button type="button" class="daily-copy">复制</button>
        <button type="button" class="daily-config-delete">删除</button>
       </div>
      </div>
@@ -69,6 +70,7 @@ window.EasyDailyPanel=(()=>{
    configurationKey=key;
    const tabs=query('.daily-config-tabs');
    tabs.innerHTML=configurations.map(({id,name})=>`<button type="button" data-configuration="${escape(id)}" aria-pressed="${id===selected}" title="${escape(name)}" ${disabled?'disabled':''}>${escape(name)}</button>`).join('');
+   query('.daily-copy').disabled=disabled || !selected;
    query('.daily-config-create').disabled=disabled || !selected;
    query('.daily-config-rename').disabled=disabled || !selected;
    query('.daily-config-delete').disabled=disabled || configurations.length<2;
@@ -283,6 +285,76 @@ window.EasyDailyPanel=(()=>{
   });
   overlay.addEventListener('dragend',()=>{dragType=null;});
   query('.daily-add-toggle').onclick=()=>{if(!locked()){shelfOpen=!shelfOpen;render();}};
+  query('.daily-copy').onclick=async event=>{
+   if(locked() || info)return;
+   const button=event.currentTarget,expected={expectedId:state.configurationId,expectedRevision:state.planRevision};
+   const call=(action,args={})=>invoke('daily-queue',action,guestId,{...expected,...args});
+   const dialog=document.createElement('div');dialog.className='daily-info-overlay';
+   dialog.innerHTML='<section class="daily-info-dialog" role="dialog" aria-modal="true" aria-label="复制日常配置"><header><h3>复制日常配置</h3><button aria-label="关闭">×</button></header><p>只复制任务、参数和两个开关，不复制完成记录。新增配置后需在目标角色中选择。</p><div class="sources"></div><div class="daily-config-dialog-actions"><input maxlength="40" placeholder="模板名称"><button>保存当前为模板</button><button>删除模板</button></div><div class="destinations"></div><label><input type="checkbox" class="overwrite"> 覆盖目标当前配置</label><p role="status"></p><div class="daily-config-dialog-actions"><button type="submit">新增配置</button></div></section>';
+   const get=s=>dialog.querySelector(s);
+   info=dialog;overlay.appendChild(dialog);
+   let busy=false;
+   const quit=()=>{if(!busy){dialog.remove();info=null;button.focus();}};
+   get('button').onclick=quit;get('button').focus();
+   function choice(parent,text,radio=false){
+    const label=document.createElement('label'),input=document.createElement('input');
+    label.style.cssText='display:block;padding:5px;font-size:13px';
+    input.type=radio?'radio':'checkbox';if(radio)input.name='daily-source';
+    label.append(input,' '+text);parent.append(label);return input;
+   }
+   const status=get('[role=status]'),applyButton=get('[type=submit]');
+   async function load(){
+    const {templates,targets}=await call('targets');
+    if(!dialog.isConnected)return;
+    const source=get('.sources'),dest=get('.destinations');
+    source.textContent='';dest.textContent='';
+    let template='';
+    const rows=[],groups=new Map();
+    function select(id){
+     template=id;
+     for(const [target,box] of rows){
+      box.disabled=target.self && !id;
+      if(box.disabled)box.checked=false;
+     }
+     remove.disabled=!template;
+    }
+    const [saveTemplate,remove]=dialog.querySelectorAll('.daily-config-dialog-actions button');
+    for(const entry of [{id:'',name:'当前配置'},...templates]){
+     const input=choice(source,entry.name,true);input.checked=!entry.id;
+     input.onchange=()=>select(entry.id);
+    }
+    for(const target of targets){
+     if(!groups.has(target.group)){
+      const section=document.createElement('fieldset');
+      section.style.cssText='margin:12px 0;padding:8px;border:1px solid var(--border)';
+      dest.append(section);groups.set(target.group,section);
+      const all=choice(section,'整组 · '+target.group);
+      all.onchange=()=>{for(const [row,box] of rows)if(row.group===target.group && !box.disabled)box.checked=all.checked;};
+     }
+     rows.push([target,choice(groups.get(target.group),target.label+(target.self?'（当前）':''))]);
+    }
+    select('');
+    async function run(action,args){
+     if(busy)return;
+     busy=true;
+     try{status.textContent=await call(action,args);await load();}
+     catch(e){status.textContent=e.message;}
+     finally{busy=false;}
+    }
+    saveTemplate.onclick=()=>run('template',{name:get('[maxlength]').value});
+    remove.onclick=()=>{if(template && window.confirm('删除选中的模板？'))run('remove',{template});};
+    const overwrite=get('.overwrite');
+    overwrite.checked=false;applyButton.textContent='新增配置';
+    overwrite.onchange=()=>{applyButton.textContent=overwrite.checked?'覆盖配置':'新增配置';};
+    applyButton.onclick=()=>{
+     const tokens=rows.filter(([,box])=>box.checked && !box.disabled).map(([row])=>row.token);
+     if(!tokens.length){status.textContent='请选择目标角色';return;}
+     if(window.confirm('为 '+tokens.length+' 个角色'+applyButton.textContent+'？'+(overwrite.checked?'原当前配置会被替换。':'')))
+      run('copy',{template,tokens,overwrite:overwrite.checked});
+    };
+   }
+   try{await load();}catch(e){status.textContent=e.message;}
+  };
   query('.daily-config-create').onclick=()=>configure('create');
   query('.daily-config-rename').onclick=event=>editConfiguration('rename',event.currentTarget);
   query('.daily-config-delete').onclick=event=>editConfiguration('delete',event.currentTarget);
