@@ -49,6 +49,7 @@ class TeamDungeon {
   } catch(e) {if(epoch===this.epoch){this.log(this.label+'启动错误：'+e.message);await this.stop('启动失败');}throw e;}
  }
  async stop(reason='已停止') {
+  this.finishedAt=this.clock.now();
   this.stopCount=(this.stopCount || 0)+1;
   this.active=false;this.epoch++;this.clock.clearTimeout(this.timer);this.timer=null;this.summary=reason;
   try{if(this.token){try{await this.call('stop');}catch(_){}this.log(this.label+'：'+reason);}}

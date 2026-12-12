@@ -142,7 +142,7 @@ class DailyQueue {
   this.schedule(()=>this.next(epoch),0);return this.state();
  }
  schedule(fn,delay=1000){if(this.active)this.timer=this.clock.setTimeout(()=>{this.timer=null;fn();},delay);}
- day(){return Math.floor((this.clock.now()+8*3600000)/86400000);}
+ day(time=this.clock.now()){return Math.floor((time+8*3600000)/86400000);}
  async next(epoch){
   if(!this.active || epoch!==this.epoch)return;
   this.current=this.runItems[++this.index];
@@ -165,6 +165,7 @@ class DailyQueue {
   this.didRun=true;
   this.results[type]='running';this.summary='正在运行：'+task.label;this.lastProgress='';this.add('开始：'+task.label,'running',type);
   try {
+   service.finishedAt=undefined;
    await service.start(options,type);
    if(!this.active || epoch!==this.epoch)return;
    this.observe(epoch);
@@ -191,7 +192,7 @@ class DailyQueue {
   const skipped=reason===ESCORT_CLOSED || reason===PURSUIT_CLOSED || reason===TEAM_DUNGEON_CLOSED || /^强者降临当前未开放|^体力不足|^所选生存演习难度尚未开放|^所选副本或难度尚未开放/.test(reason);
   this.results[type]=success?'success':skipped?'skipped':'error';this.add(task.label+'：'+reason,this.results[type],type);
   if(success && this.profile){
-   try{this.profile.store.markCompleted?.(this.profile.key,this.day(),this.current);}
+   try{this.profile.store.markCompleted?.(this.profile.key,this.day(service.finishedAt),this.current);}
    catch{this.add('完成记录保存失败，下次可能重复执行','error',type);}
   }
   if(!success && !skipped){this.active=false;this.summary='队列已中止：'+task.label;this.add('后续任务未执行，请检查后重新运行','error');return;}

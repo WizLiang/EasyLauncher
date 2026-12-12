@@ -121,3 +121,22 @@ test('skip successful tasks across restarts per role and Beijing day, without st
   await run();
   assert.equal(runs,4);
 });
+
+test('late polling does not credit yesterday’s completion to today',async()=>{
+  let now=Date.parse('2026-01-02T15:59:59Z'), recorded;
+  const clock={now:()=>now,setTimeout(){},clearTimeout(){}};
+  const {NinjaQuiz}=require('../app/src/main/ninja-quiz');
+  const ninjaQuiz=new NinjaQuiz({},()=>[],()=>{},clock);
+  ninjaQuiz.start=async()=>{ninjaQuiz.active=true;};
+  const queue=new DailyQueue({ninjaQuiz},clock);
+  const profile={activeId:'a',configurations:[{id:'a',name:'test',items:[{type:'ninja-quiz',enabled:true}]}]};
+  await queue.bindProfile({readProfile:()=>profile,markCompleted:(_,day)=>{recorded=day;}},'role');
+  queue.start();
+  await queue.next(queue.epoch);
+  const yesterday=queue.day();
+  await ninjaQuiz.stop('忍者测验已完成');
+  now+=2000;
+  queue.observe(queue.epoch);
+  assert.equal(recorded,yesterday);
+  assert.notEqual(recorded,queue.day());
+});
