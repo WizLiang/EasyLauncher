@@ -10,7 +10,15 @@ test('batch copy and templates preserve current selection and history, reject st
  const accounts={items:[1,2,3].map(n=>({id:String(n),qq:'10001',zoneId:String(n),qqPwd:'private'})),groups:[]};
  const call=(action,args={},controllers=[])=>copy(queue,accounts,controllers,action,{expectedRevision:1,expectedId:'x',...args});
  const targets=()=>call('targets').targets.slice(1).map(t=>t.token);
+ store.plans['10001:4']={configurations:null};
+ accounts.items.push({id:'4',qq:'10001',zoneId:'4'});
+ const first=targets();
  const args={tokens:targets(),overwrite:false};
+ assert.equal(args.tokens.length,2);
+ assert.notDeepEqual(first,args.tokens);
+ assert.throws(()=>call('copy',{...args,tokens:first}),/变更/);
+ assert.equal(call('preview').targets[1].token,args.tokens[0]);
+ delete store.plans['10001:4'];
  assert.throws(()=>call('copy',args,[{dailyQueue:{active:true,profile:{key:'10001:3'}}}]),/运行中/);
  assert.deepEqual(store.plans,{});
  store.stoppingRoles.set('10001:2',1);

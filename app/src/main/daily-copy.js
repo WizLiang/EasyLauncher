@@ -2,6 +2,7 @@
 const {normalizeUin}=require('./credentials');
 const {randomBytes,createHash}=require('crypto');
 const {restoreItems}=require('./daily-queue');
+const snapshots=new WeakMap();
 const id=()=>randomBytes(12).toString('hex');
 
 function copyPlans(queue,accounts,controllers,action,payload={}){
@@ -12,18 +13,25 @@ function copyPlans(queue,accounts,controllers,action,payload={}){
   const current=queue.profileData.configurations.find(c=>c.id===queue.profileData.activeId);
   const templates=store.templates;
   const targets=new Map();
-  for(const card of accounts.items){
+  const fresh=action==='targets';
+  const tokens=fresh?new Map():snapshots.get(queue) || new Map();
+  if(fresh)snapshots.set(queue,tokens);
+  if(fresh || action==='preview' || action==='copy')for(const card of accounts.items){
     const qq=normalizeUin(card.qq);
     if(!qq || !/^\d{1,8}$/.test(card.zoneId))continue;
     const dest=store.key(qq,card.zoneId);
     if(targets.has(dest))continue;
-    const profile=store.readProfile(dest);
+    let profile;
+    try{profile=store.readProfile(dest);}catch{continue;}
     const group=accounts.groups.find(g=>g.id===card.groupId)?.name || '未分组';
     const label=(card.windowName || '尾号 '+qq.slice(-4))+' · '+(card.zoneName || card.zoneId+'区');
-    const token=createHash('sha256').update(JSON.stringify([card.id,dest,group,label,profile])).digest('hex');
+    const digest=createHash('sha256').update(JSON.stringify([card.id,dest,group,label,profile])).digest('hex');
+    if(fresh)tokens.set(digest,id());
+    const token=tokens.get(digest);
+    if(!token)continue;
     targets.set(dest,{token,label,group,self:dest===key});
   }
-  if(action==='targets')return {targets:[...targets.values()],templates:templates.map(({id,name})=>({id,name}))};
+  if(fresh || action==='preview')return {targets:[...targets.values()],templates:templates.map(({id,name})=>({id,name}))};
   const source=payload.template?templates.find(t=>t.id===payload.template):current;
   if(!source)throw Error('模板已变更');
   if(action==='remove'){

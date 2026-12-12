@@ -657,7 +657,7 @@ function start({ app, paths, settings, resource }) {
         if(guest.isDestroyed() || !controller.hasAuthenticatedPlayer())throw Error('请先进入角色');
         if(action==='copy' || action==='remove'){
           const sourceProfile=queue.profileData;
-          const {targets,templates}=require('./daily-copy')(queue,accounts,[], 'targets',payload);
+          const {targets,templates}=require('./daily-copy')(queue,accounts,[], 'preview',payload);
           const clean=value=>String(value).replace(/[\r\n\t\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,' ');
           const template=templates.find(t=>t.id===payload?.template);
           let message,detail;
