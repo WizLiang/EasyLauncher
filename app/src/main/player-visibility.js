@@ -371,7 +371,6 @@ class PlayerVisibility {
   resetRole() {
     this.loginConfirmed = false;
     this.revision++;
-    this.readyContexts.clear();
     this.resetMerchantPreference();
     this.resetShopWatch();
     this.dailyQueue.stop('角色状态已重置，任务队列已停止');
@@ -381,6 +380,7 @@ class PlayerVisibility {
       this.befall, this.wanted, this.escort, this.weekendPursuit, this.trusteeship]) {
       activity.stop();
     }
+    this.readyContexts.clear();
   }
   confirmLogin() {
     if (!this.loginConfirmed) this.potionHudAt = Date.now() + POTION_HUD_DELAY;

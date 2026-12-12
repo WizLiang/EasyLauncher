@@ -1040,7 +1040,7 @@
         try {
           const destination = await ipcRenderer.invoke('resolve-account-zone', accountId, targetZone);
           if (!modal.isConnected) return;
-          const existing = tabs.find(tab => tab._account?.qq === destination.qq && tab._account?.zoneId === destination.zoneId && !tab._loadError);
+          const existing = tabs.find(tab => tab._account?.qq === destination.qq && tab._account?.zoneId === destination.zoneId && !tab._revoked && !tab._loadError);
           close();
           if (existing) switchTab(existing.id);
           else addTab(accountTabName(destination), { ...destination, targetZone });
@@ -1472,9 +1472,10 @@
       addTab(accountTabName(account), account);
     });
 
-    ipcRenderer.on('game-authenticated', (_event, guestId, identity) => {
+    ipcRenderer.on('game-authenticated', (_event, guestId, identity, revoked) => {
       const tab = tabs.find(tab => guestIdFor(tab) === guestId);
       if (!tab) return;
+      if (revoked) tab._revoked = true;
       tab._authenticated = !!identity;
       if (guestId === activeGuestId()) refreshMapPlayers();
       if (!identity) return;

@@ -235,6 +235,9 @@ function start({ app, paths, settings, resource }) {
     win.webContents.on('did-attach-webview', (_event, guest) => {
       let roleActive = false;
       function resetRole() {
+        if (loginContext.revoked && !win.isDestroyed() && !guest.isDestroyed()) {
+          win.webContents.send('game-authenticated', guest.id, null, true);
+        }
         if (!roleActive) return;
         roleActive = false;
         const controller = visibilityControllers.get(guest);
@@ -243,7 +246,7 @@ function start({ app, paths, settings, resource }) {
           controller.dailyProfileReady = controller.dailyQueue.unbindProfile();
           controller.dailyProfileReady.catch(() => log('停止旧角色的日常队列失败'));
         }
-        if (!win.isDestroyed() && !guest.isDestroyed()) win.webContents.send('game-authenticated', guest.id, null);
+        if (!loginContext.revoked && !win.isDestroyed() && !guest.isDestroyed()) win.webContents.send('game-authenticated', guest.id, null);
       }
       const loginContext = officialSessions.attach(win, guest.session, resetRole);
       if (!loginContext) { guest.destroy(); return; }
@@ -254,6 +257,7 @@ function start({ app, paths, settings, resource }) {
         try { return new URL(url).hostname || '无主机名'; } catch (_) { return '无主机名'; }
       };
       guest.on('did-start-navigation', (_event, url, inPage, isMainFrame) => {
+        if (isMainFrame && !inPage && loginContext.remembered) loginContext.unverified.add(guest);
         if (isMainFrame && !inPage) log(`游戏标签 ${guest.id}：开始加载 ${pageHost(url)}`);
       });
       guest.on('did-frame-navigate', (_event, url, status, _text, isMainFrame) => {
@@ -266,7 +270,7 @@ function start({ app, paths, settings, resource }) {
       requestRouter.attach(guest.session);
       guest.once('destroyed', () => {
         set.delete(guest);
-        officialSessions.release(loginContext, resetRole);
+        officialSessions.release(loginContext, resetRole, guest);
         if (selectedGuests.get(win) === guest.id) selectedGuests.delete(win);
         if (fpsGuests.get(win) === guest) syncFpsMonitor(win);
         scheduler?.schedule();
@@ -317,7 +321,7 @@ function start({ app, paths, settings, resource }) {
       replayController.battleReplays=new (require('./battle-replay-capture').BattleReplayCapture)(replayController,replayStore,()=>settings.get('battleReplayCapture'),log);
       guest.once('destroyed', () => qualityControllers.delete(guest));
       guest.once('destroyed', () => visibilityControllers.delete(guest));
-      attachLoginMemory(guest, (qq, zone, name, matched) => officialSessions.confirm(loginContext, qq, zone, name, matched), log, {
+      attachLoginMemory(guest, (qq, zone, name, matched) => officialSessions.confirm(loginContext, qq, zone, name, matched, guest), log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && controller.hasAuthenticatedPlayer(); },
         onRoleReset: resetRole,
         onAuthenticated: (qq, zoneId) => {
@@ -826,6 +830,7 @@ function start({ app, paths, settings, resource }) {
       const ctx = guest && loginContexts.get(guest);
       if (!ctx || ![OFFICIAL, QQGAME].includes(entry)) throw new Error('请先选择游戏标签');
       if (ctx.revoked) throw new Error('此标签的登录已撤销，请关闭标签，从原账号卡重新打开。');
+      if (ctx.remembered) ctx.unverified.add(guest);
       await guest.loadURL(entry);
     });
     handle('clear-login-environment', async (_event, id, zone) => {
