@@ -59,6 +59,13 @@ function start({ app, paths, settings, resource }) {
     for(const win of games)if(!win.isDestroyed() && win.isFocused() && win.isVisible() && !win.isMinimized())return selectedGuests.get(win);
     return null;
   };
+  const awakening = require('./ninja-awakening').createAwakeningService(
+    (win, guest) => !win.isDestroyed() && activeGuest() === guest.id && visibleGuests.get(win) === guest.id,
+    win => {
+      const [width, height] = win.getContentSize();
+      const chrome = viewport.chrome(easyplusplus.usesLayout(win), win.isFullScreen());
+      return { width: width - chrome.left - chrome.right, height: height - chrome.top - chrome.bottom };
+    });
   const qualityControllers = new Map();
   const renderScales = new Map();
   const visibilityControllers = new Map();
@@ -679,6 +686,12 @@ function start({ app, paths, settings, resource }) {
       }
       return purchase.call(action, '', role);
     });
+    handle('ninja-awakening', (event, action, id) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!games.has(win)) throw Error('请先打开游戏窗口。');
+      const guest = [...(guests.get(win) || [])].find(item => !item.isDestroyed() && item.id === id);
+      return awakening.handle(win, guest, action);
+    });
     handle('operation-recording', async (event, action, id, options = {}) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       if (!games.has(win) || !settings.get('operationRecording')) throw new Error('鼠标记忆未开启');
@@ -856,6 +869,7 @@ function start({ app, paths, settings, resource }) {
         if(!data.throttled)selectedGuests.set(win,guest.id);
         else if(selectedGuests.get(win)===guest.id)selectedGuests.delete(win);
         if (fpsWindows.has(win)) syncFpsMonitor(win);
+        awakening.foregroundChanged();
         recorder?.foregroundChanged();
         if(scheduler)scheduler.schedule();
       }
