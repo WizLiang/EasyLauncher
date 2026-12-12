@@ -3,6 +3,7 @@
 <link rel="stylesheet" href="../../app/src/renderer/game.css">
 <output id="result">pending</output>
 <script src="../../app/src/shared/daily-tasks.js"></script>
+<script src="../../app/src/renderer/timed-activities.js"></script>
 <script src="../../app/src/renderer/daily-panel.js"></script>
 <script>
   (async () => {
@@ -77,6 +78,20 @@
       state.active = true;
       await open('wanted');
       check(!get('.daily-choice') && !!get('.daily-choice-disabled:disabled'), 'running queue locks fields');
+      let saved;
+      const w={start:Date.now()+60000,end:Date.now()+120000};
+      const activity={token:'one',windows:{arena:w,battlefield:w},value:{arena:false,battlefield:true,war:'',cross:'',beast:'',fox:''}};
+      panel.open({activitiesOnly:true,guestId:1,invoke:async(channel,id,value)=>{
+        check(channel==='timed-activities' && id===1,'isolated activity channel');
+        if(value)saved=value;
+        return activity;
+      }});
+      await tick();
+      check(get('.daily-workspace').hidden && get('[name=battlefield]').checked,'activities without daily');
+      get('[name=fox]').value='20:00';
+      get('.activity-view button').click();
+      await tick();
+      check(saved.value.fox==='20:00' && saved.token==='one','save reminder');
       result.textContent = 'passed';
     } catch (error) {
       result.textContent = String(error);

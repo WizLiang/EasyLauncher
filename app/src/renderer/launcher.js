@@ -216,6 +216,14 @@ async function initialize() {
 }
 initialize().catch(showError);
 
+document.getElementById('diagnostics').onclick=async()=>{
+  const status=document.getElementById('diagnosticStatus');
+  try{
+    const result=await api.invoke('export-diagnostics');
+    if(result)status.textContent=result.message;
+  }
+  catch(error){showError(error,status);}
+};
 async function manageBackup(action,name) {
   const status = document.getElementById('backupStatus');
   const history = document.getElementById('backupHistory');
