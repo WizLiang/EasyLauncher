@@ -543,6 +543,7 @@
       tab.recovery=window.createCrashRecovery({
         valid:()=>tabs.includes(tab) && tab._webview===webview && !tab._revoked,
         render:renderRecovery,
+        canAuto:()=>!webview.isCrashed(),
         reload:manual=>{
           watchGameLoad(tab);
           if(manual){

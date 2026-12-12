@@ -1,5 +1,5 @@
 'use strict';
-window.createCrashRecovery=function({clock=window,reload,render,valid}){
+window.createCrashRecovery=function({clock=window,reload,render,valid,canAuto=()=>true}){
   let timer=null,attempts=[],until=0,state=null,disposed=false;
   function show(next){
     state=next;
@@ -33,6 +33,9 @@ window.createCrashRecovery=function({clock=window,reload,render,valid}){
     timer=clock.setTimeout(()=>{
       timer=null;
       if(disposed || !valid())return;
+      let alive=false;
+      try{alive=canAuto();}catch{ /* detached renderer */ }
+      if(!alive){show({text:'页面状态异常，请手动重新加载。'});return;}
       attempts.push(clock.Date.now());
       refresh(false);
     },3000);

@@ -289,7 +289,7 @@ function start({ app, paths, settings, resource }) {
       const reportCrash=kind=>{
         if(guest.isDestroyed() || win.isDestroyed())return;
         const queue=visibilityControllers.get(guest)?.dailyQueue;
-        if(queue?.active)queue.stop('游戏异常退出，日常已停止，请核对进度').catch(()=>log('异常退出后停止队列失败'));
+        if(queue?.active)queue.interrupted().catch(()=>log('异常退出后停止队列失败'));
         win.webContents.send('guest-crash',guest.id,kind);
       };
       guest.on('plugin-crashed',()=>{scheduleActiveFlash();reportCrash('plugin');});
@@ -663,6 +663,18 @@ function start({ app, paths, settings, resource }) {
       if(needsProfile && !queue.profile)throw new Error('请先进入角色，自动日常配置会按角色保存');
       if (configurationActions.includes(action)) return queue.configure(action,payload || {});
       if (action === 'save') return queue.save(payload?.items,payload?.trustAfter,payload?.expectedId,payload?.expectedRevision,payload?.skipDone);
+      if(action==='start' && queue.profile){
+        const {key,store}=queue.profile;
+        const interrupted=store.interrupted?.get(key);
+        if(interrupted && interrupted.day===queue.day()){
+          const label=require('../shared/daily-tasks').get(interrupted.type)?.label || '日常任务';
+          const result=await dialog.showMessageBox(win,{type:'warning',buttons:['取消','已核对，继续'],defaultId:0,cancelId:0,
+            message:label+' 上次异常中断，完成情况待核对。',detail:'请先查看游戏内记录，避免重复消耗资源。'});
+          if(result.response!==1)return queue.state();
+          if(guest.isDestroyed() || queue.profile?.key!==key || store.interrupted.get(key)!==interrupted || !settings.get('dailyTasks'))throw Error('角色状态已变化');
+          store.interrupted.delete(key);
+        }
+      }
       if (action === 'clearActivity') return queue.clearActivity();
       if (action === 'stop') return queue.stop();
       if (!controller.hasAuthenticatedPlayer()) throw new Error('请先进入游戏');
