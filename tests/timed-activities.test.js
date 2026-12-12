@@ -39,3 +39,20 @@ test('same tab isolates completed windows and withdraws stale reminders on role 
  assert.equal(a.state(c).windows.arena.finished,true);
  a.release(c);
 });
+
+test('organization schedule follows Beijing weekdays and skips dates outside the reservation',()=>{
+ const now=Date.parse('2026-12-12T11:30:00Z');
+ assert.equal(nextReminder(now,'19:30',[2,6]),Date.parse('2026-12-15T11:30:00Z'));
+ assert.equal(nextReminder(now,'00:00',[0]),Date.parse('2026-12-12T16:00:00Z'));
+ assert.equal(nextReminder(now,'19:30',[6]),now+7*86400000);
+});
+test('older reminders stay daily, manual count expires and invalid days are rejected',()=>{
+ const {validate}=require('../app/src/main/timed-activities');
+ const old={battlefield:false,arena:false,war:'',cross:'',beast:'18:00',fox:''};
+ const current=validate(old);
+ assert.equal(current.beastDays.length,7);
+ assert.equal(validate({...current,beastCount:2}).beastCount,2);
+ assert.equal(validate({...current,beastCount:2,beastDate:'2000-01-01'}).beastCount,0);
+ assert.throws(()=>validate({...current,beastCount:3}),/次数/);
+ for(const beastDays of [[],[1,1],[9],['1'],null])assert.throws(()=>validate({...old,beastDays}),/星期/);
+});

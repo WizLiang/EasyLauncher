@@ -88,9 +88,13 @@
       }});
       await tick();
       check(get('.daily-workspace').hidden && get('[name=battlefield]').checked,'activities without daily');
+      check(get('.activity-view').textContent.includes('未经测试'),'fox test status');
       get('[name=fox]').value='20:00';
+      get('[name=fox1]').click();
+      get('[name=beastCount][value="2"]').click();
       get('.activity-view button').click();
       await tick();
+      check(saved.value.beastCount===2 && !saved.value.foxDays.includes(1),'weekly reminders and manual count');
       check(saved.value.fox==='20:00' && saved.token==='one','save reminder');
       result.textContent = 'passed';
     } catch (error) {
