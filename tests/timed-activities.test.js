@@ -24,3 +24,18 @@ test('Beijing reminder rolls over and each activity uses its own next window',()
  assert.equal(activityWindow(now,'arena').start,now);
  assert.equal(activityWindow(now,'battlefield').start,Date.parse('2026-12-13T11:30:00Z'));
 });
+
+test('same tab isolates completed windows and withdraws stale reminders on role change',()=>{
+ const a=new Activities('',()=>false);
+ const c={fairyActivity:{stop(){}},hasAuthenticatedPlayer:()=>true,updateFairyActivity(){}};
+ const events=[];
+ a.bind(c,'1:1',label=>events.push(label));
+ const key=activityWindow(Date.now(),'arena').key;
+ c.fairyActivity.completed.add(key);
+ a.bind(c,'1:2');
+ assert.deepEqual(events,[null]);
+ assert.equal(a.state(c).windows.arena.finished,false);
+ a.bind(c,'1:1');
+ assert.equal(a.state(c).windows.arena.finished,true);
+ a.release(c);
+});

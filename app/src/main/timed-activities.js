@@ -25,7 +25,7 @@ function nextReminder(now,time){
 }
 class Activities{
  constructor(file,legacy){
-  this.file=file;this.legacy=legacy;this.roles=null;this.bindings=new Map();
+  this.file=file;this.legacy=legacy;this.roles=null;this.bindings=new Map();this.results=new Map();
  }
  read(key){
   if(!this.roles){
@@ -39,12 +39,16 @@ class Activities{
  bind(controller,key,notify){
   this.release(controller);
   const binding={key,notify};
+  controller.fairyActivity.completed=this.results.get(key)||new Set();
+  this.results.set(key,controller.fairyActivity.completed);
   this.bindings.set(controller,binding);
   try{this.apply(controller,binding,this.read(key));}
   catch{controller.fairyActivityEnabled=()=>false;controller.fairyActivity.stop();}
  }
  release(controller){
-  clearTimeout(this.bindings.get(controller)?.timer);
+  const binding=this.bindings.get(controller);
+  clearTimeout(binding?.timer);
+  binding?.notify?.(null);
   this.bindings.delete(controller);
   controller.fairyActivityEnabled=()=>false;
   controller.fairyActivity.stop();

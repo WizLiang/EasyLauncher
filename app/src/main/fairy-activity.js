@@ -76,7 +76,7 @@ class FairyActivity {
     }
     if (this.eventKey !== window.key) {
       this.eventKey = window.key; this.request = null; this.nextAction = 'query'; this.failures = 0;
-      this.completed = new Set([...this.completed].filter(key => Number(key.split(':')[1]) >= now - DAY));
+      for (const key of this.completed) if (Number(key.split(':')[1]) < now - DAY) this.completed.delete(key);
     }
     // A queued sign-up must never survive the ten-minute registration deadline.
     if (this.nextAction === 'signup' && now >= window.signupEnd) this.nextAction = 'query';

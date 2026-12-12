@@ -89,12 +89,20 @@
     }
     window.easyIPC.on('meow-quiz-enabled', (_event, enabled) => setMeowQuizEnabled(enabled));
     window.easyIPC.on('meow-quiz-changed', (_event, id, state) => window.EasyMeowQuizPanel.update(id, state));
+    const reminders=document.createElement('div');
+    reminders.className='activity-reminders';
+    document.body.appendChild(reminders);
     window.easyIPC.on('activity-reminder',(_event,id,label)=>{
+      if(!label){
+        for(const item of Array.from(reminders.children))if(item.dataset.guest===String(id))item.remove();
+        return;
+      }
       const toast=document.createElement('button');
       toast.className='activity-toast';
+      toast.dataset.guest=String(id);
       toast.textContent=(activeGuestId()===id?'当前标签':'后台标签')+' · '+label+' 到提醒时间了　×';
       toast.onclick=()=>toast.remove();
-      document.body.appendChild(toast);
+      reminders.appendChild(toast);
       setTimeout(()=>toast.remove(),15000);
     });
     let dailyEnabled = false;
