@@ -27,3 +27,23 @@ test('batch copy and templates preserve current selection and history, reject st
  assert.doesNotMatch(JSON.stringify(store),/private/);
  assert.deepEqual(store.completed,{});
 });
+
+test('role remains busy until both detached queues finish stopping, even on failure',async()=>{
+ const {DailyQueue}=require('../app/src/main/daily-queue');
+ const store=new DailyPlans('unused');
+ function detach(){
+  let resolve,reject;
+  const work=new Promise((yes,no)=>{resolve=yes;reject=no;});
+  const q=new DailyQueue({escort:{stop:()=>work}});
+  q.profile={store,key:'role'};q.active=true;q.current={type:'escort'};
+  const stopped=q.unbindProfile();
+  assert.equal(q.profile,null);
+  return {resolve,reject,stopped};
+ }
+ const a=detach(),b=detach();
+ assert.equal(store.stoppingRoles.get('role'),2);
+ a.resolve();await a.stopped;
+ assert.equal(store.stoppingRoles.get('role'),1);
+ b.reject(Error('failed'));await assert.rejects(b.stopped,/failed/);
+ assert.equal(store.stoppingRoles.has('role'),false);
+});
