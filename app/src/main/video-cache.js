@@ -5,6 +5,9 @@ const http = require('http');
 const crypto = require('crypto');
 const { stageVideoArchive } = require('./video-archive');
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+// Two silent black frames generated locally, so Flash can reach the end of the stream.
+// ffmpeg -f lavfi -i color=black:s=16x16:r=25 -frames:v 2 -c:v flv -fflags +bitexact -flags:v +bitexact -f flv short.flv
+const shortClip = Buffer.from('RkxWAQEAAAAJAAAAABIAAJ8AAAAAAAAAAgAKb25NZXRhRGF0YQgAAAAHAAhkdXJhdGlvbgA/tHrhR64UewAFd2lkdGgAQDAAAAAAAAAABmhlaWdodABAMAAAAAAAAAANdmlkZW9kYXRhcmF0ZQBAaGoAAAAAAAAJZnJhbWVyYXRlAEA5AAAAAAAAAAx2aWRlb2NvZGVjaWQAQAAAAAAAAAAACGZpbGVzaXplAEBuIAAAAAAAAAAJAAAAqgkAAA8AAAAAAAAAEgAAhAAICBEmICAgIf/+AAAAGgkAAAkAACgAAAAAIgAAhAQICDEgAAAAFA==', 'base64');
 function videoKey(value) {
   try {
     const u = new URL(value);
@@ -24,6 +27,8 @@ function byteRange(value, size) {
 class VideoCache {
   constructor({ directory, resources, log = () => {} }) {
     this.directory = path.resolve(directory); this.resources = resources; this.log = log;
+    this.minimal = false;
+    this.clipPath = '/short/' + crypto.randomBytes(16).toString('hex');
     this.entries = new Map(); this.tokens = new Map(); this.sockets = new Set(); this.enabled = true; this.base = ''; this.server = null;
     this.verified = new Map(); this.revision = 0; this.starting = null;
     this.manifest = JSON.parse(fs.readFileSync(path.join(resources, 'manifest.json'), 'utf8'));
@@ -136,9 +141,18 @@ class VideoCache {
     this.starting=this.openServer().finally(()=>{this.starting=null;});return this.starting;
   }
   async openServer() {
-    if (this.server && this.server.listening) { if (!this.entries.size) await this.prepare(); return; }
+    if (this.enabled && !this.entries.size) {
+      try { await this.prepare(); }
+      catch (_) {
+        // The in-memory clip does not depend on writable H.264 storage.
+        this.entries.clear();
+        this.tokens.clear();
+        this.log('奥义缓存：磁盘缓存不可用，跳过 H.264 优化');
+      }
+    }
+    if (this.server && this.server.listening) return;
     try {
-      await this.prepare(); if (!this.entries.size) return;
+      if (!this.minimal && !this.entries.size) return;
       const revision=this.revision;
       const server = http.createServer((req, res) => {this.serve(req, res).catch(()=>{if(!res.headersSent){res.writeHead(503);res.end();}else res.destroy();});}); this.server = server;
       server.on('connection', socket => { this.sockets.add(socket); socket.on('close', () => this.sockets.delete(socket)); });
@@ -150,7 +164,9 @@ class VideoCache {
     } catch (_) { this.base = ''; this.log('奥义缓存：初始化失败，使用官方原片'); }
   }
   match(url) {
-    const entry = this.entries.get(videoKey(url));
+    const key = videoKey(url);
+    if (key && this.minimal && this.base) return this.base + this.clipPath;
+    const entry = this.entries.get(key);
     return this.enabled && this.base && entry ? this.base + '/video/' + entry.token : null;
   }
   fallback(entry, res) {
@@ -164,6 +180,17 @@ class VideoCache {
     if (req.url === '/crossdomain.xml') {
       const policy = '<?xml version="1.0"?><cross-domain-policy><allow-access-from domain="*" secure="false" /></cross-domain-policy>';
       res.writeHead(200, { 'Content-Type': 'text/x-cross-domain-policy', 'Cache-Control': 'no-store' }); return res.end(req.method === 'HEAD' ? '' : policy);
+    }
+    if (req.url === this.clipPath) {
+      if (!this.minimal) return deny(404);
+      const range = byteRange(req.headers.range, shortClip.length);
+      if (range === false) { res.writeHead(416, { 'Content-Range': 'bytes */' + shortClip.length }); return res.end(); }
+      const bytes = range ? shortClip.subarray(range.start, range.end + 1) : shortClip;
+      const headers = { 'Content-Type': 'video/x-flv', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*', 'Content-Length': bytes.length };
+      if (range) headers['Content-Range'] = `bytes ${range.start}-${range.end}/${shortClip.length}`;
+      res.writeHead(range ? 206 : 200, headers);
+      return res.end(req.method === 'HEAD' ? undefined : bytes);
     }
     const entry = this.tokens.get(String(req.url).replace(/^\/video\//, ''));
     if (!req.url.startsWith('/video/') || !entry) return deny(404);
