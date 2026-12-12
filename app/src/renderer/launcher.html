@@ -64,12 +64,21 @@
 
 </dl></div></details>
 <details class="settings settings-panel"><summary id="usageNoticeTitle">使用声明</summary><div id="usageNotice" class="panel-content"></div></details>
+<dialog id="releaseDialog" class="settings-dialog" aria-labelledby="releaseTitle">
+  <div class="dialog-heading"><h2 id="releaseTitle"></h2><button id="releaseClose" class="dialog-close" aria-label="稍后再看">×</button></div>
+  <div id="releaseNotes" class="dialog-message"></div>
+  <p>退出启动器和托盘，将补丁解压到安装目录，双击 Update.cmd。</p>
+  <div id="releaseError" role="alert"></div>
+  <div class="dialog-actions">
+    <button id="releaseFolder">打开安装目录</button>
+    <button id="releaseDownload" class="dialog-accept">前往下载页</button>
+  </div>
+</dialog>
 <dialog id="settingsDialog" class="settings-dialog" aria-labelledby="dialogTitle"><div class="dialog-heading"><h2 id="dialogTitle"></h2><button type="button" id="dialogClose" class="dialog-close" aria-label="关闭说明">×</button></div><p id="dialogMessage" class="dialog-message"></p><div class="dialog-actions"><button type="button" id="dialogCancel">取消</button><button type="button" id="dialogAccept" class="dialog-accept">知道了</button></div></dialog>
 <p id="message" role="status"></p></main>
 <footer>
   <button id="quit">退出程序</button>
   <div class="footer-update">
-    <div id="updateToast" role="status"></div>
     <button type="button" id="versionLink" title="查看版本发布">
       <span class="update-bell" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>

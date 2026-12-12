@@ -428,6 +428,8 @@ function start({ app, paths, settings, resource }) {
     });
     handle('launcher-state', () => ({ version, runningInWine, settings: settings.all(), appearance: colors(), development, bossError, dataPath: paths.root, themes: Object.fromEntries(Object.entries(THEMES).map(([id, t]) => [id, t.name])), speedAvailable: speed.available(), usageNoticeTitle, usageNotice }));
     handle('open-data', () => shell.openPath(paths.root));
+    handle('open-install-directory', () => shell.openPath(path.dirname(process.execPath)));
+    handle('open-latest-release', () => shell.openExternal('https://github.com/WizLiang/EasyLauncher/releases/latest'));
     handle('open-project-home', () => shell.openExternal('https://github.com/WizLiang/EasyLauncher'));
     handle('open-project-releases', () => shell.openExternal('https://github.com/WizLiang/EasyLauncher/releases'));
     handle('open-udon-wiki', () => shell.openExternal('https://udonwiki.net/'));
@@ -437,7 +439,7 @@ function start({ app, paths, settings, resource }) {
       if (!latest || quitting || event.sender.isDestroyed()) return null;
       const announce = !updateShown;
       updateShown = true;
-      return { latest, announce };
+      return { ...latest, announce };
     });
     handle('quit', () => app.quit());
     handle('set-setting', async (_event, key, value) => {

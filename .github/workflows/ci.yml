@@ -45,5 +45,8 @@ jobs:
       - name: Run unit tests
         run: npm test
 
+      - name: Check release draft handling offline
+        run: python3 tests/test_release_draft.py
+
       - name: Verify Electron asar packaging
         run: npm run pack:verify

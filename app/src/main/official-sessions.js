@@ -58,6 +58,7 @@ class OfficialSessions {
       // Arm recovery before Chromium can change the profile. A clean last close disarms it.
       if (remembered) this.accounts.queuePartition(partition);
       ctx = { partition, remembered, fixedRole: !!card || remembered, qq, zone, serial: requestSerial,
+        pendingCardId: card && !card.zoneId && partition !== role?.browserPartition ? card.id : null,
         uses: 0, revoked: false, resetTabs: new Set(), unverified: new Set() };
       this.live.set(partition, ctx);
     }
@@ -151,7 +152,9 @@ class OfficialSessions {
     if (onMatched) onMatched();
     const canLink = ctx.remembered && (!owner?.browserPartition || owner.browserPartition === ctx.partition ||
       this.pendingUnlinks.has(owner.browserPartition));
-    if (this.accounts.recordRole(qq, zone, name, canLink ? ctx.partition : undefined)) this.changed();
+    const updated = this.accounts.recordRole(qq, zone, name, canLink ? ctx.partition : undefined);
+    ctx.pendingCardId = null;
+    if (updated) this.changed();
     return true;
   }
 
@@ -165,7 +168,7 @@ class OfficialSessions {
     this.revocations.set(key, { forgotten: version, removed: remove ? version : this.revocations.get(key)?.removed });
     for (const ctx of this.live.values()) {
       const sameRole = ctx.qq === qq && ctx.zone === card.zoneId;
-      if ((remove || ctx.remembered) && (sameRole || ctx.partition === card.browserPartition)) this.revoke(ctx);
+      if ((remove || ctx.remembered) && (sameRole || ctx.pendingCardId === card.id || ctx.partition === card.browserPartition)) this.revoke(ctx);
     }
     try { this.changed(); }
     finally { this.drain(); }

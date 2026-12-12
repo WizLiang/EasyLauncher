@@ -35,10 +35,9 @@ footer #quit{padding:0}
 #versionLink:hover{color:var(--accent)}
 .update-bell{position:relative;display:flex}
 #updateDot{position:absolute;top:-1px;right:-2px;width:6px;height:6px;border-radius:50%;background:#ef4444}
-#updateToast:not(:empty){position:absolute;right:0;bottom:calc(100% + 6px);z-index:1;width:max-content;max-width:calc(100vw - 56px);padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);box-shadow:0 4px 18px #0002;font-size:12px;animation:update-toast-in .18s ease-out}
-#updateToast:not(:empty)::after{content:'';position:absolute;right:32px;bottom:-5px;width:8px;height:8px;transform:rotate(45deg);background:var(--panel);border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
-@keyframes update-toast-in{from{opacity:0;transform:translateY(4px)}}
-@media(prefers-reduced-motion:reduce){#updateToast:not(:empty){animation:none}}
+#releaseNotes { max-height:40vh; overflow:auto; overflow-wrap:anywhere; }
+#releaseDialog p { color:var(--sub); font-size:13px; line-height:1.6; }
+#releaseError { margin-bottom:16px; overflow-wrap:anywhere; }
 #customRenderDensityForm:not([hidden]) { display:flex; align-items:center; gap:8px; border-top:1px solid var(--line); }
 #customRenderDensityForm label { flex:1; border-top:0; }
 #customRenderDensityForm input, #customRenderDensityForm button { height:30px; border:1px solid var(--line); border-radius:7px; background:var(--panel); color:var(--text); font:inherit; }
