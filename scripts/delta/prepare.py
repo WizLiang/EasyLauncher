@@ -121,7 +121,8 @@ def main():
     last = git('describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', '--exclude', '*-*', commit).decode().strip()
     if tuple(map(int, last[1:].split('.'))) >= tuple(map(int, version.split('.'))):
         raise ValueError('请先提交新的 app 版本号')
-    summary = (args.notes.read_text(encoding='utf-8').strip() if args.notes else
+    notes_path = args.notes or ROOT / 'docs' / 'releases' / (tag + '.md')
+    summary = (notes_path.read_text(encoding='utf-8').strip() if args.notes or notes_path.exists() else
                git('log', '--no-merges', '--format=- %s', last + '..' + commit, '--', 'app').decode().strip())
     if not summary:
         raise ValueError('请用 --notes 提供更新摘要')

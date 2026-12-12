@@ -57,7 +57,7 @@ python3 scripts/delta/build.py /path/to/EasyLauncher-1.4.1-x64.zip dist/EasyLaun
 npm run release:prepare -- /path/to/EasyLauncher-1.4.1-x64.zip /path/to/previous-update.zip
 ```
 
-追加 `--dry-run` 仅在本地演练。默认用上一正式标签以来的应用提交标题生成摘要，可用 `--notes /path/to/notes.md` 指定给玩家看的文字。脚本执行全量检查，验证原版安装、旧补丁跳版和重复安装，在 `dist/v版本号/` 输出 ZIP、SHA-256 和说明。校验使用 Node 调用补丁中的 update.js，Windows 双击入口仍需实机验证。
+追加 `--dry-run` 仅在本地演练。优先读取 `docs/releases/v版本号.md`，缺少时使用上一正式标签以来的应用提交标题。可用 `--notes /path/to/notes.md` 指定给玩家看的文字。脚本执行全量检查，验证原版安装、旧补丁跳版和重复安装，在 `dist/v版本号/` 输出 ZIP、SHA-256 和说明。校验使用 Node 调用补丁中的 update.js，Windows 双击入口仍需实机验证。
 
 正式运行会核对远程 main，创建绑定该提交的草稿并上传 ZIP。上传中断可重跑同一命令。已有标签、草稿目标或附件冲突时停止。核对说明、附件及授权范围后，在网页点击 **Publish release**。已有 Actions 草稿流程是另一个入口，同一版本任选其一。
 
