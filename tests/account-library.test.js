@@ -70,6 +70,10 @@ test('remembered role reuse requires the bound session and respects re-login',()
   const card=()=>sessions.cardForWindow(cards[0],guests);
   assert.equal(findTab([tabs[1]],card()),undefined);
   assert.equal(findTab(tabs,card()),tabs[0]);
+  const snapshot=card();
   ctx.unverified.add(1);
+  assert.equal(snapshot.pending,false);
+  assert.equal(card().pending,true);
+  assert.deepEqual(card().reusableGuests,[]);
   assert.equal(findTab(tabs,card()),undefined);
 });

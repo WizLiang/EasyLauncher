@@ -823,6 +823,17 @@ function start({ app, paths, settings, resource }) {
         Menu.buildFromTemplate(template).popup({ window, callback: () => resolve(null) });
       });
     });
+    handle('check-account-switch', (event,id,qq,zoneId,guestId) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const account = accounts.pick(id);
+      if (!games.has(win) || !account || account.qq !== qq || typeof zoneId !== 'string')
+        throw Error('账号卡已变更，请重试');
+      const current = forWindow(event,{...account,zoneId});
+      if (current.pending) throw Error('该角色正在重新登录，请确认角色后重试');
+      if (current.deviceRemembered && !current.reusableGuests.includes(guestId))
+        throw Error('登录会话已变更，请重新打开账号卡');
+      return true;
+    });
     handle('resolve-account-zone', async (event, accountId, target) => {
       if (!games.has(BrowserWindow.fromWebContents(event.sender))) throw new Error('请在游戏窗口操作');
       const account = accounts.pick(accountId);

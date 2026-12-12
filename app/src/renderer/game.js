@@ -1109,6 +1109,8 @@
           if (!modal.isConnected) return;
           if (destination.pending) throw Error('该角色正在重新登录，请确认角色后重试');
           const existing = window.EasyAccountCards.findTab(tabs,destination);
+          if (existing) await checkAccountSwitch(destination,existing);
+          if (!modal.isConnected) return;
           close();
           if (existing) switchTab(existing.id);
           else addTab(accountTabName(destination), { ...destination, targetZone });
@@ -1552,10 +1554,20 @@
       }
     });
 
-    ipcRenderer.on('launch-account', (event, account) => {
+    async function checkAccountSwitch(account,tab) {
+      const guestId = guestIdFor(tab);
+      if (guestId) await ipcRenderer.invoke('check-account-switch',account.id,account.qq,account.zoneId || '',guestId);
+      if (guestIdFor(tab) !== guestId || window.EasyAccountCards.findTab(tabs,account) !== tab)
+        throw Error('标签状态已变更，请重试');
+    }
+    ipcRenderer.on('launch-account', async (event, account) => {
       if (account.pending) { accountGroupFailure(Error('该角色正在重新登录，请确认角色后重试')); return; }
       const existing = window.EasyAccountCards.findTab(tabs,account);
-      if (existing) { switchTab(existing.id); setSidebar(null); return; }
+      if (existing) {
+        try { await checkAccountSwitch(account,existing); }
+        catch (error) { accountGroupFailure(error); return; }
+        switchTab(existing.id); setSidebar(null); return;
+      }
       addTab(accountTabName(account), account);
     });
 
