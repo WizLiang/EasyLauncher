@@ -46,6 +46,8 @@ class DailyQueue {
    const result=this.results[item.type] || 'waiting';
    counts[result==='skipped' && this.already?.has(item.type)?'already':result]++;
   }
+  counts.retryable=counts.error+(this.retry?counts.stopped:0);
+  counts.unavailable=!!this.profile?.store.historyUnavailable;
   return counts;
  }
  state(){
@@ -150,7 +152,7 @@ class DailyQueue {
   this.checkSelection(expectedId,expectedRevision);
   if(!this.items.some(item=>item.enabled))throw Error('请先添加并勾选至少一个任务');
   if(Object.values(this.services).some(service=>service.active || service.state().stopping))throw Error('请先停止当前标签页正在执行的日常任务');
-  const selected=this.items.filter(item=>item.enabled && (!retry || this.results[item.type]==='error'));
+  const selected=this.items.filter(item=>item.enabled && (!retry || this.results[item.type]==='error' || (this.retry && this.results[item.type]==='stopped')));
   if(!selected.length)throw Error('没有可重试的失败任务');
   if(!retry){this.results={};this.already=new Set();}
   this.retry=retry;this.didRun=false;this.runItems=JSON.parse(JSON.stringify(selected));this.index=-1;this.current=null;
@@ -166,7 +168,7 @@ class DailyQueue {
   this.current=this.runItems[++this.index];
   if(!this.current){
    if(!this.didRun){
-    this.active=false;this.summary='今日已全部完成';this.add('全部跳过，未进入托管','skipped');return;
+    this.active=false;this.summary=this.retry?'重试项今日已完成':'今日已全部完成';this.add('全部跳过，未进入托管','skipped');return;
    }
    if(this.trustAfter && !this.retry){
     this.summary='正在进入游戏托管';this.add(this.summary,'running');
@@ -178,7 +180,7 @@ class DailyQueue {
   }
   const {type,options}=this.current, task=catalog.get(type), service=this.services[KEYS[type]];
   // A different team may qualify for friendship rewards later on the same day.
-  if(!this.retry && this.skipDone && (type!=='team-dungeon' || options.rounds>0) && this.profile?.store.hasCompleted?.(this.profile.key,this.day(),this.current)){
+  if(this.skipDone && (type!=='team-dungeon' || options.rounds>0) && this.profile?.store.hasCompleted?.(this.profile.key,this.day(),this.current)){
    this.already.add(type);this.results[type]='skipped';this.add(task.label+'：今日已完成，跳过','skipped',type);
    // No timer gap between the last skip and reporting completion.
    return this.next(epoch);

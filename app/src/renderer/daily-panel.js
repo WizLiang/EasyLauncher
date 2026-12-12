@@ -62,10 +62,10 @@ window.EasyDailyPanel=(()=>{
    const report=query('.daily-report');
    report.hidden=!counts;
    if(counts){
-    report.children[0].textContent='今日已完成 '+counts.today+' / '+counts.tracked+(counts.tracked<counts.total?'（按奖励组队另计）':'');
+    report.children[0].textContent=counts.unavailable?'今日完成记录暂不可用，请核对后运行':'今日已完成 '+counts.today+' / '+counts.tracked+(counts.tracked<counts.total?'（按奖励组队另计）':'');
     report.children[1].textContent='本轮完成 '+counts.success+' · 已做跳过 '+counts.already+' · 条件跳过 '+counts.skipped+
       ' · 失败 '+counts.error+' · 停止 '+counts.stopped+' · 待执行 '+counts.waiting+' · 运行中 '+counts.running;
-    query('.daily-retry').hidden=!canEdit || !counts.error;
+    query('.daily-retry').hidden=!canEdit || !counts.retryable;
    }
    query('.daily-run').disabled=!canEdit || !guestId || !items.some(item=>item.enabled);
    query('.daily-stop').disabled=pending || !state?.active;
@@ -300,7 +300,7 @@ window.EasyDailyPanel=(()=>{
   query('.daily-config-rename').onclick=event=>editConfiguration('rename',event.currentTarget);
   query('.daily-config-delete').onclick=event=>editConfiguration('delete',event.currentTarget);
   query('.daily-retry').onclick=()=>{
-   if(!locked() && state?.report?.error && window.confirm('仅重新执行失败任务。已消耗的资源不会返还，固定场次会从头开始。不会启动托管。继续吗？'))
+   if(!locked() && state?.report?.retryable)
     command('start',{retry:true,expectedId:state.configurationId,expectedRevision:state.planRevision});
   };
   query('.daily-run').onclick=()=>command('start',{expectedId:state?.configurationId,expectedRevision:state?.planRevision});query('.daily-stop').onclick=()=>command('stop');query('.daily-clear').onclick=()=>command('clearActivity');

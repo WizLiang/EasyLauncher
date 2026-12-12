@@ -195,3 +195,20 @@ test('retry runs only failures without trusteeship or losing previous results',a
   assert.equal(queue.summary,'失败任务重试结束');
   assert.throws(()=>queue.start('a',queue.planRevision,true),/没有可重试/);
 });
+
+test('retry respects newer completion records and shows unavailable history',async()=>{
+ const store={historyUnavailable:true,hasCompleted:()=>!store.historyUnavailable,
+  readProfile:()=>({activeId:'a',configurations:[{id:'a',name:'A',items:[{type:'escort',enabled:true}],options:{skipDone:true}}]})};
+ const q=new DailyQueue({},{now:()=>1,setTimeout(){},clearTimeout(){}});
+ const profile=store.readProfile();
+ store.readProfile=()=>profile;
+ await q.bindProfile(store,'a');
+ assert.equal(q.report().unavailable,true);
+ q.retry=true;q.results.escort='stopped';
+ assert.equal(q.report().retryable,1);
+ store.historyUnavailable=false;
+ q.start('a',q.planRevision,true);
+ await q.next(q.epoch);
+ assert.equal(q.report().already,1);
+ assert.equal(q.report().retryable,0);
+});
