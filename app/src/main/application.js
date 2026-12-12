@@ -38,6 +38,9 @@ function start({ app, paths, settings, resource }) {
   const merchantPotions = require('./merchant-potion-preferences').merchantPotionPreferences(path.join(paths.root, 'merchant-potions.json'));
   const renderer = name => path.join(__dirname, '../renderer', name);
   const preload = path.join(__dirname, '../preload/bridge.js');
+  const {diagnostics,notifyExport}=require('./diagnostics');
+  const diagnostic=diagnostics();
+  const exporting=new WeakSet();
   let backupWarning = '';
   let launcher = null, tray = null, trayMenu = null, accounts, speed, scheduler, videoCache, requestRouter;
   function publishAudioSetting(key, value) {
@@ -270,6 +273,7 @@ function start({ app, paths, settings, resource }) {
         if (isMainFrame) log(`游戏标签 ${guest.id}：已收到网页 ${pageHost(url)}（HTTP ${status}）`);
       });
       guest.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
+        if(isMainFrame && code!==-3)diagnostic.record('load',code);
         if (code === -3) return;
         log(`游戏标签 ${guest.id}：${isMainFrame ? '主页面' : '内嵌页面'}加载失败 ${pageHost(url)} ${description} (${code})`);
       });
@@ -287,6 +291,7 @@ function start({ app, paths, settings, resource }) {
       const scheduleActiveFlash = () => {
         if (activeGuest() === guest.id) scheduler?.schedule();
       };
+      guest.on('plugin-crashed',()=>diagnostic.record('plugin'));
       guest.on('did-frame-finish-load', scheduleActiveFlash);
       const reportCrash=kind=>{
         if(guest.isDestroyed() || win.isDestroyed())return;
@@ -296,7 +301,10 @@ function start({ app, paths, settings, resource }) {
       };
       guest.on('plugin-crashed',()=>{scheduleActiveFlash();reportCrash('plugin');});
       guest.on('render-process-gone',(_event,details)=>{
-        if(details.reason!=='clean-exit')reportCrash('renderer');
+        if(details.reason!=='clean-exit'){
+          diagnostic.record('renderer',details.exitCode);
+          reportCrash('renderer');
+        }
       });
       qualityControllers.set(guest, new FlashQuality(guest, settings.display('flashQuality'), log, settings.get('flashRenderMode')));
       renderScales.set(guest,new GameRenderScale(guest,log,easyplusplus.usesLayout(win)||settings.get('renderWidth')==='auto',settings.get('gameRenderDensity')));
@@ -464,6 +472,18 @@ function start({ app, paths, settings, resource }) {
       const warnings = new Set(backupWarning ? [backupWarning] : []);
       const rows = center.list(accounts.vault,false,warnings);
       return { rows, warning:[...warnings].join(' ') };
+    });
+    handle('export-diagnostics',async event=>{
+      const win=BrowserWindow.fromWebContents(event.sender);
+      if(!win || (win!==launcher && !games.has(win)) || exporting.has(win))return false;
+      exporting.add(win);
+      try{
+        let metrics=[];
+        try{metrics=app.getAppMetrics();}catch{ /* report unavailable memory */ }
+        const tabs=[...guests.values()].reduce((sum,set)=>sum+set.size,0);
+        const content=diagnostic.report({version,wine:runningInWine,settings,tabs,metrics});
+        return await notifyExport(dialog,win,content);
+      }finally{exporting.delete(win);}
     });
     handle('open-data', () => shell.openPath(paths.root));
     handle('open-install-directory', () => shell.openPath(path.dirname(process.execPath)));
