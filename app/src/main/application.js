@@ -322,7 +322,7 @@ function start({ app, paths, settings, resource }) {
       guest.once('destroyed', () => qualityControllers.delete(guest));
       guest.once('destroyed', () => visibilityControllers.delete(guest));
       attachLoginMemory(guest, (qq, zone, name, matched) => officialSessions.confirm(loginContext, qq, zone, name, matched, guest), log, {
-        confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && controller.hasAuthenticatedPlayer(); },
+        confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && !loginContext.revoked && controller.hasPlayerModel(); },
         onRoleReset: resetRole,
         onAuthenticated: (qq, zoneId) => {
           roleActive = true;
@@ -951,7 +951,7 @@ function start({ app, paths, settings, resource }) {
     const vault = new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi));
     const saved = await vault.readForStartup(() => clearRestoredGameSessions(paths.profile, name => session.fromPartition(name)));
     accounts = new Accounts(vault, saved, await listAccountPartitions(paths.profile));
-    officialSessions = new OfficialSessions(accounts, name => session.fromPartition(name), changed, log);
+    officialSessions = new OfficialSessions(accounts, name => session.fromPartition(name), changed, log, paths.profile);
     try {
       const backups = vault.sanitizeMigrationBackups();
       if (backups.sanitized) log('已清理历史账号迁移备份中的登录凭证及密码');

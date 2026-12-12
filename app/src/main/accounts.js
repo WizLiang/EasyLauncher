@@ -9,6 +9,7 @@ const groupNameKey = name => name.normalize('NFKC').toLowerCase();
 const accountKey = qq => normalizeUin(qq) || qq;
 
 function passwordKey(passwords, qq) {
+  if (Object.prototype.hasOwnProperty.call(passwords, qq)) return qq;
   const identity = accountKey(qq);
   return Object.keys(passwords).find(key => accountKey(key) === identity) || qq;
 }

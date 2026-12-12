@@ -77,7 +77,10 @@ test('forgetting a shared role stops the other tab’s gift timer without naviga
   controller.startPolling = () => {};
   const reset = () => controller.resetRole();
   const second = f.open(undefined, role, {}, reset);
-  let stopTargets;
+  let stopTargets, failures = 0;
+  controller.log = () => { failures++; };
+  controller.contents = {isDestroyed: () => false};
+  controller.trusteeship.stop = async () => { throw Error('detached'); };
   controller.teamDungeon.stop = () => { stopTargets = [...controller.readyContexts]; };
   controller.confirmLogin();
   try {
@@ -88,6 +91,11 @@ test('forgetting a shared role stops the other tab’s gift timer without naviga
     assert.equal(controller.loginConfirmed, false);
     assert.deepEqual(stopTargets, [1]);
     assert.equal(controller.readyContexts.size, 0);
+    await Promise.resolve();
+    assert.equal(failures, 1);
+    controller.readyContexts.add(2);
+    assert.ok(controller.hasPlayerModel());
+    assert.equal(controller.hasAuthenticatedPlayer(), false);
     assert.equal(f.sessions.confirm(second.ctx, qq, '1', '一区', () => controller.confirmLogin()), false);
   } finally {
     controller.onlineGifts.stop();
@@ -748,4 +756,33 @@ test('confirming the expected role again preserves a clean session', async () =>
   await f.sessions.release(first.ctx,undefined,guest);
   assert.equal(f.accounts.find(card.id).browserPartition,first.plan.partition);
   assert.deepEqual(f.erased,[]);
+});
+
+test('legacy aliases prefer the exact password key when both exist', () => {
+  const f = fixture([{...card, qq:'0'+qq, qqPwd:'legacy'}, {...card,id:'b',zoneId:'2',qqPwd:'canonical'}]);
+  assert.equal(f.accounts.pick(card.id).qqPwd,'legacy');
+  assert.equal(f.accounts.pick('b').qqPwd,'canonical');
+});
+
+test('residual IndexedDB blocks both restore and acknowledgement after storage API success', async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(),'easylauncher-idb-'));
+  const f = fixture();
+  f.sessions.profile = profile;
+  const tab = f.open('remember');
+  const db = path.join(profile,'Partitions',tab.plan.partition.slice(8),'IndexedDB');
+  try {
+    fs.mkdirSync(db,{recursive:true});
+    const residual = path.join(db,'locked');
+    fs.writeFileSync(residual,'test');
+    await f.sessions.release(tab.ctx);
+    assert.deepEqual(f.vault.read().pendingPartitions,[tab.plan.partition]);
+    await assert.rejects(clearRestoredGameSessions(profile,f.fromPartition), /IndexedDB/);
+    fs.unlinkSync(residual);
+    await f.sessions.drain();
+    assert.deepEqual(f.vault.read().pendingPartitions,[]);
+    await clearRestoredGameSessions(profile,f.fromPartition);
+  } finally {
+    clearTimeout(f.sessions.retry);
+    fs.rmSync(profile,{recursive:true,force:true});
+  }
 });

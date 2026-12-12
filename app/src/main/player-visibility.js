@@ -373,12 +373,17 @@ class PlayerVisibility {
     this.revision++;
     this.resetMerchantPreference();
     this.resetShopWatch();
-    this.dailyQueue.stop('角色状态已重置，任务队列已停止');
-    this.meowQuiz.stop('角色状态已重置，喵问答已停止');
+    const report = () => this.log('角色状态已重置，停止旧活动时遇到错误');
+    const stop = (activity, reason) => {
+      try { Promise.resolve(activity.stop(reason)).catch(report); }
+      catch (_) { report(); }
+    };
+    stop(this.dailyQueue, '角色状态已重置，任务队列已停止');
+    stop(this.meowQuiz, '角色状态已重置，喵问答已停止');
     for (const activity of [this.onlineGifts, this.festivalGifts, this.fairyActivity, this.sealedNinja,
       this.teamDungeon, this.abundance, this.ninjaQuiz, this.survival, this.rankedBattle, this.arena,
       this.befall, this.wanted, this.escort, this.weekendPursuit, this.trusteeship]) {
-      activity.stop();
+      stop(activity);
     }
     this.readyContexts.clear();
   }
@@ -419,7 +424,8 @@ class PlayerVisibility {
       })()` }).catch(() => {});
     }
   }
-  hasAuthenticatedPlayer() { return !this.stopped && !this.contents.isDestroyed() && this.readyContexts.size > 0; }
+  hasAuthenticatedPlayer() { return this.loginConfirmed && this.hasPlayerModel(); }
+  hasPlayerModel() { return !this.stopped && !this.contents.isDestroyed() && this.readyContexts.size > 0; }
   async check() {
     if (this.busy || this.stopped || this.contents.isDestroyed()) return;
     this.busy = true;

@@ -36,11 +36,22 @@ function isPersistentGamePartition(partition) {
   return typeof partition === 'string' && /^persist:(?:game-\d+-\d+(?:-[\w-]+)?|qq-\d{5,12}-zone-(?:\d+|default))$/.test(partition);
 }
 
-async function clearGameSessionStorage(ses) {
+async function clearGameSessionStorage(ses, profile, partition) {
   if (!ses || typeof ses.clearStorageData !== 'function') throw new Error('浏览器会话不支持清理存储');
   await ses.clearStorageData();
   if (ses.cookies && typeof ses.cookies.flushStore === 'function') {
     await ses.cookies.flushStore();
+  }
+  if (profile && isPersistentGamePartition(partition)) {
+    // Electron 11 can resolve clearStorageData even when an IndexedDB file is locked.
+    const directory = path.join(profile, 'Partitions', partition.slice('persist:'.length), 'IndexedDB');
+    try {
+      if (!(await fs.lstat(directory)).isDirectory() || (await fs.readdir(directory)).length) {
+        throw new Error('游戏分区仍有 IndexedDB 数据，请关闭占用后重试');
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
   }
 }
 
@@ -58,7 +69,7 @@ async function clearRestoredGameSessions(profile, fromPartition) {
     const partition = 'persist:' + entry.name;
     if (!isPersistentGamePartition(partition)) continue;
     if (!entry.isDirectory()) throw new Error('游戏分区不是普通目录');
-    await clearGameSessionStorage(fromPartition(partition));
+    await clearGameSessionStorage(fromPartition(partition), profile, partition);
   }
 }
 

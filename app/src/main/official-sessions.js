@@ -4,7 +4,8 @@ const { normalizeUin, isQQGameHall } = require('./credentials');
 const { clearGameSessionStorage } = require('./game-partitions');
 
 class OfficialSessions {
-  constructor(accounts, fromPartition, changed, log) {
+  constructor(accounts, fromPartition, changed, log, profile) {
+    this.profile = profile;
     this.accounts = accounts;
     this.fromPartition = fromPartition;
     this.changed = changed;
@@ -216,7 +217,7 @@ class OfficialSessions {
       if (!this.clearing.has(partition)) {
         const clear = Promise.resolve().then(async () => {
           const ses = this.fromPartition(partition);
-          await clearGameSessionStorage(ses);
+          await clearGameSessionStorage(ses, this.profile, partition);
           await ses.clearCache();
           if (this.pendingTemporary.has(partition)) {
             this.pendingTemporary.delete(partition);
