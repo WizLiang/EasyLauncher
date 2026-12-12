@@ -6,7 +6,9 @@ const send = new Set(['launcher-minimize', 'launcher-close', 'launch-game', 'min
 const receive = new Set(['accounts-update', 'accounts-changed', 'theme-update', 'speed-update', 'mute-update', 'fullscreen-changed',
   'audio-volume-update', 'game-info', 'game-authenticated', 'shortcuts-update', 'render-config-update', 'tab-display-mode-update', 'flash-quality-update', 'launch-account', 'window-blur', 'window-focus', 'window-minimized', 'window-restored', 'shortcut', 'config-result', 'operation-error']);
 const invoke = new Set(['launcher-state', 'set-setting', 'open-data', 'open-project-home', 'clear-cache', 'clear-video-cache', 'prepare-account', 'clear-login-environment', 'reorder-accounts', 'quit']);
+invoke.add('export-diagnostics');
 invoke.add('account-backups');
+invoke.add('refresh-game');
 invoke.add('ninja-awakening');
 receive.add('ninja-awakening-progress');
 invoke.add('operation-recording');
@@ -15,6 +17,7 @@ invoke.add('battle-replays');
 invoke.add('sealed-ninja');
 invoke.add('team-dungeon');
 invoke.add('abundance');
+invoke.add('timed-activities');
 invoke.add('daily-queue');
 invoke.add('meow-quiz');
 invoke.add('shop-purchase');
@@ -38,6 +41,7 @@ invoke.add('account-context-menu');
 invoke.add('resolve-account-zone');
 invoke.add('check-account-switch');
 invoke.add('open-official-login');
+receive.add('activity-reminder');
 receive.add('daily-tasks-enabled');
 receive.add('meow-quiz-enabled');
 receive.add('meow-quiz-changed');

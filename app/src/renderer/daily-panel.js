@@ -5,11 +5,12 @@ window.EasyDailyPanel=(()=>{
  const resultLabels={running:'运行中',success:'已完成',skipped:'已跳过',error:'已中止',stopped:'已停止'};
  const timeFormat=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
  let currentPanel=null;
- function open({guestId,invoke,restoreFocus}){
+ function open({guestId,invoke,restoreFocus,activitiesOnly=false}){
   currentPanel?.close();
   const overlay=document.createElement('div');overlay.className='daily-overlay';
   overlay.innerHTML=`<section class="daily-page" role="dialog" aria-modal="true" aria-labelledby="dailyTitle">
-   <header class="daily-header"><div><h2 id="dailyTitle">自动日常</h2><p>当前标签页的任务队列，按顺序执行</p></div><button type="button" class="daily-close" aria-label="关闭自动日常">×</button></header>
+   <header class="daily-header"><div><h2 id="dailyTitle">自动日常</h2><p>当前标签页的任务队列，按顺序执行</p></div><button type="button" class="activity-toggle">限时活动</button><button type="button" class="daily-close" aria-label="关闭自动日常">×</button></header>
+   <section class="activity-view" hidden></section>
    <div class="daily-workspace">
     <section class="daily-plan" aria-label="执行计划">
      <div class="daily-configurations">
@@ -17,6 +18,7 @@ window.EasyDailyPanel=(()=>{
       <div class="daily-config-actions">
        <button type="button" class="daily-config-create" aria-label="新建配置" title="新建配置">＋</button>
        <button type="button" class="daily-config-rename">重命名</button>
+       <button type="button" class="daily-copy">复制</button>
        <button type="button" class="daily-config-delete">删除</button>
       </div>
      </div>
@@ -24,7 +26,7 @@ window.EasyDailyPanel=(()=>{
      <label class="daily-trust-option" title="仅统计本机队列成功完成的相同任务和选项，按角色记录，北京时间零点重置。按奖励次数的组队副本会重新核对友情资格。全部跳过时不进入托管。"><input type="checkbox" class="daily-skip"> 跳过今日已完成的任务</label>
      <label class="daily-trust-option" title="使用游戏内已配置的托管项目；当日首次托管可能消耗1张已有托管卡，不自动购买。"><input type="checkbox" class="daily-trust"> 完成后进入游戏托管</label>
      <div class="daily-shelf" hidden><h4>可用任务</h4><div class="daily-shelf-cards"></div></div>
-     <div class="daily-list"></div><p class="daily-profile-warning" role="status" hidden></p><p class="daily-error" role="alert" hidden></p>
+     <div class="daily-list"></div><p class="daily-profile-warning" role="status" hidden></p><p class="daily-copy-result" role="status" hidden></p><p class="daily-error" role="alert" hidden></p>
     </section>
     <aside class="daily-monitor" aria-label="运行监控">
      <div class="daily-run-controls"><p class="daily-run-status" role="status">正在读取队列…</p><div class="daily-run-buttons"><button type="button" class="daily-run" disabled>▷ 开始运行</button><button type="button" class="daily-stop" disabled>停止</button></div></div>
@@ -82,6 +84,7 @@ window.EasyDailyPanel=(()=>{
    configurationKey=key;
    const tabs=query('.daily-config-tabs');
    tabs.innerHTML=configurations.map(({id,name})=>`<button type="button" data-configuration="${escape(id)}" aria-pressed="${id===selected}" title="${escape(name)}" ${disabled?'disabled':''}>${escape(name)}</button>`).join('');
+   query('.daily-copy').disabled=disabled || !selected;
    query('.daily-config-create').disabled=disabled || !selected;
    query('.daily-config-rename').disabled=disabled || !selected;
    query('.daily-config-delete').disabled=disabled || configurations.length<2;
@@ -158,7 +161,7 @@ window.EasyDailyPanel=(()=>{
    state=next;render();
   }
   async function refresh(){
-   if(closed)return;clearTimeout(timer);
+   if(closed || showingActivities)return;clearTimeout(timer);
    if(!pending && guestId){const version=++request;try{
     const next=await invoke('daily-queue','state',guestId);if(closed || version!==request)return;apply(next);
    }catch(e){if(!closed && version===request)showError('当前标签页不可用：'+(e.message || '请关闭页面后重新打开'));}}
@@ -299,6 +302,83 @@ window.EasyDailyPanel=(()=>{
   });
   overlay.addEventListener('dragend',()=>{dragType=null;});
   query('.daily-add-toggle').onclick=()=>{if(!locked()){shelfOpen=!shelfOpen;render();}};
+  query('.daily-copy').onclick=async event=>{
+   if(locked() || info)return;
+   query('.daily-copy-result').hidden=true;
+   const button=event.currentTarget,expected={expectedId:state.configurationId,expectedRevision:state.planRevision};
+   const call=(action,args={})=>invoke('daily-queue',action,guestId,{...expected,...args});
+   const dialog=document.createElement('div');dialog.className='daily-info-overlay';
+   dialog.innerHTML='<section class="daily-info-dialog" role="dialog" aria-modal="true" aria-label="复制日常配置"><header><h3>复制日常配置</h3><button aria-label="关闭">×</button></header><p>只复制任务、参数和两个开关，不复制完成记录。新增配置后需在目标角色中选择。</p><div class="sources"></div><div class="daily-config-dialog-actions"><input maxlength="40" placeholder="模板名称"><button>保存当前为模板</button><button>删除模板</button></div><div class="destinations"></div><label><input type="checkbox" class="overwrite"> 覆盖目标当前配置</label><p role="status"></p><div class="daily-config-dialog-actions"><button type="submit">新增配置</button></div></section>';
+   const get=s=>dialog.querySelector(s);
+   info=dialog;overlay.appendChild(dialog);
+   let busy=false;
+   const quit=()=>{if(!busy){dialog.remove();info=null;button.focus();}};
+   get('button').onclick=quit;get('button').focus();
+   function choice(parent,text,radio=false){
+    const label=document.createElement('label'),input=document.createElement('input');
+    label.style.cssText='display:block;padding:5px;font-size:13px';
+    input.type=radio?'radio':'checkbox';if(radio)input.name='daily-source';
+    label.append(input,' '+text);parent.append(label);return input;
+   }
+   const status=get('[role=status]'),applyButton=get('[type=submit]');
+   async function load(){
+    const {templates,targets}=await call('targets');
+    if(!dialog.isConnected)return;
+    const source=get('.sources'),dest=get('.destinations');
+    source.textContent='';dest.textContent='';
+    let template='';
+    const rows=[],groups=new Map();
+    function select(id){
+     template=id;
+     for(const [target,box] of rows){
+      box.disabled=target.self && !id;
+      if(box.disabled)box.checked=false;
+     }
+     remove.disabled=!template;
+    }
+    const [saveTemplate,remove]=dialog.querySelectorAll('.daily-config-dialog-actions button');
+    for(const entry of [{id:'',name:'当前配置'},...templates]){
+     const input=choice(source,entry.name,true);input.checked=!entry.id;
+     input.onchange=()=>select(entry.id);
+    }
+    for(const target of targets){
+     if(!groups.has(target.group)){
+      const section=document.createElement('fieldset');
+      section.style.cssText='margin:12px 0;padding:8px;border:1px solid var(--border)';
+      dest.append(section);groups.set(target.group,section);
+      const all=choice(section,'整组 · '+target.group);
+      all.onchange=()=>{for(const [row,box] of rows)if(row.group===target.group && !box.disabled)box.checked=all.checked;};
+     }
+     rows.push([target,choice(groups.get(target.group),target.label+(target.self?'（当前）':''))]);
+    }
+    select('');
+    async function run(action,args){
+     if(busy)return;
+     busy=true;
+     try{
+      const result=await call(action,args);
+      status.textContent=result;
+      if(action==='copy' && result!=='已取消'){
+       busy=false;quit();const notice=query('.daily-copy-result');notice.textContent=result;notice.hidden=false;refresh();return;
+      }
+      try{await load();}catch{status.textContent=result+'。请重开复制窗口刷新列表。';}
+     }
+     catch(e){status.textContent=e.message;}
+     finally{busy=false;}
+    }
+    saveTemplate.onclick=()=>run('template',{name:get('[maxlength]').value});
+    remove.onclick=()=>{if(template)run('remove',{template});};
+    const overwrite=get('.overwrite');
+    overwrite.checked=false;applyButton.textContent='新增配置';
+    overwrite.onchange=()=>{applyButton.textContent=overwrite.checked?'覆盖配置':'新增配置';};
+    applyButton.onclick=()=>{
+     const tokens=rows.filter(([,box])=>box.checked && !box.disabled).map(([row])=>row.token);
+     if(!tokens.length){status.textContent='请选择目标角色';return;}
+     run('copy',{template,tokens,overwrite:overwrite.checked});
+    };
+   }
+   try{await load();}catch(e){status.textContent=e.message;}
+  };
   query('.daily-config-create').onclick=()=>configure('create');
   query('.daily-config-rename').onclick=event=>editConfiguration('rename',event.currentTarget);
   query('.daily-config-delete').onclick=event=>editConfiguration('delete',event.currentTarget);
@@ -308,7 +388,7 @@ window.EasyDailyPanel=(()=>{
   };
   query('.daily-run').onclick=()=>command('start',{expectedId:state?.configurationId,expectedRevision:state?.planRevision});query('.daily-stop').onclick=()=>command('stop');query('.daily-clear').onclick=()=>command('clearActivity');
   function close(){
-   if(closed)return;closed=true;request++;clearTimeout(timer);overlay.remove();
+   if(closed)return;closed=true;request++;clearTimeout(timer);disposeActivity();overlay.remove();
    if(currentPanel?.close===close)currentPanel=null;restoreFocus?.focus();
   }
   query('.daily-close').onclick=close;overlay.addEventListener('click',event=>{if(event.target===overlay)close();});
@@ -344,7 +424,23 @@ window.EasyDailyPanel=(()=>{
     else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}
    }
   });
-  currentPanel={close,dismiss};document.body.appendChild(overlay);query('.daily-close').focus();render();refresh();
+  let showingActivities=false,disposeActivity=()=>{};
+  const toggle=query('.activity-toggle');
+  toggle.hidden=activitiesOnly;
+  toggle.onclick=()=>{
+   showingActivities=!showingActivities;
+   disposeActivity();clearTimeout(timer);
+   query('.daily-workspace').hidden=showingActivities;
+   query('.activity-view').hidden=!showingActivities;
+   toggle.textContent=showingActivities?'日常任务':'限时活动';
+   query('#dailyTitle').textContent=showingActivities?'限时活动':'自动日常';
+   query('.daily-header p').textContent=showingActivities?'按角色保存，与日常队列独立运行':'当前标签页的任务队列，按顺序执行';
+   query('.daily-footer').textContent=showingActivities?'提醒仅在该角色在线时显示，不代表活动已开放。':'仅操作打开页面时选中的标签页。关闭页面不会停止队列。运行期间无法切换或编辑配置。';
+   if(showingActivities)disposeActivity=window.mountTimedActivities(query('.activity-view'),invoke,guestId);
+   else refresh();
+  };
+  currentPanel={close,dismiss};document.body.appendChild(overlay);query('.daily-close').focus();render();
+  if(activitiesOnly)toggle.onclick();else refresh();
  }
  return {open,close:()=>currentPanel?.close(),dismiss:()=>currentPanel?.dismiss()};
 })();

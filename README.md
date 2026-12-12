@@ -7,7 +7,7 @@
 
 《火影忍者 Online》非官方桌面启动器，支持多账号分组、独立角色会话、自动日常和战斗回放。原版由依赖小黑开发，社区从 1.4.1 版起继续维护。
 
-**[下载最新正式补丁](https://github.com/WizLiang/EasyLauncher/releases/latest)** · [历史版本与更新记录](https://github.com/WizLiang/EasyLauncher/releases) · [反馈问题](https://github.com/WizLiang/EasyLauncher/issues)
+**[下载最新正式补丁](https://github.com/WizLiang/EasyLauncher/releases/latest)** · [历史版本与更新记录](https://github.com/WizLiang/EasyLauncher/releases) · [反馈问题](https://github.com/WizLiang/EasyLauncher/issues) · [仓库统计](https://github.com/WizLiang/EasyLauncher/actions/workflows/traffic.yml) · [统计说明](docs/traffic.md)
 
 需要自备 Windows x64 原版 1.4.1。发布页只提供累积补丁，可从原版或保留原版备份的旧补丁直接更新。
 
@@ -20,6 +20,7 @@
 
 - **多账号管理** · 按区服建立角色卡，分组启动，每个角色独立保留官方登录会话。
 - **自动日常** · 按角色安排任务队列，配置任务顺序和难度。
+- **限时活动** · 在「自动日常 → 限时活动」按组织预约日设置通灵兽提醒，九尾流程未经实测。进场后可手动计时，游戏确认奖励后再点「记一次」。通灵每天最多记两次，九尾记录是否领奖，北京时间零点重置。计时不会替你操作游戏。
 - **批量觉醒** · 按忍者列表顺序检查并执行一键觉醒，跳过不可用的按钮。
 - **战斗回放与倍速** · 保存和播放战斗回放，游戏倍速可按标签单独控制或统一调整。
 - **极简模式（实验）** · 多开时可一键降低画质、恢复原版帧率，减少奥义视频播放。
@@ -94,7 +95,7 @@ wine EasyLauncher.exe
 2. **按目标二选一**，操作时保留 `app.asar.before-pr6` 原文件。
    - **回到原版 1.4.1**。在 `resources` 中复制一份 `app.asar.before-pr6`，将副本改名为 `app.asar` 并替换现有文件。
    - **切换到指定补丁**（如 v1.4.4 → v1.4.2）。从[历史版本](https://github.com/WizLiang/EasyLauncher/releases)下载基于同一份 1.4.1 且支持复用原版备份的累积补丁。将 ZIP 完整解压到启动器目录，覆盖旧补丁文件后双击 `Update.cmd`。
-3. **启动并核对**。检查版本号、账号卡和日常队列。旧版可能无法读取新版数据。若提示「账号数据格式错误」或日常面板打不开，请先退出并重新安装回退前的补丁，不要删卡或清空 `data`。
+3. **启动并核对**。进入角色前先核对旧版的仙界全局开关，旧版无法沿用逐角色、逐活动的关闭设置。检查版本号、账号卡和日常队列。旧版可能无法读取新版数据。若提示「账号数据格式错误」或日常面板打不开，请先退出并重新安装回退前的补丁，不要删卡或清空 `data`。
 
 **找不到原版备份或校验失败？** 暂停覆盖，另建目录完整解压自己保存的原版 1.4.1，再按需安装目标补丁。原版 `resources/app.asar` 的 SHA-256 应为 `8f4b03afb28faf2ae5ca457b765c4c066cb9e5b5b27cf1d3fcc0c282613cd57a`。
 

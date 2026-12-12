@@ -6,9 +6,16 @@ const initialProfile=(items=[],options={})=>({
 const emptyProfile=initialProfile();
 class DailyPlans {
  constructor(file){
-  this.file=file;this.plans={};this.completed={};
+  this.file=file;this.plans={};this.completed={};this.templates=[];
+  this.stoppingRoles=new Map();
+  this.templateFile=file+'.templates.json';
   this.historyFile=file+'.completed.json';
   this.loadHistory();
+  try{
+   const saved=JSON.parse(fs.readFileSync(this.templateFile,'utf8'));
+   if(!Array.isArray(saved))throw Error('模板格式无效');
+   this.templates=saved;
+  }catch(error){if(error.code!=='ENOENT')this.templateError=true;}
   if(fs.existsSync(file)){
    const saved=JSON.parse(fs.readFileSync(file,'utf8'));
    if(![1,2].includes(saved?.format) || !saved.plans || typeof saved.plans!=='object' || Array.isArray(saved.plans))throw Error('自动日常配置格式错误');
@@ -30,7 +37,14 @@ class DailyPlans {
  }
  writeProfile(key,profile){
   const next={...this.plans,[key]:profile};
-  this.persist(this.file,{format:2,plans:next});
+  this.saveAll(next,this.templates);
+ }
+ saveAll(next,templates){
+  if(templates!==this.templates){
+   if(this.templateError)throw Error('模板文件无法读取，已保留原文件');
+   this.persist(this.templateFile,templates);
+  }else this.persist(this.file,{format:2,plans:next});
+  this.templates=templates;
   this.plans=next;
  }
  loadHistory(){
