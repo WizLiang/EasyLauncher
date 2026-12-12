@@ -50,3 +50,14 @@ test('newerVersion compares GitHub Release payload against installed version', (
   assert.equal(newerVersion(payloadOlder, '1.4.1'), null);
   assert.equal(newerVersion('v2.0.0', '1.9.9'), '2.0.0');
 });
+
+test('release dialog shows plain text from newer stable releases only', () => {
+  const { releaseDetails } = require('../app/src/main/update-check');
+  const data = {tag_name:'v1.4.4', body:'## 更新内容\r\n\r\n- <b>文本</b>\r\n## 安装\r\n步骤'};
+  assert.deepEqual(releaseDetails(JSON.stringify(data), '1.4.3'), { latest:'1.4.4', notes:'- <b>文本</b>' });
+  assert.equal(releaseDetails(JSON.stringify(data), '1.4.4'), null);
+  assert.equal(releaseDetails(JSON.stringify({...data, draft:true}), '1.4.3'), null);
+  assert.equal(releaseDetails(JSON.stringify({...data, prerelease:true}), '1.4.3'), null);
+  assert.equal(releaseDetails('v1.4.4', '1.4.3').notes, '');
+  assert.equal(releaseDetails(JSON.stringify({...data, body:'x'.repeat(3000)}), '1.4.3').notes.length, 2000);
+});

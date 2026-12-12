@@ -2,7 +2,18 @@
 const api = window.easyIPC;
 const message = document.getElementById('message');
 const versionLink = document.getElementById('versionLink');
-const updateToast = document.getElementById('updateToast');
+const releaseDialog = document.getElementById('releaseDialog');
+const releaseError = document.getElementById('releaseError');
+document.getElementById('releaseClose').onclick = () => releaseDialog.close();
+async function openReleaseTarget(channel) {
+  releaseError.textContent = '';
+  try {
+    const error = await api.invoke(channel);
+    if (error) throw new Error(error);
+  } catch (error) { showError(error, releaseError); }
+}
+document.getElementById('releaseFolder').onclick = () => openReleaseTarget('open-install-directory');
+document.getElementById('releaseDownload').onclick = () => openReleaseTarget('open-latest-release');
 function showError(error, target = message) {
   const text = error.message || String(error);
   target.textContent = text.replace(/^(?:Uncaught Error: )?Error invoking remote method 'set-setting': (?:Error: )?/, '');
@@ -24,7 +35,7 @@ document.getElementById('openData').onclick = () => api.invoke('open-data').then
 document.getElementById('projectHome').onclick = event => { event.preventDefault(); api.invoke('open-project-home').catch(showError); };
 document.getElementById('projectReleases').onclick = event => { event.preventDefault(); api.invoke('open-project-releases').catch(showError); };
 versionLink.onclick = () => {
-  updateToast.textContent = '';
+  if (document.getElementById('releaseTitle').textContent) return releaseDialog.showModal();
   api.invoke('open-project-releases').catch(showError);
 };
 function cacheSizeLabel(bytes) {
@@ -180,12 +191,11 @@ async function initialize() {
     if (!update) return;
     const notice = '发现新版本 v' + update.latest;
     document.getElementById('updateDot').hidden = false;
-    versionLink.title = notice + '，前往 GitHub Releases 查看';
+    versionLink.title = notice + '，查看更新内容';
     versionLink.setAttribute('aria-label', '当前版本 ' + state.version + '，' + versionLink.title);
-    if (update.announce) {
-      updateToast.textContent = notice;
-      setTimeout(() => { updateToast.textContent = ''; }, 8000);
-    }
+    document.getElementById('releaseTitle').textContent = notice;
+    document.getElementById('releaseNotes').textContent = update.notes || '请前往下载页查看本次更新内容。';
+    if (update.announce && !document.querySelector('dialog[open]')) releaseDialog.showModal();
   }).catch(showError);
 }
 initialize().catch(showError);

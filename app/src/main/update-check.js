@@ -37,6 +37,14 @@ function newerVersion(remote, current) {
   return difference >= 0 && latest[difference] > installed[difference] ? latest.join('.') : null;
 }
 
+function releaseDetails(payload, current) {
+  const latest = newerVersion(payload, current);
+  if (!latest) return null;
+  const body = payload.trim().startsWith('{') ? JSON.parse(payload).body : '';
+  const summary = typeof body === 'string' ? body.split(/^## +安装/m)[0].replace(/^## +更新内容\s*/m, '').trim() : '';
+  return { latest, notes: summary.slice(0, 2000) };
+}
+
 function allowedRedirectUrl(location, base) {
   try {
     const target = new URL(location, base);
@@ -89,7 +97,7 @@ function checkForUpdate(current, url = releaseApiUrl, redirectsLeft = maxRedirec
           request.destroy();
         }
       });
-      response.on('end', () => finish(newerVersion(Buffer.concat(chunks).toString('utf8'), current)));
+      response.on('end', () => finish(releaseDetails(Buffer.concat(chunks).toString('utf8'), current)));
       response.on('error', () => finish(null));
     });
     const deadline = setTimeout(() => {
@@ -102,4 +110,4 @@ function checkForUpdate(current, url = releaseApiUrl, redirectsLeft = maxRedirec
   });
 }
 
-module.exports = { releaseApiUrl, parseVersion, extractRemoteVersion, newerVersion, checkForUpdate };
+module.exports = { releaseApiUrl, parseVersion, extractRemoteVersion, newerVersion, releaseDetails, checkForUpdate };

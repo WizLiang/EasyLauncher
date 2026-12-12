@@ -76,7 +76,7 @@ def operations(old, new, changed):
     return ops
 
 
-def build(base_zip, output):
+def read_base(base_zip):
     with zipfile.ZipFile(base_zip) as package:
         paths = [p for p in package.namelist() if p == 'resources/app.asar' or p.endswith('/resources/app.asar')]
         if len(paths) != 1:
@@ -84,6 +84,11 @@ def build(base_zip, output):
         old = package.read(paths[0])
     if hashlib.sha256(old).hexdigest() != SOURCE_HASH:
         raise ValueError('1.4.1 底包校验失败')
+    return old
+
+
+def build(base_zip, output):
+    old = read_base(base_zip)
     changed = [p[4:] for p in git('diff', '--name-only', '--no-renames', '-z', BASE, 'HEAD', '--', 'app').decode().split('\0') if p]
     asar = ROOT / 'node_modules/@electron/asar/bin/asar.js'
     with tempfile.TemporaryDirectory() as work:
@@ -109,9 +114,10 @@ def build(base_zip, output):
         manifest = {'outputHash': hashlib.sha256(new).hexdigest(), 'operations': operations(old, new, changed)}
         output.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(tmp/'update.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
+            # Stable timestamps make a retry of the same draft byte-identical.
             for name in ('Update.cmd', 'update.js'):
-                archive.write(TEMPLATES/name, name)
-            archive.writestr('delta.json', json.dumps(manifest, separators=(',', ':')))
+                archive.writestr(zipfile.ZipInfo(name), (TEMPLATES/name).read_bytes(), zipfile.ZIP_DEFLATED)
+            archive.writestr(zipfile.ZipInfo('delta.json'), json.dumps(manifest, separators=(',', ':')), zipfile.ZIP_DEFLATED)
         shutil.copyfile(tmp/'update.zip', output)
         print(f'{output}  app.asar SHA-256 {manifest["outputHash"]}')
 
