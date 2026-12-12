@@ -6,6 +6,13 @@ const { NATIVE_SESSION_FORMAT, isAccountPartition, isLegacyAccountPartition, isR
 const id = () => crypto.randomBytes(12).toString('hex');
 const groupNameKey = name => name.normalize('NFKC').toLowerCase();
 
+const accountKey = qq => normalizeUin(qq) || qq;
+
+function passwordKey(passwords, qq) {
+  const identity = accountKey(qq);
+  return Object.keys(passwords).find(key => accountKey(key) === identity) || qq;
+}
+
 class Accounts {
   constructor(vault, saved = vault.read(), existingPartitions = []) {
     this.vault = vault;
@@ -62,8 +69,8 @@ class Accounts {
   }
 
   payload(items, passwords, groups, pending) {
-    const owners = new Set(items.map(card => card.qq));
-    const retained = Object.fromEntries(Object.entries(passwords).filter(([qq]) => owners.has(qq)));
+    const owners = new Set(items.map(card => accountKey(card.qq)));
+    const retained = Object.fromEntries(Object.entries(passwords).filter(([qq]) => owners.has(accountKey(qq))));
     return { format: 4, nativeSessions: NATIVE_SESSION_FORMAT, accounts: items, groups, passwords: retained,
       pendingPartitions: [...new Set(pending)] };
   }
@@ -79,7 +86,7 @@ class Accounts {
 
   view(card) {
     const { browserPartition, ...metadata } = card;
-    return { ...metadata, qqPwd: this.passwords[card.qq] || '', deviceRemembered: !!browserPartition };
+    return { ...metadata, qqPwd: this.passwords[passwordKey(this.passwords, card.qq)] || '', deviceRemembered: !!browserPartition };
   }
 
   all() { return this.items.map(card => this.view(card)); }
@@ -108,8 +115,11 @@ class Accounts {
     const passwords = { ...this.passwords };
     if (data.password !== undefined) {
       const password = String(data.password || '');
-      if (password) passwords[qq] = password;
-      else delete passwords[qq];
+      const key = passwordKey(passwords, qq);
+      for (const alias of Object.keys(passwords)) {
+        if (accountKey(alias) === canonicalQq) delete passwords[alias];
+      }
+      if (password) passwords[key] = password;
     }
     const pending = this.pendingPartitions.concat(changedIdentity && old.browserPartition ? [old.browserPartition] : []);
     this.commit(items, passwords, this.groups, pending);

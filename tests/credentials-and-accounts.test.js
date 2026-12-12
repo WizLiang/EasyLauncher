@@ -77,6 +77,8 @@ test('forgetting a shared role stops the other tab’s gift timer without naviga
   controller.startPolling = () => {};
   const reset = () => controller.resetRole();
   const second = f.open(undefined, role, {}, reset);
+  let stopTargets;
+  controller.teamDungeon.stop = () => { stopTargets = [...controller.readyContexts]; };
   controller.confirmLogin();
   try {
     assert.ok(controller.onlineGifts.timer);
@@ -84,6 +86,7 @@ test('forgetting a shared role stops the other tab’s gift timer without naviga
     assert.equal(controller.onlineGifts.timer, null);
     assert.equal(controller.onlineGifts.active, false);
     assert.equal(controller.loginConfirmed, false);
+    assert.deepEqual(stopTargets, [1]);
     assert.equal(controller.readyContexts.size, 0);
     assert.equal(f.sessions.confirm(second.ctx, qq, '1', '一区', () => controller.confirmLogin()), false);
   } finally {
@@ -689,4 +692,60 @@ test('manual password fills only the supported HTTPS login form in an isolated o
     assert.equal(number.written, expected ? qq : '');
     assert.equal(password.written, expected ? 'MANUAL_TEST_ONLY' : '');
   }
+});
+
+test('a new zone shares the existing manual password even after the legacy card is removed', async () => {
+  const legacy = '0' + qq;
+  const f = fixture({format:4, accounts:[{...card, qq:legacy}], passwords:{[legacy]:'manual'}});
+  const tab = f.open('remember');
+  f.sessions.confirm(tab.ctx, qq, '2', '二区');
+  await f.sessions.release(tab.ctx);
+  const other = f.accounts.findZone(qq,'2');
+  const restart = fixture(f.vault.read(), [tab.plan.partition]);
+  assert.equal(restart.accounts.pick(other.id).qqPwd, 'manual');
+  restart.accounts.save({id:other.id,password:'edited'});
+  assert.equal(restart.accounts.pick(card.id).qqPwd, 'edited');
+  restart.accounts.remove(card.id);
+  assert.equal(restart.accounts.pick(other.id).qqPwd, 'edited');
+  restart.accounts.save({id:other.id,password:''});
+  assert.equal(restart.accounts.pick(other.id).qqPwd, '');
+});
+
+test('the login choice keeps the original zone request across card deletion', () => {
+  const f = fixture([card,{...card,id:'b',zoneId:'2'}]), owner = {};
+  const target = f.accounts.find('b');
+  assert.ok(f.sessions.prepare(owner,'tab-1-2',card,target,undefined,OFFICIAL).chooseLogin);
+  f.sessions.forget(target,true);
+  assert.throws(() => f.sessions.prepare(owner,'tab-1-2',card,target,'remember',OFFICIAL), /已变更/);
+  assert.ok(f.sessions.prepare(owner,'tab-1-3',card,target,'remember',OFFICIAL).partition);
+  f.sessions.cancel(owner);
+  assert.equal(f.sessions.choices.size,0);
+});
+
+test('closing a login page before role confirmation removes the shared profile across restarts', async () => {
+  const f = fixture([card]), guest = {}, other = {};
+  const first = f.open('remember',card);
+  f.sessions.confirm(first.ctx,qq,'1','一区');
+  const role = f.accounts.find(card.id);
+  const second = f.open(undefined,role);
+  first.ctx.unverified.add(guest);
+  f.sessions.confirm(second.ctx,qq,'1','一区',null,other);
+  assert.throws(() => f.open(undefined,role), /重新登录/);
+  await f.sessions.release(first.ctx,undefined,guest);
+  assert.ok(second.ctx.revoked);
+  assert.equal(f.accounts.pick(card.id).deviceRemembered,false);
+  await f.sessions.release(second.ctx,undefined,other);
+  assert.deepEqual(f.erased,[first.plan.partition]);
+  const restarted = fixture(f.vault.read(),[first.plan.partition]);
+  assert.equal(restarted.accounts.pick(card.id).deviceRemembered,false);
+});
+
+test('confirming the expected role again preserves a clean session', async () => {
+  const f = fixture([card]), guest = {};
+  const first = f.open('remember',card);
+  first.ctx.unverified.add(guest);
+  assert.ok(f.sessions.confirm(first.ctx,qq,'1','一区',null,guest));
+  await f.sessions.release(first.ctx,undefined,guest);
+  assert.equal(f.accounts.find(card.id).browserPartition,first.plan.partition);
+  assert.deepEqual(f.erased,[]);
 });

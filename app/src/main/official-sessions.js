@@ -11,6 +11,7 @@ class OfficialSessions {
     this.log = log;
     this.live = new Map();
     this.plans = new Map();
+    this.choices = new Map();
     this.clearing = new Map();
     this.pendingTemporary = new Set();
     this.revocations = new Map();
@@ -26,6 +27,12 @@ class OfficialSessions {
 
   prepare(owner, tabId, card, destination, mode, entry, requestSerial = this.serial) {
     if (typeof tabId !== 'string' || !/^tab-\d+-\d+$/.test(tabId)) throw new Error('游戏标签无效');
+    const choices = this.choices.get(owner);
+    if (choices?.has(tabId)) {
+      requestSerial = choices.get(tabId);
+      choices.delete(tabId);
+      if (!choices.size) this.choices.delete(owner);
+    }
     const qq = normalizeUin(card?.qq);
     const zone = destination?.zoneId || '';
     if (this.wasRevoked(qq, zone, mode !== 'temporary', requestSerial)) throw new Error('账号卡或登录状态已变更，请重新打开');
@@ -34,7 +41,11 @@ class OfficialSessions {
     if (plans.has(tabId)) throw new Error('游戏标签已准备');
     let partition = mode === 'temporary' ? undefined : role?.browserPartition;
     if (this.pendingUnlinks.has(partition)) partition = undefined;
-    if (!partition && mode === undefined) return { chooseLogin: true };
+    if (!partition && mode === undefined) {
+      if (!this.choices.has(owner)) this.choices.set(owner, new Map());
+      this.choices.get(owner).set(tabId, requestSerial);
+      return { chooseLogin: true };
+    }
     if (mode !== undefined && !['temporary', 'remember'].includes(mode)) throw new Error('登录方式无效');
     const remembered = !!partition || mode === 'remember';
     if (!partition) {
@@ -46,10 +57,11 @@ class OfficialSessions {
       // Arm recovery before Chromium can change the profile. A clean last close disarms it.
       if (remembered) this.accounts.queuePartition(partition);
       ctx = { partition, remembered, fixedRole: !!card || remembered, qq, zone, serial: requestSerial,
-        uses: 0, revoked: false, resetTabs: new Set() };
+        uses: 0, revoked: false, resetTabs: new Set(), unverified: new Set() };
       this.live.set(partition, ctx);
     }
     if (ctx.revoked) throw new Error('该会话已清除，请重新打开账号卡');
+    if (ctx.unverified.size) throw new Error('该角色正在重新登录，请确认角色后重试');
     let url = entry;
     // Native Chromium cookies accompany the official request for this role. Never put tokens in the URL.
     if (partition === role?.browserPartition && zone) {
@@ -68,7 +80,7 @@ class OfficialSessions {
 
   authorize(owner, partition, url) {
     const plan = [...(this.plans.get(owner)?.values() || [])].find(p =>
-      !p.started && !p.ctx.revoked && p.ctx.partition === partition && p.url === url);
+      !p.started && !p.ctx.revoked && !p.ctx.unverified.size && p.ctx.partition === partition && p.url === url);
     if (!plan) return false;
     plan.started = true;
     return true;
@@ -81,7 +93,7 @@ class OfficialSessions {
       if (plan.started && this.fromPartition(plan.ctx.partition) === ses) {
         plans.delete(tabId);
         if (!plans.size) this.plans.delete(owner);
-        if (plan.ctx.revoked) { this.release(plan.ctx); return null; }
+        if (plan.ctx.revoked || plan.ctx.unverified.size) { this.release(plan.ctx); return null; }
         if (resetRole) plan.ctx.resetTabs.add(resetRole);
         return plan.ctx;
       }
@@ -90,6 +102,11 @@ class OfficialSessions {
   }
 
   cancel(owner, tabId) {
+    const choices = this.choices.get(owner);
+    if (choices) {
+      choices.delete(tabId);
+      if (tabId === undefined || !choices.size) this.choices.delete(owner);
+    }
     const plans = this.plans.get(owner);
     if (!plans) return;
     for (const [key, plan] of plans) {
@@ -108,19 +125,24 @@ class OfficialSessions {
     }
   }
 
-  confirm(ctx, qq, zone, name, onMatched) {
+  invalidate(ctx) {
+    this.revoke(ctx);
+    if (this.accounts.items.some(a => a.browserPartition === ctx.partition)) {
+      this.pendingUnlinks.add(ctx.partition);
+      this.retryUnlinks();
+    }
+  }
+
+  confirm(ctx, qq, zone, name, onMatched, guest) {
     if (!ctx || ctx.revoked) return false;
     const owner = this.accounts.findZone(qq, zone);
     const mismatch = ctx.fixedRole && ((ctx.qq && ctx.qq !== qq) || (ctx.zone && ctx.zone !== zone));
     if (mismatch || this.wasRevoked(qq, zone, ctx.remembered, ctx.serial)) {
       // The provider may switch identities within a profile. Do not reopen that profile under the previous role.
-      this.revoke(ctx);
-      if (this.accounts.items.some(a => a.browserPartition === ctx.partition)) {
-        this.pendingUnlinks.add(ctx.partition);
-        this.retryUnlinks();
-      }
+      this.invalidate(ctx);
       return false;
     }
+    ctx.unverified.delete(guest);
     ctx.qq = qq;
     ctx.zone = zone;
     // The provider has already confirmed this role. A failed disk write can be retried
@@ -149,9 +171,10 @@ class OfficialSessions {
     return true;
   }
 
-  release(ctx, resetRole) {
+  release(ctx, resetRole, guest) {
     if (!ctx) return;
     if (resetRole) ctx.resetTabs.delete(resetRole);
+    if (ctx.unverified.delete(guest) && !ctx.revoked) this.invalidate(ctx);
     if (--ctx.uses > 0) return;
     this.live.delete(ctx.partition);
     if (!ctx.remembered) this.pendingTemporary.add(ctx.partition);
