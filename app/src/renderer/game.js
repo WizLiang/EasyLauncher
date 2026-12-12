@@ -622,8 +622,8 @@
       const idx = tabs.findIndex(t => t.id === tabId);
       if (idx === -1) return;
 
+      if (tabs[idx]._pendingConfirmation && !window.confirm('角色尚未重新确认。现在关闭会清除此角色记住的登录状态，仍要关闭吗？')) return;
       const tab = tabs[idx];
-      if (tab._pendingConfirmation && !window.confirm('角色尚未重新确认。现在关闭会清除此角色记住的登录状态，仍要关闭吗？')) return;
       tab.recovery?.dispose();
       clearTimeout(tab._loadTimer);
       clearTimeout(tab._viewportLoadTimer);
