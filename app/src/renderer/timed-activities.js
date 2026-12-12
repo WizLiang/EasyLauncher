@@ -25,8 +25,8 @@ window.mountTimedActivities=function(root,invoke,id){
   Object.entries(events).map(([k,name])=>(k==='war'?'<h3>活动提醒 · 北京时间，时间留空关闭</h3>':'')+
    '<label><span>'+name+(k==='fox'?' · 未经测试':'')+'</span>'+(fairy(k)?'<small></small><input type="checkbox" name="'+k+'">':'<input type="text" maxlength="5" placeholder="HH:MM" name="'+k+'">')+'</label>'+extra(k)).join('')+
   '<button type="submit">保存设置</button></fieldset><p role="status">正在读取角色设置…</p></form>';
- const form=root.querySelector('form'),fields=form.querySelector('fieldset'),status=form.querySelector('p');
- let data,closed=false,interval,busy=false;
+ const form=root.querySelector('form'),fields=form.querySelector('fieldset'),status=form.querySelector('p[role=status]');
+ let data,closed=false,interval,inFlight;
  const started=new Map();
  function progress(value){
   if(!data||data.value.beastDate!==value.beastDate)started.clear();
@@ -58,8 +58,10 @@ window.mountTimedActivities=function(root,invoke,id){
   }
  };
  async function sync(save,reward){
-  if(busy||closed)return;
-  busy=true;
+  if(closed || (inFlight && (!save || inFlight.save)))return;
+  // A user write supersedes a pending poll. Ignore its late response and cleanup.
+  const request={save};
+  inFlight=request;
   const value={};
   for(const k of Object.keys(events))value[k]=fairy(k)?form.elements[k].checked:form.elements[k].value.trim();
   if(save){
@@ -68,14 +70,14 @@ window.mountTimedActivities=function(root,invoke,id){
    value.beastCount=Number(form.elements.beastCount.value);
    value.foxDone=form.elements.foxDone.checked;
    if(reward && (value.beastCount!==(data.value.beastCount||0)||value.foxDone!==!!data.value.foxDone)){
-    status.textContent='请先保存手动修改的领奖记录';busy=false;return;
+    status.textContent='请先保存手动修改的领奖记录';inFlight=null;return;
    }
    fields.disabled=true;
   }
   try{
    const payload=reward?{reward,date:data.value.beastDate,token:data.token}:save?{value,token:data.token}:null;
    const next=await invoke('timed-activities',id,payload);
-   if(closed)return;
+   if(closed||inFlight!==request)return;
    if(!save&&data&&data.token!==next.token){status.textContent='角色或配置已变化，请重新打开活动页';clearInterval(interval);data=null;return;}
    if(!data||save||data.value.beastDate!==next.value.beastDate){
     if(reward)started.delete(reward);
@@ -93,8 +95,8 @@ window.mountTimedActivities=function(root,invoke,id){
    }
    if(reward)status.textContent='已保存领奖记录。其他设置如有改动，请另点保存设置。';
    data=next;draw();
-  }catch(e){if(!closed)status.textContent=e.message;}
-  finally{busy=false;fields.disabled=!data;}
+  }catch(e){if(!closed&&inFlight===request)status.textContent=e.message;}
+  finally{if(inFlight===request){inFlight=null;fields.disabled=!data;}}
  }
  for(const button of form.querySelectorAll('[data-start]')){
   button.onclick=()=>{if(data){started.set(button.dataset.start,Date.now());draw();}};
