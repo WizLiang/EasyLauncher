@@ -40,4 +40,28 @@ function startPowerMonitor({ guest, eligible, save, capture = capturePower, sche
   timer = schedule(poll, 5000);
   return () => { stopped = true; clearTimeout(timer); };
 }
-module.exports = { startPowerMonitor, capturePower };
+// Keep only the foreground sampler alive. Cancelling also discards pending
+// captures, so three readings must belong to one continuous foreground visit.
+function foregroundPower(activeId, start = startPowerMonitor) {
+  const roles = new Map();
+  let current, stop;
+  function sync() {
+    const next = roles.get(activeId());
+    if (next === current) return;
+    if (stop) stop();
+    current = next;
+    stop = next ? start(next) : null;
+  }
+  function bind(options) {
+    const id = options.guest.id;
+    roles.set(id, options);
+    sync();
+    return () => {
+      if (roles.get(id) !== options) return;
+      roles.delete(id);
+      sync();
+    };
+  }
+  return { bind, sync };
+}
+module.exports = { startPowerMonitor, capturePower, foregroundPower };

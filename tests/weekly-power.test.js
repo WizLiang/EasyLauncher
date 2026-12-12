@@ -126,3 +126,23 @@ test('three matching foreground samples required and pending capture cannot foll
   stop(); resolve(234567); await pending;
   assert.deepEqual(saved,[234567]);
 });
+
+test('40 background roles use at most one sampler, with clean stop, hot toggle and role replacement',()=>{
+  const {foregroundPower}=require('../app/src/main/power-monitor');
+  const events=[];
+  let id=null;
+  const power=foregroundPower(()=>id,({guest})=>{
+    events.push(guest.id);
+    return ()=>events.push(-guest.id);
+  });
+  const unbind=Array.from({length:40},(_,i)=>power.bind({guest:{id:i+1}}));
+  assert.deepEqual(events,[]);
+  id=7;power.sync();power.sync();
+  id=30;power.sync();
+  unbind[6]();
+  const last=power.bind({guest:{id:30}});
+  unbind[29]();
+  id=null;power.sync();
+  id=30;power.sync();last();
+  assert.deepEqual(events,[7,-7,30,-30,30,-30,30,-30]);
+});
