@@ -212,3 +212,13 @@ test('retry respects newer completion records and shows unavailable history',asy
  assert.equal(q.report().already,1);
  assert.equal(q.report().retryable,0);
 });
+
+test('stop between successful retry and next tick preserves settled result',async()=>{
+ const q=new DailyQueue({escort:{stop(){}}},{now:()=>1,setTimeout(){},clearTimeout(){}});
+ q.items=[{type:'escort',enabled:true}];
+ q.active=true;q.retry=true;q.skipDone=false;q.current=q.items[0];
+ q.results.escort='success';
+ await q.stop();
+ assert.equal(q.results.escort,'success');
+ assert.equal(q.report().retryable,0);
+});
