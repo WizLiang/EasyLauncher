@@ -89,3 +89,31 @@ test('editing the other activity does not cancel a signup in progress',t=>{
  a.apply(c,binding,{...binding.value,arena:false});
  assert.equal(c.fairyActivity.request,null);
 });
+
+test('reward confirmation is scoped to role and day, capped and safe against retries',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'activity-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'state.json');
+ const a=new Activities(file,()=>false);
+ const c={fairyActivity:{stop(){}},hasAuthenticatedPlayer:()=>true,updateFairyActivity(){}};
+ t.after(()=>a.release(c));
+ a.bind(c,'one');
+ const initial=a.state(c);
+ const packet=(reward,state=a.state(c))=>({reward,token:state.token,date:state.value.beastDate});
+ const first=packet('beast',initial);
+ assert.throws(()=>a.state(c,{...first,date:'1999-01-01'}),/跨日/);
+ assert.equal(a.state(c,first).value.beastCount,1);
+ assert.throws(()=>a.state(c,first),/变化/);
+ assert.equal(a.state(c,packet('fox')).value.foxDone,true);
+ assert.throws(()=>a.state(c,packet('fox')),/记录完毕/);
+ assert.equal(a.state(c,packet('beast')).value.beastCount,2);
+ assert.throws(()=>a.state(c,packet('beast')),/记录完毕/);
+ const restored=new Activities(file,()=>false).read('one');
+ assert.equal(restored.foxDone,true);
+ assert.equal(restored.beastCount,2);
+ assert.equal(require('../app/src/main/timed-activities').validate({...restored,beastDate:'2000-01-01'}).foxDone,false);
+ a.bind(c,'two');
+ assert.equal(a.state(c).value.beastCount,0);
+ assert.equal(a.state(c).value.foxDone,false);
+ assert.throws(()=>a.state(c,first),/变化/);
+});

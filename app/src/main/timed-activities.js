@@ -26,7 +26,8 @@ function validate(value){
  const today=beijingDate(Date.now());
  const count=value.beastDate===today?value.beastCount:0;
  if(![0,1,2].includes(count))throw Error('通灵兽次数无效');
- return {...result,beastDate:today,beastCount:count};
+ const foxDone=value.beastDate===today && value.foxDone===true;
+ return {...result,beastDate:today,beastCount:count,foxDone};
 }
 function nextReminder(now,time,days=weekdays){
  const [hour,minute]=time.split(':').map(Number);
@@ -110,7 +111,14 @@ class Activities{
    if(payload.token!==binding.token)throw Error('角色或设置已变化，请重新打开活动页');
    if(payload.value?.beastDate && payload.value.beastDate!==beijingDate(Date.now()))
     throw Error('北京时间已跨日，请重新打开活动页');
-   value=validate(payload.value);
+   if(payload.reward!==undefined){
+    if(payload.date!==value.beastDate)throw Error('北京时间已跨日，请核对游戏内次数');
+    if(payload.reward==='beast' && value.beastCount<2)value.beastCount++;
+    else if(payload.reward==='fox' && !value.foxDone)value.foxDone=true;
+    else throw Error('活动无效或今日已记录完毕');
+   }else{
+    value=validate(payload.value);
+   }
    const next={...this.roles,[key]:value};
    atomicWrite(this.file,JSON.stringify(next));this.roles=next;
    for(const [c,b] of this.bindings)if(b.key===key)this.apply(c,b,value);
