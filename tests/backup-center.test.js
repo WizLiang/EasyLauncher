@@ -54,3 +54,17 @@ test('backups restore only missing roles without credentials or overwriting curr
   fs.renameSync(vault.file,vault.file+'.moved');
   assert.throws(()=>center.create(accounts),/不存在/);
 });
+
+test('panel size limits do not block legacy migration or sanitization',t=>{
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'el-legacy-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const vault=new Vault(path.join(dir,'accounts.enc'),bytes=>bytes);
+  vault.write([{id:'one',qq:'10001',windowName:'a'.repeat(13*1024*1024),qqPwd:'secret'}]);
+  assert.throws(()=>vault.backup('manual'),/16 MiB/);
+  const legacy=vault.file+'.before-account-split-12345678.bak';
+  fs.copyFileSync(vault.file,legacy);
+  assert.equal(vault.sanitizeMigrationBackups().sanitized,1);
+  assert.equal(vault.readEncrypted(legacy).data[0].qqPwd,undefined);
+  assert.equal(new Accounts(vault).items.length,1);
+  assert.equal(center.list(vault).length,0);
+});
