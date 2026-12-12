@@ -232,8 +232,7 @@ function start({ app, paths, settings, resource }) {
         roleActive = false;
         const controller = visibilityControllers.get(guest);
         if (controller) {
-          controller.loginConfirmed = false;
-          controller.resetMerchantPreference();
+          controller.resetRole();
           controller.dailyProfileReady = controller.dailyQueue.unbindProfile();
           controller.dailyProfileReady.catch(() => log('停止旧角色的日常队列失败'));
         }

@@ -1,5 +1,4 @@
 'use strict';
-const { VisibilityResource } = require('./visibility-resource');
 const HOSTS = ['game.huoying.qq.com', 'huoying.qq.com', 'minigame.qq.com'];
 const { Wanted } = require('./wanted');
 const { WeekendPursuit } = require('./weekend-pursuit');
@@ -150,9 +149,7 @@ class PlayerVisibility {
     this.loginConfirmed = false;
     this.navigation = (_event, url, inPlace, isMainFrame) => {
       if (inPlace || (!isMainFrame && !isGamePage(url, this.hosts))) return;
-      if (isMainFrame) this.resetMerchantPreference();
-      if (isMainFrame) this.resetShopWatch();
-      if (isMainFrame) { this.onlineGifts.stop(); this.festivalGifts.stop(); this.fairyActivity.stop(); this.dailyQueue.stop('游戏页面已变化，任务队列已停止'); this.meowQuiz.stop('游戏页面已变化，喵问答已停止'); this.sealedNinja.stop(); this.teamDungeon.stop(); this.abundance.stop(); this.ninjaQuiz.stop(); this.survival.stop(); this.rankedBattle.stop(); this.arena.stop(); this.befall.stop(); this.wanted.stop(); this.escort.stop(); this.readyContexts.clear(); this.loginConfirmed = false; }
+      if (isMainFrame) this.resetRole();
       this.potionAttempts = 0;
       this.revision++; this.startPolling();
     };
@@ -237,6 +234,7 @@ class PlayerVisibility {
     this.api.on('message', this.message);
     try { if (!this.api.isAttached()) this.api.attach('1.3'); }
     catch (_) { this.api.removeListener('message', this.message); this.stopped = true; log('玩家显示：Flash 桥接初始化失败，未修改游戏显示'); return; }
+    const { VisibilityResource } = require('./visibility-resource');
     this.resource = new VisibilityResource(contents, log, options.resource);
     this.watchPotions = options.potionLoggingEnabled || (() => !!options.onPotionGain);
     this.api.sendCommand('Runtime.enable').catch(() => { if (!this.stopped) log('玩家显示：Flash 桥接初始化失败'); });
@@ -368,6 +366,20 @@ class PlayerVisibility {
           })()` });
         if (result.result?.value === true) return;
       } catch (_) { /* Navigation may remove the frame while restoring. */ }
+    }
+  }
+  resetRole() {
+    this.loginConfirmed = false;
+    this.revision++;
+    this.readyContexts.clear();
+    this.resetMerchantPreference();
+    this.resetShopWatch();
+    this.dailyQueue.stop('角色状态已重置，任务队列已停止');
+    this.meowQuiz.stop('角色状态已重置，喵问答已停止');
+    for (const activity of [this.onlineGifts, this.festivalGifts, this.fairyActivity, this.sealedNinja,
+      this.teamDungeon, this.abundance, this.ninjaQuiz, this.survival, this.rankedBattle, this.arena,
+      this.befall, this.wanted, this.escort, this.weekendPursuit, this.trusteeship]) {
+      activity.stop();
     }
   }
   confirmLogin() {

@@ -91,11 +91,13 @@ class Accounts {
     const old = data.id ? this.find(data.id) : null;
     if (data.id && !old) throw new Error('账号不存在');
     const rawQq = String(data.qq === undefined && old ? old.qq : data.qq || '').trim();
-    const qq = normalizeUin(rawQq) || rawQq;
-    if (!/^(\d{5,12}|[^@\s]+@[^@\s]+\.[^@\s]+)$/.test(qq)) throw new Error('请输入有效 QQ 号或邮箱');
+    const canonicalQq = normalizeUin(rawQq) || rawQq;
+    const sameQq = old && (normalizeUin(old.qq) || old.qq) === canonicalQq;
+    const qq = sameQq ? old.qq : canonicalQq;
+    if (!/^(\d{5,12}|[^@\s]+@[^@\s]+\.[^@\s]+)$/.test(canonicalQq)) throw new Error('请输入有效 QQ 号或邮箱');
     const zone = String(data.zoneId === undefined ? old && old.zoneId || '' : data.zoneId).trim();
     if (zone && !/^\d{1,8}$/.test(zone)) throw new Error('区服编号应为数字');
-    if (this.items.some(a => a.qq === qq && a.zoneId === zone && a !== old)) throw new Error('此账号和区服已存在');
+    if (this.items.some(a => (normalizeUin(a.qq) || a.qq) === canonicalQq && a.zoneId === zone && a !== old)) throw new Error('此账号和区服已存在');
     const changedIdentity = old && (old.qq !== qq || old.zoneId !== zone);
     const account = { ...(old || { groupId: this.groups[0].id }), id: old ? old.id : id(), qq, zoneId: zone, lastZoneId: zone,
       zoneName: String(data.zoneName === undefined ? (changedIdentity ? '' : old && old.zoneName || '') : data.zoneName).slice(0, 80),

@@ -42,6 +42,57 @@ function fixture(saved = [], disk = []) {
   }
   return { accounts, sessions, vault, erased, profiles, fromPartition, open };
 }
+test('editing a legacy card preserves its original password key and remembered session', async () => {
+  const legacyQq = '0' + qq;
+  const f = fixture({ format:4, accounts:[{...card, qq:legacyQq}], groups:[group], passwords:{[legacyQq]:'manual'} });
+  const tab = f.open('remember', f.accounts.find(card.id));
+  assert.ok(f.sessions.confirm(tab.ctx, qq, '1', '一区'));
+  await f.sessions.release(tab.ctx);
+  f.accounts.save({id:card.id, windowName:'新备注'});
+  const restart = fixture(f.vault.read(), [tab.plan.partition]);
+  assert.equal(restart.accounts.find(card.id).browserPartition, tab.plan.partition);
+  assert.equal(restart.accounts.pick(card.id).qqPwd, 'manual');
+  restart.accounts.save({id:card.id, qq, password:'edited'});
+  assert.deepEqual(restart.accounts.passwords, {[legacyQq]:'edited'});
+  restart.accounts.save({id:card.id, zoneId:'2'});
+  assert.equal(restart.accounts.find(card.id).browserPartition, undefined);
+});
+
+test('forgetting a shared role stops the other tab’s gift timer without navigation', async () => {
+  const { PlayerVisibility } = require('../app/src/main/player-visibility');
+  const { OnlineGifts } = require('../app/src/main/online-gifts');
+  const f = fixture(), first = f.open('remember', card);
+  f.sessions.confirm(first.ctx, qq, '1', '一区');
+  const role = f.accounts.findZone(qq, '1');
+  const controller = Object.create(PlayerVisibility.prototype);
+  controller.readyContexts = new Set([1]);
+  controller.revision = 0;
+  controller.onlineGifts = new OnlineGifts({}, () => [], () => {});
+  for (const key of ['festivalGifts','fairyActivity','sealedNinja','teamDungeon','abundance','ninjaQuiz',
+    'survival','rankedBattle','arena','befall','wanted','escort','weekendPursuit','trusteeship','dailyQueue','meowQuiz']) {
+    controller[key] = {stop() {}};
+  }
+  controller.onlineGiftsEnabled = () => true;
+  controller.festivalGiftsEnabled = controller.fairyActivityEnabled = () => false;
+  controller.startPolling = () => {};
+  const reset = () => controller.resetRole();
+  const second = f.open(undefined, role, {}, reset);
+  controller.confirmLogin();
+  try {
+    assert.ok(controller.onlineGifts.timer);
+    f.sessions.forget(role, false);
+    assert.equal(controller.onlineGifts.timer, null);
+    assert.equal(controller.onlineGifts.active, false);
+    assert.equal(controller.loginConfirmed, false);
+    assert.equal(controller.readyContexts.size, 0);
+    assert.equal(f.sessions.confirm(second.ctx, qq, '1', '一区', () => controller.confirmLogin()), false);
+  } finally {
+    controller.onlineGifts.stop();
+    await f.sessions.release(second.ctx, reset);
+    await f.sessions.release(first.ctx);
+  }
+});
+
 test('normalizeUin strips leading o and zeros for valid QQ numbers', () => {
   assert.equal(normalizeUin('o01749460483'), '1749460483');
   assert.equal(normalizeUin(' 0012345 '), '12345');
