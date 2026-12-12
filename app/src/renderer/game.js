@@ -416,7 +416,9 @@
 
     function setGameLoadError(tab, message) {
       clearTimeout(tab._loadTimer);
+      const changed = !!tab._loadError !== !!message;
       tab._loadError = message;
+      if (changed && openSidebar === 'accounts') renderAccountSidebar();
       if (tab.id === activeTabId) renderGameLoadError();
     }
 
@@ -973,8 +975,13 @@
       if (selectedCards) {
         for (const id of selectedCards) if (!accounts.some(a => a.id === id)) selectedCards.delete(id);
       }
+      const focusedCard = document.activeElement?.dataset?.choose;
       accountListElement.innerHTML = window.EasyAccountCards.groupHtml(accountGroups, accounts, accountGroupCollapseOverrides,
         { tabs, search, selected:selectedCards });
+      if (focusedCard) {
+        const inputs = accountListElement.querySelectorAll('input[data-choose]');
+        Array.from(inputs).find(input => input.dataset.choose === focusedCard)?.focus({preventScroll:true});
+      }
       document.getElementById('accountLaunchAll').disabled = !accounts.length || !!search || !!selectedCards;
       batchButton.textContent = selectedCards ? '取消选择' : '批量移动';
       targets.hidden = !selectedCards;
@@ -1011,8 +1018,6 @@
       if (event.target.checked) selectedCards.add(id);
       else selectedCards.delete(id);
       renderAccountSidebar();
-      const inputs = accountListElement.querySelectorAll('input[data-choose]');
-      Array.from(inputs).find(input => input.dataset.choose === id)?.focus({preventScroll:true});
     });
     accountListElement.addEventListener('dragstart', event => {
       const group = event.target.closest('.account-group');
