@@ -67,7 +67,6 @@ document.getElementById('clearLegacy').onclick=document.getElementById('clearCac
     const legacy=button.id==='clearLegacy';
     const report = await api.invoke('clear-cache',legacy?'legacy':'web');
     if(!report){message.textContent='';return;}
-    measureCache();
     const total = cacheSizeLabel(report.cacheBytes + report.removedBytes);
     const details = [
       (report.unmeasured ? '已统计的清理量约 ' : '合计清理约 ') + total,
@@ -80,7 +79,7 @@ document.getElementById('clearLegacy').onclick=document.getElementById('clearCac
     message.textContent = '';
     await window.EasyHelp.show({ title: legacy?'旧临时分区清理完成':'网页缓存清理完成', message: details.join('\n'), accept: '确定' });
   } catch (error) { showError(error); }
-  finally { button.disabled = false; }
+  finally { button.disabled = false; measureCache(); }
 };
 document.getElementById('importUltimateVideos').onclick = async event => {
   const button = event.currentTarget;

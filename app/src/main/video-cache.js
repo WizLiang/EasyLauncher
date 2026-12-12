@@ -40,9 +40,9 @@ class VideoCache {
     }
     if (total > 128 * 1024 * 1024) throw new Error('视频清单超出缓存上限');
   }
-  safeDirectory() {
+  safeDirectory(create=true) {
     for (const dir of [path.dirname(this.directory), this.directory]) {
-      fs.mkdirSync(dir, { recursive: true });
+      if(create)fs.mkdirSync(dir, { recursive: true });
       if (fs.lstatSync(dir).isSymbolicLink() || path.resolve(fs.realpathSync(dir)).toLowerCase() !== dir.toLowerCase()) throw new Error('拒绝链接视频缓存目录');
     }
   }
@@ -212,7 +212,8 @@ class VideoCache {
     res.once('close', () => stream.destroy());
   }
   async cacheBytes() {
-    this.safeDirectory();
+    try { this.safeDirectory(false); }
+    catch(error) { if(error.code==='ENOENT')return 0; throw error; }
     let bytes=0;
     for(const {file} of this.manifest){
       try{

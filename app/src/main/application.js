@@ -209,7 +209,7 @@ function start({ app, paths, settings, resource }) {
     }
     if (launcher && !launcher.isDestroyed()) launcher.webContents.send('render-config-update', { renderWidth });
   }
-  let clearing=false;
+  let clearing=false, launching=false;
   function createGame(account = null, dedicatedLayout = false) {
     if(clearing)throw Error('正在清理缓存，请稍后启动游戏');
     audioVolume.start();
@@ -815,6 +815,7 @@ function start({ app, paths, settings, resource }) {
     function cacheOwner(event){
       if(!launcher||launcher.isDestroyed()||event.sender!==launcher.webContents)throw Error('请从启动器管理缓存');
       if(clearing)throw Error('请等待缓存清理完成');
+      if(launching)throw Error('请等待游戏启动完成');
     }
     handle('clear-video-cache',event=>{
       cacheOwner(event);
@@ -1030,9 +1031,13 @@ function start({ app, paths, settings, resource }) {
   function launchAutomation(launch) {
     automationQueue = automationQueue.then(async () => {
       await automationReady;
-      await easyplusplus.openGame({
+      if(clearing)throw Error('正在清理缓存，请稍后启动游戏');
+      launching=true;
+      try {
+        await easyplusplus.openGame({
         games, speed, settings, qualityControllers, updateRenderConfig, broadcast, sendSpeeds, createGame, launcher
-      });
+        });
+      } finally { launching=false; }
       easyplusplus.complete(launch, { success: true, pid: process.pid });
       log('Easy++：高画质、自适应、标签页单独变速已设置，游戏窗口已最大化');
     }).catch(error => {
@@ -1117,7 +1122,10 @@ function start({ app, paths, settings, resource }) {
     tray = new Tray(systemIcons.path(true));
     systemIcons.setTray(tray);
     tray.setToolTip('EasyLauncher');
-    trayMenu = require('./tray-menu')({ tray, screen, colors, openLauncher:() => showLauncher(), newGame:() => createGame(), quit:() => app.quit() });
+    trayMenu = require('./tray-menu')({ tray, screen, colors, openLauncher:() => showLauncher(), newGame:() => {
+      try { createGame(); }
+      catch(error) { dialog.showErrorBox('暂时无法新建游戏窗口',error.message); }
+    }, quit:() => app.quit() });
     app.once('will-quit', () => trayMenu.destroy());
     const launch = easyplusplus.request(process.argv);
     if (launch) await launchAutomation(launch);
