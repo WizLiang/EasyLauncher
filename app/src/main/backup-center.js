@@ -6,7 +6,7 @@ const {Accounts} = require('./accounts');
 const {normalizeUin} = require('./credentials');
 const {migrationBackup,MAX_BACKUP_SIZE} = require('./vault');
 
-function list(vault, dailyOnly=false) {
+function list(vault, dailyOnly=false, warnings=new Set()) {
   const prefix = path.basename(vault.file)+'.before-';
   const entries = [];
   for (const file of fs.readdirSync(path.dirname(vault.file))) {
@@ -17,12 +17,16 @@ function list(vault, dailyOnly=false) {
     try {
       const file = vault.file+'.before-'+name;
       const stat = fs.lstatSync(file);
-      if (!stat.isFile() || stat.nlink !== 1 || stat.size > MAX_BACKUP_SIZE) continue;
+      if (!stat.isFile() || stat.nlink !== 1) continue;
+      if (stat.size > MAX_BACKUP_SIZE) {
+        warnings.add('存在超过 16 MiB 的备份，无法在此恢复。请保留原文件。');
+        continue;
+      }
       const raw = vault.readEncrypted(file);
       if (/^(daily|manual)-/.test(name) && raw?.format!=='account-migration-backup') continue;
       new Accounts({write(){}},migrationBackup(raw).data);
       entries.push({name,time:stat.mtimeMs});
-    } catch { continue; }
+    } catch { warnings.add('有备份无法读取，已保留原文件。'); continue; }
   }
   return entries.sort((a,b)=>b.time-a.time);
 }

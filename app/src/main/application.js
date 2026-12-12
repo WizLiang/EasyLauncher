@@ -38,6 +38,7 @@ function start({ app, paths, settings, resource }) {
   const merchantPotions = require('./merchant-potion-preferences').merchantPotionPreferences(path.join(paths.root, 'merchant-potions.json'));
   const renderer = name => path.join(__dirname, '../renderer', name);
   const preload = path.join(__dirname, '../preload/bridge.js');
+  let backupWarning = '';
   let launcher = null, tray = null, trayMenu = null, accounts, speed, scheduler, videoCache, requestRouter;
   function publishAudioSetting(key, value) {
     if (key === 'audioVolume') {
@@ -445,7 +446,9 @@ function start({ app, paths, settings, resource }) {
         changed();
         return count;
       } else if (action !== 'list') throw Error('未知备份操作');
-      return center.list(accounts.vault);
+      const warnings = new Set(backupWarning ? [backupWarning] : []);
+      const rows = center.list(accounts.vault,false,warnings);
+      return { rows, warning:[...warnings].join(' ') };
     });
     handle('open-data', () => shell.openPath(paths.root));
     handle('open-install-directory', () => shell.openPath(path.dirname(process.execPath)));
@@ -1011,7 +1014,10 @@ function start({ app, paths, settings, resource }) {
       dialog.showMessageBoxSync({ type: 'warning', message: '无法检查历史账号迁移备份', detail: '旧备份可能仍包含登录凭证或密码，请妥善保管。' });
     }
     try { require('./backup-center').daily(accounts); }
-    catch (_) { log('账号卡自动备份或清理未全部完成'); }
+    catch (_) {
+      backupWarning = '本次启动的自动备份或清理未完成，请核对备份日期。';
+      log(backupWarning);
+    }
     await officialSessions.drain();
     publishCards();
     speed = new SpeedControl(app, resource, paths.temp, log);

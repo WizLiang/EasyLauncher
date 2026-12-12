@@ -210,9 +210,12 @@ async function manageBackup(action,name) {
       if (result!==null) status.textContent='已补回 '+result+' 个角色';
       return;
     }
-    status.textContent=action==='create'?'备份已保存':result.length?'本机备份':'暂无备份';
+    const warning=document.getElementById('backupWarning');
+    warning.textContent=result.warning;
+    warning.hidden=!result.warning;
+    status.textContent=action==='create'?'备份已保存':result.rows.length?'本机备份':'暂无可恢复备份';
     history.textContent='';
-    for (const row of result) {
+    for (const row of result.rows) {
       const button=document.createElement('button');
       button.type='button';
       const label=row.name.startsWith('daily-')?'自动':row.name.startsWith('manual-')?'手动':'迁移';

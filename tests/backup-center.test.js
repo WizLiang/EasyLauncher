@@ -66,5 +66,7 @@ test('panel size limits do not block legacy migration or sanitization',t=>{
   assert.equal(vault.sanitizeMigrationBackups().sanitized,1);
   assert.equal(vault.readEncrypted(legacy).data[0].qqPwd,undefined);
   assert.equal(new Accounts(vault).items.length,1);
-  assert.equal(center.list(vault).length,0);
+  const warnings=new Set();
+  assert.equal(center.list(vault,false,warnings).length,0);
+  assert.match([...warnings].join(''),/16 MiB/);
 });
