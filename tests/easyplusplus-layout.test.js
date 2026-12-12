@@ -73,3 +73,18 @@ test('Easy++ respects minimal quality on reuse and keeps the original preference
   settings.set('minimalBattle', false);
   assert.equal(settings.display('flashQuality'),'medium');
 });
+
+test('Easy++ rejects a failed main frame and releases all startup listeners',async()=>{
+  const win=gameWindow();
+  win.webContents.isLoading=()=>true;
+  const opening=easyplusplus.openGame({games:new Set([win]),speed:{async setMode(){}},
+    settings:{get(){},set(){},display(){}},qualityControllers:new Map(),broadcast(){},sendSpeeds(){},updateRenderConfig(){}});
+  await Promise.resolve();
+  win.webContents.emit('did-fail-load',{},-2,'','',false);
+  assert.equal(win.listenerCount('closed'),1);
+  win.webContents.emit('did-fail-load',{},-2,'','',true);
+  await assert.rejects(opening,/加载失败/);
+  assert.equal(win.listenerCount('closed'),0);
+  assert.equal(win.webContents.listenerCount('did-finish-load'),0);
+  assert.equal(win.webContents.listenerCount('did-fail-load'),0);
+});

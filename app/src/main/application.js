@@ -478,6 +478,8 @@ function start({ app, paths, settings, resource }) {
     });
     handle('quit', () => app.quit());
     handle('set-setting', async (_event, key, value) => {
+      if(key==='diskCacheMiB' && (!launcher||launcher.isDestroyed()||_event.sender!==launcher.webContents))
+        throw Error('请从启动器调整缓存上限');
       if(key==='speedMode') {
         const previous=settings.get(key); settings.set(key,value);
         try { await speed.setMode(value); } catch(error) {settings.set(key,previous);throw error;}
@@ -823,10 +825,10 @@ function start({ app, paths, settings, resource }) {
       if (choice.canceled || !choice.filePaths.length) return null;
       return videoCache.importArchive(choice.filePaths[0]);
     });
-    function cacheOwner(event){
+    function cacheOwner(event,inspect=false){
       if(!launcher||launcher.isDestroyed()||event.sender!==launcher.webContents)throw Error('请从启动器管理缓存');
       if(clearing)throw Error('请等待缓存清理完成');
-      if(launching)throw Error('请等待游戏启动完成');
+      if(launching&&!inspect)throw Error('请等待游戏启动完成');
     }
     handle('clear-video-cache',event=>{
       cacheOwner(event);
@@ -836,7 +838,7 @@ function start({ app, paths, settings, resource }) {
       return true;
     });
     handle('clear-cache',async(event,mode='web')=>{
-      cacheOwner(event);
+      cacheOwner(event,mode==='inspect');
       if(!['inspect','web','legacy'].includes(mode))throw Error('缓存操作无效');
       const inspect=mode==='inspect';
       if(!inspect&&games.size)throw Error('请先关闭所有游戏窗口，再清理缓存');
@@ -1044,7 +1046,6 @@ function start({ app, paths, settings, resource }) {
       await automationReady;
       if(clearing){
         const message='正在清理缓存，请在清理结束后重新启动 Easy++。';
-        if(!launch.receipt)dialog.showErrorBox('暂时无法启动 Easy++',message);
         throw Error(message);
       }
       launching=true;
@@ -1057,6 +1058,7 @@ function start({ app, paths, settings, resource }) {
       log('Easy++：高画质、自适应、标签页单独变速已设置，游戏窗口已最大化');
     }).catch(error => {
       log('Easy++ 自动启动失败：' + error.message);
+      if(!launch.receipt && !quitting)dialog.showErrorBox('暂时无法启动 Easy++',error.message);
       try { easyplusplus.complete(launch, { success: false, error: error.message }); }
       catch (writeError) { log('Easy++ 启动结果写入失败：' + writeError.message); }
     });
