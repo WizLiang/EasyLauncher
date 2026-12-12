@@ -299,7 +299,10 @@ function start({ app, paths, settings, resource }) {
       };
       guest.on('plugin-crashed',()=>{scheduleActiveFlash();reportCrash('plugin');});
       guest.on('render-process-gone',(_event,details)=>{
-        if(details.reason!=='clean-exit')reportCrash('renderer');
+        if(details.reason!=='clean-exit'){
+          diagnostic.record('renderer',details.exitCode);
+          reportCrash('renderer');
+        }
       });
       qualityControllers.set(guest, new FlashQuality(guest, settings.display('flashQuality'), log, settings.get('flashRenderMode')));
       renderScales.set(guest,new GameRenderScale(guest,log,easyplusplus.usesLayout(win)||settings.get('renderWidth')==='auto',settings.get('gameRenderDensity')));
@@ -377,7 +380,6 @@ function start({ app, paths, settings, resource }) {
         }
       });
       guest.on('render-process-gone', (_event, details) => {
-        diagnostic.record('renderer',details.exitCode);
         log(`游戏标签 ${guest.id}：渲染进程退出 ${details.reason} (${details.exitCode})`);
         scheduleActiveFlash();
       });
