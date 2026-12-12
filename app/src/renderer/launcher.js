@@ -202,7 +202,7 @@ initialize().catch(showError);
 
 document.getElementById('diagnostics').onclick=async()=>{
   const status=document.getElementById('diagnosticStatus');
-  try{status.textContent=await api.invoke('export-diagnostics')?'诊断信息已保存到本机':'';}
+  try{status.textContent=await api.invoke('export-diagnostics')?'诊断信息已保存到所选位置':'';}
   catch(error){showError(error,status);}
 };
 async function manageBackup(action,name) {

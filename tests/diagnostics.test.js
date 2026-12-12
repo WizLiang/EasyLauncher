@@ -25,4 +25,6 @@ test('preview before local save, cancellation and no overwrite',async t=>{
  response=1;
  assert.equal(await exportReport(dialog,win,'{}'),true);
  await assert.rejects(exportReport(dialog,win,'{}'),/新的文件名/);
+ assert.deepEqual(fs.readdirSync(dir),['report.json']);
+ assert.equal(fs.readFileSync(filePath,'utf8'),'{}\n');
 });

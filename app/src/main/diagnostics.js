@@ -33,7 +33,7 @@ function diagnostics(){
 }
 async function exportReport(dialog,win,content){
   const confirm=await dialog.showMessageBox(win,{title:'预览脱敏诊断信息',type:'info',
-    message:'仅保存以下信息到本机，不会自动上传。',detail:content,
+    message:'仅保存以下信息到所选位置。请选择私人目录，避免共享或同步文件夹。',detail:content,
     buttons:['取消','选择保存位置'],defaultId:0,cancelId:0});
   if(confirm.response!==1 || win.isDestroyed())return false;
   const result=await dialog.showSaveDialog(win,{title:'保存诊断信息',
@@ -41,8 +41,15 @@ async function exportReport(dialog,win,content){
     filters:[{name:'JSON',extensions:['json']}]});
   if(result.canceled || !result.filePath || win.isDestroyed())return false;
   if(path.extname(result.filePath).toLowerCase()!=='.json')throw Error('请选择 .json 文件名');
-  try{await fs.promises.writeFile(result.filePath,content+'\n',{flag:'wx',mode:0o600});}
-  catch{throw Error('无法保存，请使用新的文件名并检查目录权限');}
+  const tmp=result.filePath+'.'+randomBytes(12).toString('hex')+'.tmp';
+  let handle;
+  try{
+    handle=await fs.promises.open(tmp,'wx',0o600);
+    try{await handle.writeFile(content+'\n');await handle.sync();}
+    finally{await handle.close();}
+    await fs.promises.link(tmp,result.filePath);
+  }catch{throw Error('无法保存，请在支持硬链接的本地目录中使用新的文件名');}
+  finally{if(handle)await fs.promises.unlink(tmp).catch(()=>{});}
   return true;
 }
 module.exports={diagnostics,exportReport};
