@@ -515,7 +515,7 @@ function start({ app, paths, settings, resource }) {
       if (key === 'fragmentDetails' || key === 'skillTooltipScroll' || key === 'combatChangeDetails' || key === 'gameFrameRate' || key === 'minimalBattle') {
         for (const controller of visibilityControllers.values()) controller.updateDisplaySettings();
       }
-      if (key === 'autoFairyActivity') for (const controller of visibilityControllers.values()) controller.updateFairyActivity();
+      if (key === 'autoFairyActivity') activities.refreshDefaults();
       if (key === 'autoOnlineGifts') for (const controller of visibilityControllers.values()) controller.updateOnlineGifts();
       if (key === 'autoFestivalGifts' && !value) for (const controller of visibilityControllers.values()) controller.festivalGifts.stop();
       if (key === 'recordPotionGains') {

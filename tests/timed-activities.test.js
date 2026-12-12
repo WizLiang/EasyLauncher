@@ -39,3 +39,20 @@ test('same tab isolates completed windows and withdraws stale reminders on role 
  assert.equal(a.state(c).windows.arena.finished,true);
  a.release(c);
 });
+
+test('live legacy changes reach only inherited roles and saving a reminder preserves pending signup',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'timed-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ let enabled=true,stops=0;
+ const a=new Activities(path.join(dir,'activities.json'),()=>enabled);
+ const c={fairyActivity:{stop(){stops++;}},hasAuthenticatedPlayer:()=>true,updateFairyActivity(){}};
+ a.bind(c,'1:1',()=>{});
+ enabled=false;a.refreshDefaults();
+ assert.equal(c.fairyActivityEnabled(),false);
+ const before=stops, state=a.state(c);
+ state.value.war='19:30';
+ a.state(c,state);
+ enabled=true;a.refreshDefaults();
+ assert.equal(c.fairyActivityEnabled(),false);
+ assert.equal(stops,before);
+ a.release(c);
+});
