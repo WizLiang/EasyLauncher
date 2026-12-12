@@ -221,16 +221,18 @@ class DailyQueue {
   if(!success && !skipped){this.active=false;this.summary='队列已中止：'+task.label;this.add('后续任务未执行，请检查后重新运行','error');return;}
   this.schedule(()=>this.next(epoch),0);
  }
+ settleBeforeStop(){
+  if(!this.current || this.results[this.current.type]!=='running')return;
+  const service=this.services[KEYS[this.current.type]];
+  if(!Number.isFinite(service?.finishedAt) || service.active || service.state().stopping)return;
+  this.clock.clearTimeout(this.timer);
+  this.observe(this.epoch);
+ }
  interrupted(){
   if(!this.active)return this.stop();
   if(this.current && this.profile){
-   const service=this.services[KEYS[this.current.type]];
    const {store,key}=this.profile;
-   // A service may have settled between polls. Never start the next task here.
-   if(Number.isFinite(service.finishedAt) && !service.active && !service.state().stopping){
-    this.clock.clearTimeout(this.timer);
-    this.observe(this.epoch);
-   }
+   this.settleBeforeStop();
    if(this.results[this.current.type]!=='success'){
     if(!store.interrupted)store.interrupted=new Map();
     store.interrupted.set(key,{type:this.current.type,day:this.day()});
@@ -240,6 +242,8 @@ class DailyQueue {
  }
  stop(reason='已停止任务队列'){
   if(this.stopping)return this.stopWork;
+  if(!this.active)return Promise.resolve(this.state());
+  this.settleBeforeStop();
   if(!this.active)return Promise.resolve(this.state());
   this.active=false;this.stopping=true;this.epoch++;this.clock.clearTimeout(this.timer);this.timer=null;
   const current=this.current;this.summary='正在停止';this.revision++;

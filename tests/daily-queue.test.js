@@ -238,3 +238,17 @@ test('completed survival retry cannot be stopped or dispatched twice before next
  assert.throws(()=>q.start(undefined,undefined,true),/没有可重试/);
  assert.equal(starts,1);
 });
+
+test('stop observes settled fixed rounds before the next retry poll',async()=>{
+ const {ROUNDS_DONE}=require('../app/src/main/team-dungeon');
+ let completed=0;
+ const service={active:false,finishedAt:123,state:()=>({active:false,summary:ROUNDS_DONE})};
+ const q=new DailyQueue({teamDungeon:service},{now:()=>123,setTimeout(){},clearTimeout(){}});
+ q.profile={key:'role',store:{readProfile:()=>q.profileData,markCompleted:()=>completed++}};
+ q.current={type:'team-dungeon',enabled:true,options:{rounds:5}};
+ q.items=[q.current];q.active=true;q.retry=true;q.results['team-dungeon']='running';
+ await q.stop();
+ assert.equal(completed,1);
+ assert.equal(q.results['team-dungeon'],'success');
+ assert.equal(q.report().retryable,0);
+});
