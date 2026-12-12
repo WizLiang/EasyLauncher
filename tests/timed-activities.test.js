@@ -56,3 +56,36 @@ test('older reminders stay daily, manual count expires and invalid days are reje
  assert.throws(()=>validate({...current,beastCount:3}),/次数/);
  for(const beastDays of [[],[1,1],[9],['1'],null])assert.throws(()=>validate({...old,beastDays}),/星期/);
 });
+test('live legacy changes reach only inherited roles and saving a reminder preserves pending signup',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'timed-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ let enabled=true,stops=0;
+ const a=new Activities(path.join(dir,'activities.json'),()=>enabled);
+ const c={fairyActivity:{stop(){stops++;}},hasAuthenticatedPlayer:()=>true,updateFairyActivity(){}};
+ a.bind(c,'1:1',()=>{});
+ t.after(()=>a.release(c));
+ enabled=false;a.refreshDefaults();
+ assert.equal(c.fairyActivityEnabled(),false);
+ const before=stops, state=a.state(c);
+ state.value.war='19:30';
+ a.state(c,state);
+ enabled=true;a.refreshDefaults();
+ assert.equal(c.fairyActivityEnabled(),false);
+ assert.equal(stops,before);
+ a.release(c);
+});
+
+test('editing the other activity does not cancel a signup in progress',t=>{
+ const old=Date.now;
+ t.after(()=>{Date.now=old;});
+ Date.now=()=>Date.parse('2026-12-12T07:36:00Z');
+ const a=new Activities('',()=>true);
+ const c={fairyActivity:{active:true,stop(){this.request=null;}},updateFairyActivity(){}};
+ const binding={};
+ a.apply(c,binding,a.read('1:1'));
+ c.fairyActivity.request='pending';
+ a.apply(c,binding,{...binding.value,battlefield:false});
+ assert.equal(c.fairyActivity.request,'pending');
+ assert.equal(c.fairyActivity.allowed('battlefield'),false);
+ a.apply(c,binding,{...binding.value,arena:false});
+ assert.equal(c.fairyActivity.request,null);
+});

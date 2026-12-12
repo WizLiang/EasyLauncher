@@ -92,15 +92,17 @@
     const reminders=document.createElement('div');
     reminders.className='activity-reminders';
     document.body.appendChild(reminders);
+    function clearActivityReminders(id){
+      for(const item of Array.from(reminders.children))if(item.dataset.guest===String(id))item.remove();
+    }
     window.easyIPC.on('activity-reminder',(_event,id,label)=>{
-      if(!label){
-        for(const item of Array.from(reminders.children))if(item.dataset.guest===String(id))item.remove();
-        return;
-      }
+      if(!label)return clearActivityReminders(id);
+      const tab=tabs.find(item=>guestIdFor(item)===id);
+      if(!tab)return;
       const toast=document.createElement('button');
       toast.className='activity-toast';
       toast.dataset.guest=String(id);
-      toast.textContent=(activeGuestId()===id?'当前标签':'后台标签')+' · '+label+' 到提醒时间了　×';
+      toast.textContent=(tab.name||'标签 '+id)+' · '+label+' 到提醒时间了　×';
       toast.onclick=()=>toast.remove();
       reminders.appendChild(toast);
       setTimeout(()=>toast.remove(),15000);
@@ -615,6 +617,7 @@
       if (idx === -1) return;
 
       const tab = tabs[idx];
+      clearActivityReminders(guestIdFor(tab));
       tab.recovery?.dispose();
       clearTimeout(tab._loadTimer);
       clearTimeout(tab._viewportLoadTimer);

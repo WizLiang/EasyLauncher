@@ -68,12 +68,24 @@ class Activities{
   controller.fairyActivityEnabled=()=>false;
   controller.fairyActivity.stop();
  }
+ refreshDefaults(){
+  for(const [controller,binding] of this.bindings){
+   if(this.roles && !Object.prototype.hasOwnProperty.call(this.roles,binding.key))
+    this.apply(controller,binding,this.read(binding.key));
+  }
+ }
  apply(controller,binding,value){
   binding.token=randomBytes(16).toString('hex');
-  controller.fairyActivity.stop();
-  controller.fairyActivity.allowed=kind=>value[kind];
-  controller.fairyActivityEnabled=()=>value.battlefield||value.arena;
-  controller.updateFairyActivity();
+  const previous=binding.value;
+  binding.value=value;
+  if(!previous||previous.battlefield!==value.battlefield||previous.arena!==value.arena){
+   const current=activityWindow(Date.now());
+   const keep=current.active && previous?.[current.kind] && value[current.kind] && controller.fairyActivity.active;
+   if(!keep)controller.fairyActivity.stop();
+   controller.fairyActivity.allowed=kind=>value[kind];
+   controller.fairyActivityEnabled=()=>value.battlefield||value.arena;
+   controller.updateFairyActivity();
+  }
   const arm=()=>{
    clearTimeout(binding.timer);
    const now=Date.now();

@@ -515,7 +515,7 @@ function start({ app, paths, settings, resource }) {
       if (key === 'fragmentDetails' || key === 'skillTooltipScroll' || key === 'combatChangeDetails' || key === 'gameFrameRate' || key === 'minimalBattle') {
         for (const controller of visibilityControllers.values()) controller.updateDisplaySettings();
       }
-      if (key === 'autoFairyActivity') for (const controller of visibilityControllers.values()) controller.updateFairyActivity();
+      if (key === 'autoFairyActivity') activities.refreshDefaults();
       if (key === 'autoOnlineGifts') for (const controller of visibilityControllers.values()) controller.updateOnlineGifts();
       if (key === 'autoFestivalGifts' && !value) for (const controller of visibilityControllers.values()) controller.festivalGifts.stop();
       if (key === 'recordPotionGains') {
@@ -690,7 +690,18 @@ function start({ app, paths, settings, resource }) {
       if (action === 'stop') return queue.stop();
       if (!controller.hasAuthenticatedPlayer()) throw new Error('请先进入游戏');
       requireMeowIdle(controller);
-      return queue.start(payload?.expectedId,payload?.expectedRevision);
+      if(payload?.retry===true){
+        queue.checkSelection(payload.expectedId,payload.expectedRevision);
+        if(!queue.report().retryable || queue.active || queue.stopping)throw Error('没有可重试的任务');
+        const revision=queue.revision,profile=queue.profile;
+        const answer=await dialog.showMessageBox(win,{type:'question',buttons:['取消','仅重试失败任务'],cancelId:0,defaultId:0,
+          message:'仅重新执行失败任务？',detail:'已消耗的资源不会返还，固定场次会从头开始。仍遵守今日跳过设置，不会启动托管。'});
+        if(answer.response!==1)return queue.state();
+        if(guest.isDestroyed() || queue.profile!==profile || profile.store.interrupted?.get(profile.key)?.day===queue.day() || queue.revision!==revision || !settings.get('dailyTasks') || !controller.hasAuthenticatedPlayer())
+          throw Error('角色或队列已变化，请重试');
+        requireMeowIdle(controller);
+      }
+      return queue.start(payload?.expectedId,payload?.expectedRevision,payload?.retry===true);
     });
     handle('meow-quiz', async (event, action, id) => {
       const win = BrowserWindow.fromWebContents(event.sender);
