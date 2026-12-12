@@ -3,18 +3,27 @@ window.createLaunchBatch = function({lookup,open,loading,render,clock=window}){
   let job;
   function show(){
     const {index,items,opened,paused}=job;
-    render({remaining:items.length-index,opened,skipped:index-opened,paused,failed:job.failed});
+    render({remaining:items.length-index,opened,skipped:index-opened,paused,failed:job.failed,blocked:job.blocked});
   }
   function schedule(ms){
     clock.clearTimeout(job.timer);
     job.timer=clock.setTimeout(step,ms);
+  }
+  function waiting(run){
+    if(loading()<run.limit){run.since=null;return false;}
+    const now=clock.Date.now();
+    if(run.since==null)run.since=now;
+    if(now-run.since>=30000){
+      run.blocked=true;run.paused=true;show();
+    }else schedule(400);
+    return true;
   }
   async function step(){
     const run=job;
     if(!run || run.paused || run.busy)return;
     const wait=run.next-clock.Date.now();
     if(wait>0)return schedule(wait);
-    if(loading()>=run.limit)return schedule(400);
+    if(waiting(run))return;
     run.busy=true;
     const item=run.items[run.index];
     let card;
@@ -26,7 +35,7 @@ window.createLaunchBatch = function({lookup,open,loading,render,clock=window}){
     if(run!==job)return;
     run.busy=false;
     if(run.paused)return;
-    if(loading()>=run.limit)return schedule(400);
+    if(waiting(run))return;
     let opened=false;
     if(card && !card.pending && card.qq===item.qq && card.zoneId===item.zoneId)opened=!!open(card);
     run.index++;
@@ -42,7 +51,7 @@ window.createLaunchBatch = function({lookup,open,loading,render,clock=window}){
       job={items,group,interval,limit,opened:0,index:0,next:0,paused:false};
       show();step();
     },
-    pause(){if(job){job.paused=!job.paused;job.failed=false;show();if(!job.paused)step();}},
+    pause(){if(job){job.paused=!job.paused;job.failed=false;job.blocked=false;job.since=null;show();if(!job.paused)step();}},
     cancel(){if(job)clock.clearTimeout(job.timer);job=null;render(null);}
   };
 };

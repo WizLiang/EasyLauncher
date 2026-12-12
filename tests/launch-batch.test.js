@@ -33,3 +33,14 @@ test('lookup failure keeps the item pending until explicit retry',async()=>{
  fail=false;batch.pause();await new Promise(r=>setImmediate(r));
  assert.equal(last.opened,1);
 });
+
+test('a stalled entry pauses the batch without opening another tab',async()=>{
+ let time=0,tick,last;
+ const batch=window.createLaunchBatch({clock:{Date:{now:()=>time},clearTimeout(){},setTimeout:f=>{tick=f;}},
+  loading:()=>1,render:s=>{last=s;},lookup:()=>assert.fail()});
+ batch.start([{id:1}],null,3000,1);
+ time=30001;await tick();
+ assert.equal(last.blocked,true);
+ assert.equal(last.paused,true);
+ assert.equal(last.remaining,1);
+});

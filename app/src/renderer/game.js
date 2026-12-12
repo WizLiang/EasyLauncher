@@ -993,13 +993,13 @@
       lookup:(id,group)=>ipcRenderer.invoke('batch-card',id,group),
       loading:()=>tabs.filter(t=>!t._entranceReady && !t._chooseLogin && (!!t._webview || !t._loadError || !!t._preparing)).length,
       open:card=>{
-        if(window.EasyAccountCards.findTab(tabs,card) || tabs.some(t=>!t._revoked && !t._chooseLogin && !t._loadError && !t._identity && t._account?.id===card.id && t._account.zoneId===card.zoneId))return false;
+        if(window.EasyAccountCards.findTab(tabs,card))return false;
         return addTab(accountTabName(card),card);
       },
       render:state=>{
         progress.hidden=!state;
         if(!state)return;
-        progress.firstElementChild.textContent=(state.failed?'查询失败，继续可重试。':'')+'已开 '+state.opened+' · 跳过 '+state.skipped+' · 等待 '+state.remaining;
+        progress.firstElementChild.textContent=(state.failed?'查询失败，继续可重试。':state.blocked?'入口加载超过 30 秒，检查或关闭卡住的标签后点继续。':'')+'已开 '+state.opened+' · 跳过 '+state.skipped+' · 等待 '+state.remaining;
         pauseBatch.hidden=!state.remaining;
         pauseBatch.textContent=state.paused?'继续':'暂停';
         cancelBatch.textContent=state.remaining?'取消剩余':'收起';
