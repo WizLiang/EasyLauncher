@@ -64,7 +64,9 @@ class Activities{
   const previous=binding.value;
   binding.value=value;
   if(!previous||previous.battlefield!==value.battlefield||previous.arena!==value.arena){
-   controller.fairyActivity.stop();
+   const current=activityWindow(Date.now());
+   const keep=current.active && previous?.[current.kind] && value[current.kind] && controller.fairyActivity.active;
+   if(!keep)controller.fairyActivity.stop();
    controller.fairyActivity.allowed=kind=>value[kind];
    controller.fairyActivityEnabled=()=>value.battlefield||value.arena;
    controller.updateFairyActivity();
