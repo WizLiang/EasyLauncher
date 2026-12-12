@@ -1057,6 +1057,18 @@
       category.focus();
     }
 
+    function showWeeklyPower(card) {
+      const sample = window.EasyWeeklyPower.current(card?.weeklyPower);
+      if (!sample) return;
+      const message = (card.zoneName || card.zoneId + '区') + ' · 自动识别记录\n' +
+        '本周最高 ' + (sample.peak || '未记录') + '，上周最高 ' + (sample.previous || '未记录') +
+        '\n清除这两周的记录？开启自动记录时会继续采样。';
+      if (window.confirm(message)) {
+        ipcRenderer.invoke('clear-weekly-power', card.id, card.zoneId, sample.week)
+          .catch(error => window.alert(error.message || '清除失败'));
+      }
+    }
+
     function showGroupNameModal(action, groupId) {
       const title = action === 'create' ? '新增分组' : '更改分组名';
       const modal = document.createElement('div');
@@ -1324,6 +1336,11 @@
     document.getElementById('account-sidebar-list').addEventListener('click', (e) => {
       const target = e.target;
 
+      const powerButton = target.closest('[data-power-id]');
+      if (powerButton) {
+        showWeeklyPower(accounts.find(card => card.id === powerButton.dataset.powerId));
+        return;
+      }
       if (target.classList.contains('open') || target.closest('.open')) {
         const btn = target.classList.contains('open') ? target : target.closest('.open');
         const accountId = btn.dataset.openId;
