@@ -656,6 +656,7 @@ function start({ app, paths, settings, resource }) {
       if(copyActions.includes(action)){
         if(guest.isDestroyed() || !controller.hasAuthenticatedPlayer())throw Error('请先进入角色');
         if(action==='copy' || action==='remove'){
+          const sourceProfile=queue.profileData;
           const {targets,templates}=require('./daily-copy')(queue,accounts,[], 'targets',payload);
           const clean=value=>String(value).replace(/[\r\n\t\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,' ');
           const template=templates.find(t=>t.id===payload?.template);
@@ -670,14 +671,21 @@ function start({ app, paths, settings, resource }) {
             const names=targets.filter(t=>selected.has(t.token)).map(t=>clean(t.group)+' · '+clean(t.label));
             if(names.length!==selected.size)throw Error('目标已变化，请重新选择');
             message='为 '+names.length+' 个角色'+(payload.overwrite?'覆盖当前配置？':'新增配置？');
-            detail=(payload.overwrite?'原当前配置会被替换。':'已有配置保持不变。')+'\n'+names.join('\n');
+            const source=payload.template?template:sourceProfile.configurations.find(c=>c.id===sourceProfile.activeId);
+            if(!source)throw Error('来源已变化，请重新选择');
+            detail=(payload.template?'共享模板':'当前配置')+'「'+clean(source.name)+'」\n'+(payload.overwrite?'原当前配置会被替换。':'已有配置保持不变。')+'\n'+names.join('\n');
           }
           const result=await dialog.showMessageBox(win,{type:'question',buttons:['取消',action==='copy'?'确认复制':'删除模板'],
             defaultId:0,cancelId:0,message,detail});
           if(result.response!==1)return '已取消';
+          if(queue.profileData!==sourceProfile)throw Error('来源已变化，请重新选择');
           if(guest.isDestroyed() || !controller.hasAuthenticatedPlayer() || !settings.get('dailyTasks'))throw Error('角色状态已变化');
         }
-        return require('./daily-copy')(queue,accounts,visibilityControllers.values(),action,payload);
+        const outcome=require('./daily-copy')(queue,accounts,visibilityControllers.values(),action,payload);
+        if(action==='copy' && !win.isDestroyed()){
+          dialog.showMessageBox(win,{type:'info',message:outcome,detail:'配置已保存。可在目标角色中查看，无需重复复制。'}).catch(()=>{});
+        }
+        return outcome;
       }
       if (configurationActions.includes(action)) return queue.configure(action,payload || {});
       if (action === 'save') return queue.save(payload?.items,payload?.trustAfter,payload?.expectedId,payload?.expectedRevision,payload?.skipDone);
