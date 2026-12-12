@@ -23,6 +23,7 @@ receive.add('easyplusplus-command');
 invoke.add('open-project-releases');
 invoke.add('open-udon-wiki');
 invoke.add('check-for-update');
+invoke.add('clear-weekly-power');
 invoke.add('update-account-group');
 invoke.add('reorder-account-group-cards');
 invoke.add('account-context-menu');
