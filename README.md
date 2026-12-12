@@ -112,7 +112,7 @@ wine EasyLauncher.exe
 
 也欢迎直接[提交 PR](https://github.com/WizLiang/EasyLauncher/pulls) 一起维护。构建和测试方法见[开发指南](docs/development.md)。
 
-通常每周发布一版，具体时间视改动和测试进度而定。如果 EasyLauncher 帮到了你，欢迎给[仓库](https://github.com/WizLiang/EasyLauncher)点个 ⭐ Star！
+通常每周发布一版，具体时间视改动和测试进度而定。欢迎给[仓库](https://github.com/WizLiang/EasyLauncher)点个 ⭐ Star！
 
 ## 项目声明与使用须知
 
