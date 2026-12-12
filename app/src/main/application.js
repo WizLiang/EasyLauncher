@@ -244,7 +244,11 @@ function start({ app, paths, settings, resource }) {
         if (loginContext.revoked && !win.isDestroyed() && !guest.isDestroyed()) {
           win.webContents.send('game-authenticated', guest.id, null, true);
         }
-        if (!roleActive) return;
+        if (!roleActive) {
+          if (!loginContext.revoked && loginContext.unverified.has(guest) && !win.isDestroyed() && !guest.isDestroyed())
+            win.webContents.send('game-authenticated', guest.id, null, false, true);
+          return;
+        }
         roleActive = false;
         stopPower?.();
         stopPower = null;
@@ -255,7 +259,7 @@ function start({ app, paths, settings, resource }) {
           controller.dailyProfileReady = controller.dailyQueue.unbindProfile();
           controller.dailyProfileReady.catch(() => log('停止旧角色的日常队列失败'));
         }
-        if (!loginContext.revoked && !win.isDestroyed() && !guest.isDestroyed()) win.webContents.send('game-authenticated', guest.id, null);
+        if (!loginContext.revoked && !win.isDestroyed() && !guest.isDestroyed()) win.webContents.send('game-authenticated', guest.id, null, false, loginContext.unverified.has(guest));
       }
       const loginContext = officialSessions.attach(win, guest.session, resetRole);
       if (!loginContext) { guest.destroy(); return; }
@@ -280,6 +284,7 @@ function start({ app, paths, settings, resource }) {
       requestRouter.attach(guest.session);
       guest.once('destroyed', () => {
         set.delete(guest);
+        if (loginContext.unverified.has(guest)) log('角色会话：关闭时尚未确认，撤销记忆');
         officialSessions.release(loginContext, resetRole, guest);
         if (selectedGuests.get(win) === guest.id) selectedGuests.delete(win);
         if (fpsGuests.get(win) === guest) syncFpsMonitor(win);
@@ -299,7 +304,10 @@ function start({ app, paths, settings, resource }) {
         if(queue?.active)queue.interrupted().catch(()=>log('异常退出后停止队列失败'));
         win.webContents.send('guest-crash',guest.id,kind);
       };
-      guest.on('plugin-crashed',()=>{scheduleActiveFlash();reportCrash('plugin');});
+      guest.on('plugin-crashed',()=>{
+        log('游戏标签 '+guest.id+'：插件崩溃，已通知恢复栏');
+        scheduleActiveFlash();reportCrash('plugin');
+      });
       guest.on('render-process-gone',(_event,details)=>{
         if(details.reason!=='clean-exit'){
           diagnostic.record('renderer',details.exitCode);
@@ -346,9 +354,14 @@ function start({ app, paths, settings, resource }) {
       guest.once('destroyed', () => {activities.release(replayController);visibilityControllers.delete(guest);});
       attachLoginMemory(guest, (qq, zone, name, matched) => officialSessions.confirm(loginContext, qq, zone, name, matched, guest), log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && !loginContext.revoked && controller.hasPlayerModel(); },
-        onRoleReset: resetRole,
+        onRoleReset: () => {
+          if (roleActive) log(loginContext.unverified.has(guest) ?
+            '角色会话：等待重新确认' : '角色会话：游戏内页重置');
+          resetRole();
+        },
         onAuthenticated: (qq, zoneId) => {
           roleActive = true;
+          log('角色会话：已确认角色');
           const card = accounts.findZone(qq, zoneId);
           const controller=visibilityControllers.get(guest);
           if(controller){
@@ -964,13 +977,34 @@ function start({ app, paths, settings, resource }) {
       return officialSessions.prepare(win, tabId, card, destination || card, mode, entry, requestSerial);
     });
     on('cancel-account-tab', (event, tabId) => officialSessions.cancel(BrowserWindow.fromWebContents(event.sender), tabId));
+    handle('refresh-game', require('./session-refresh').createRefreshHandler({
+      log,
+      resolve(event, id) {
+        if (event.sender.isDestroyed()) return;
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (!games.has(win) || win.webContents !== event.sender || selectedGuests.get(win) !== id) return;
+        const guest = [...(guests.get(win) || [])].find(item => !item.isDestroyed() && item.id === id);
+        const ctx = guest && loginContexts.get(guest);
+        if (!ctx || ctx.revoked) return;
+        const isReady = () => !ctx.unverified.size && visibilityControllers.get(guest)?.hasAuthenticatedPlayer();
+        return { win, guest, ctx, isReady, authenticated: !!isReady() };
+      },
+      confirm: async win => (await dialog.showMessageBox(win, {
+        type:'question', message:'无法单独刷新当前游戏，是否刷新整个 QQ 游戏大厅？',
+        detail:'重新加载大厅可能需要再次扫码。取消会保留当前页面。',
+        buttons:['取消','刷新大厅'], defaultId:0, cancelId:0
+      })).response === 1
+    }));
     handle('open-official-login', async (event, id, entry) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       const guest = [...(guests.get(win) || [])].find(item => !item.isDestroyed() && item.id === id);
       const ctx = guest && loginContexts.get(guest);
       if (!ctx || ![OFFICIAL, QQGAME].includes(entry)) throw new Error('请先选择游戏标签');
       if (ctx.revoked) throw new Error('此标签的登录已撤销，请关闭标签，从原账号卡重新打开。');
-      if (ctx.remembered) ctx.unverified.add(guest);
+      if (ctx.remembered) {
+        ctx.unverified.add(guest);
+        win.webContents.send('game-authenticated', guest.id, null, false, true);
+      }
       await guest.loadURL(entry);
     });
     handle('clear-login-environment', async (_event, id, zone) => {
