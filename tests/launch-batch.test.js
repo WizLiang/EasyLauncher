@@ -14,9 +14,22 @@ test('batch respects interval, loading slots, changed cards, pause and cancellat
   assert.deepEqual(opened,[1]);
   batch.pause();now=3000;await tick();
   assert.deepEqual(opened,[1]);
-  batch.pause();await Promise.resolve();await tick();
+  batch.pause();await new Promise(r=>setImmediate(r));await tick();
   assert.deepEqual(opened,[1,3]);
   assert.equal(last.skipped,1);
   now=6000;const work=tick();batch.cancel();finish(cards[3]);await work;
   assert.deepEqual(opened,[1,3]);assert.equal(last,null);
+});
+
+test('lookup failure keeps the item pending until explicit retry',async()=>{
+ let last,fail=true;
+ const batch=window.createLaunchBatch({clock:{Date,clearTimeout(){}},loading:()=>0,render:s=>{last=s;},
+  lookup:async()=>{if(fail)throw Error();return {id:1};},open:()=>true});
+ batch.start([{id:1}],null,3000,1);
+ await new Promise(r=>setImmediate(r));
+ assert.equal(last.failed,true);
+ assert.equal(last.remaining,1);
+ assert.throws(()=>batch.start([{}]),/批次/);
+ fail=false;batch.pause();await new Promise(r=>setImmediate(r));
+ assert.equal(last.opened,1);
 });

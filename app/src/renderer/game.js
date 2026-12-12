@@ -230,8 +230,10 @@
       },
       // 启动所有账号
       launchAllAccounts: async function(groupId) {
-        const items=accounts.filter(a=>groupId===undefined || a.groupId===groupId).map(({id,qq,zoneId})=>({id,qq,zoneId}));
-        try { batch.start(items,groupId,...await ipcRenderer.invoke('batch-settings')); }
+        try {
+          const [items,interval,limit]=await ipcRenderer.invoke('batch-settings',groupId);
+          batch.start(items,groupId,interval,limit);
+        }
         catch(error){accountGroupFailure(error);}
       },
       prepareAccount: function(tabId, accountId, targetZone, mode) {
@@ -447,6 +449,7 @@
       watchGameLoad(tab);
       const pending = tab._pendingAccount;
       let plan;
+      tab._preparing=true;
       try { plan = await window.gameAPI.prepareAccount(tab.id, pending?.id, pending?.targetZone, mode); }
       catch (error) {
         if (tabs.includes(tab)) {
@@ -454,6 +457,7 @@
           return;
         }
       }
+      finally {tab._preparing=false;}
       if (!tabs.includes(tab)) { ipcRenderer.send('cancel-account-tab', tab.id); return; }
       if (!plan) { setGameLoadError(tab, '无法准备游戏入口，请关闭此标签后重试。'); return; }
       if (plan.chooseLogin) {
@@ -573,7 +577,7 @@
         index: tabs.length + 1,
         name: name || '窗口' + (tabs.length + 1),
         _webview: null,
-        _openedAt: Date.now(),
+        _entranceReady: false,
         _pendingAccount: account || null,
         _account: account || null,
         _injectTimer: null
@@ -987,15 +991,15 @@
     const [pauseBatch,cancelBatch]=progress.querySelectorAll('button');
     const batch=window.createLaunchBatch({
       lookup:(id,group)=>ipcRenderer.invoke('batch-card',id,group),
-      loading:()=>tabs.filter(t=>!t._entranceReady && !t._chooseLogin && !t._loadError && Date.now()-t._openedAt<30000).length,
+      loading:()=>tabs.filter(t=>!t._entranceReady && !t._chooseLogin && (!!t._webview || !t._loadError || !!t._preparing)).length,
       open:card=>{
-        if(window.EasyAccountCards.findTab(tabs,card) || tabs.some(t=>!t._revoked && !t._loadError && !t._identity && t._account?.id===card.id && t._account.zoneId===card.zoneId))return false;
+        if(window.EasyAccountCards.findTab(tabs,card) || tabs.some(t=>!t._revoked && !t._chooseLogin && !t._loadError && !t._identity && t._account?.id===card.id && t._account.zoneId===card.zoneId))return false;
         return addTab(accountTabName(card),card);
       },
       render:state=>{
         progress.hidden=!state;
         if(!state)return;
-        progress.firstElementChild.textContent='已开 '+state.opened+' · 跳过 '+state.skipped+' · 等待 '+state.remaining;
+        progress.firstElementChild.textContent=(state.failed?'查询失败，继续可重试。':'')+'已开 '+state.opened+' · 跳过 '+state.skipped+' · 等待 '+state.remaining;
         pauseBatch.hidden=!state.remaining;
         pauseBatch.textContent=state.paused?'继续':'暂停';
         cancelBatch.textContent=state.remaining?'取消剩余':'收起';

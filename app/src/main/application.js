@@ -877,7 +877,12 @@ function start({ app, paths, settings, resource }) {
       const a = accounts.pick(payload.accountId, payload.zoneId);
       if (a) event.reply('launch-account', forWindow(event,a));
     });
-    handle('batch-settings', () => [Number(settings.get('batchInterval'))*1000,Number(settings.get('batchLimit'))]);
+    handle('batch-settings', (event,group) => {
+      if(!games.has(BrowserWindow.fromWebContents(event.sender)))throw Error('请在游戏窗口操作');
+      const items=accounts.items.filter(card=>group===undefined || card.groupId===group)
+        .map(({id,qq,zoneId})=>({id,qq,zoneId}));
+      return [items,Number(settings.get('batchInterval'))*1000,Number(settings.get('batchLimit'))];
+    });
     handle('batch-card', (event,id,group) => {
       if(!games.has(BrowserWindow.fromWebContents(event.sender)))return null;
       const card=accounts.pick(id);
