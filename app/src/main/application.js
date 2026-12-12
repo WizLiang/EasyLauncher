@@ -286,7 +286,7 @@ function start({ app, paths, settings, resource }) {
       };
       guest.on('did-frame-finish-load', scheduleActiveFlash);
       guest.on('plugin-crashed', scheduleActiveFlash);
-      qualityControllers.set(guest, new FlashQuality(guest, settings.get('flashQuality'), log, settings.get('flashRenderMode')));
+      qualityControllers.set(guest, new FlashQuality(guest, settings.display('flashQuality'), log, settings.get('flashRenderMode')));
       renderScales.set(guest,new GameRenderScale(guest,log,easyplusplus.usesLayout(win)||settings.get('renderWidth')==='auto',settings.get('gameRenderDensity')));
       guest.once('destroyed',()=>renderScales.delete(guest));
       visibilityControllers.set(guest, new PlayerVisibility(guest, log, {
@@ -300,7 +300,7 @@ function start({ app, paths, settings, resource }) {
         fragmentDetailsEnabled: () => settings.get('fragmentDetails'),
         skillTooltipScrollEnabled: () => settings.get('skillTooltipScroll'),
         combatChangeDetailsEnabled: () => settings.get('combatChangeDetails'),
-        gameFrameRate: () => settings.get('gameFrameRate'),
+        gameFrameRate: () => settings.display('gameFrameRate'),
         onFps: fps => { if (!win.isDestroyed() && fpsGuests.get(win) === guest) win.webContents.send('game-fps', guest.id, fps); },
         fairyActivityEnabled: () => settings.get('autoFairyActivity'),
         onlineGiftsEnabled: () => settings.get('autoOnlineGifts'),
@@ -368,7 +368,7 @@ function start({ app, paths, settings, resource }) {
     });
     win.webContents.once('did-finish-load', () => {
       win.webContents.send('game-info', { game: { name: 'EasyLauncher', url }, development, accounts: accounts.all(), groups: accounts.groups, account:cardView(account),
-        flashQuality: settings.get('flashQuality'), renderWidth:settings.get('renderWidth'), easyPlusPlusMode:easyplusplus.usesLayout(win), tabDisplayMode: settings.get('tabDisplayMode'), shortcuts: settings.get('shortcuts'), operationRecording: settings.get('operationRecording'), dailyTasks: settings.get('dailyTasks'), meowQuizAssist: settings.get('meowQuizAssist'), shopAutoPurchase: settings.get('shopAutoPurchase'), isolateMapPlayers: settings.get('isolateMapPlayers') });
+        flashQuality: settings.display('flashQuality'), renderWidth:settings.get('renderWidth'), easyPlusPlusMode:easyplusplus.usesLayout(win), tabDisplayMode: settings.get('tabDisplayMode'), shortcuts: settings.get('shortcuts'), operationRecording: settings.get('operationRecording'), dailyTasks: settings.get('dailyTasks'), meowQuizAssist: settings.get('meowQuizAssist'), shopAutoPurchase: settings.get('shopAutoPurchase'), isolateMapPlayers: settings.get('isolateMapPlayers') });
       win.webContents.send('theme-update', colors());
       sendSpeeds();
       win.webContents.send('mute-update', settings.get('muted'));
@@ -416,7 +416,7 @@ function start({ app, paths, settings, resource }) {
   function registerIpc() {
     ipcMain.on('get-flash-preload-settings', event => {
       event.returnValue = qualityControllers.has(event.sender)
-        ? { quality: settings.get('flashQuality'), renderMode: settings.get('flashRenderMode') }
+        ? { quality: settings.display('flashQuality'), renderMode: settings.get('flashRenderMode') }
         : null;
     });
     handle('easyplusplus-result', (event, id, result) => {
@@ -458,9 +458,10 @@ function start({ app, paths, settings, resource }) {
       if (key === 'gameRenderDensity') {
         for (const controller of renderScales.values()) controller.setDensity(value);
       }
-      if (key === 'flashQuality') {
-        for (const controller of qualityControllers.values()) controller.set(value);
-        broadcast('flash-quality-update', value);
+      if (key === 'flashQuality' || key === 'minimalBattle') {
+        const quality = settings.display('flashQuality');
+        for (const controller of qualityControllers.values()) controller.set(quality);
+        broadcast('flash-quality-update', quality);
       }
       if (key === 'flashRenderMode') {
         await Promise.all([...qualityControllers.values()].map(controller => controller.setRenderMode(value)));
@@ -470,7 +471,7 @@ function start({ app, paths, settings, resource }) {
         for (const controller of visibilityControllers.values()) syncMapPlayers(controller);
         broadcast('map-players-enabled', value);
       }
-      if (key === 'fragmentDetails' || key === 'skillTooltipScroll' || key === 'combatChangeDetails' || key === 'gameFrameRate') {
+      if (key === 'fragmentDetails' || key === 'skillTooltipScroll' || key === 'combatChangeDetails' || key === 'gameFrameRate' || key === 'minimalBattle') {
         for (const controller of visibilityControllers.values()) controller.updateDisplaySettings();
       }
       if (key === 'autoFairyActivity') for (const controller of visibilityControllers.values()) controller.updateFairyActivity();
@@ -503,6 +504,10 @@ function start({ app, paths, settings, resource }) {
       }
       if (key === 'shopAutoPurchase' || key === 'battleReplayCapture') {
         for (const controller of visibilityControllers.values()) controller.updateFeatureWatches();
+      }
+      if (key === 'minimalBattle' && videoCache) {
+        videoCache.minimal = value;
+        if (value) await videoCache.start();
       }
       if (key === 'h264Cache' && videoCache) {
         videoCache.enabled = value;
@@ -963,7 +968,8 @@ function start({ app, paths, settings, resource }) {
     try {
       videoCache = new VideoCache({ directory: paths.media, resources: resource('videos'), log });
       videoCache.enabled = settings.get('h264Cache');
-      if (videoCache.enabled) await videoCache.start();
+      videoCache.minimal = settings.get('minimalBattle');
+      if (videoCache.enabled || videoCache.minimal) await videoCache.start();
     } catch (_) { log('奥义缓存：预置资源不可用，使用官方原片'); }
     requestRouter = new RequestRouter(videoCache);
     const dpapi = resource('native', 'easy-dpapi.exe');
