@@ -4,7 +4,7 @@ const {DailyPlans}=require('../app/src/main/daily-plans');
 const copy=require('../app/src/main/daily-copy');
 test('batch copy and templates preserve current selection and history, reject stale or busy targets',()=>{
  const store=new DailyPlans('unused');store.persist=()=>{};
- const items=[{type:'escort',enabled:true,options:{},secret:'private'}];
+ const items=[{type:'arena',enabled:true,options:{mode:'ranked'}},{type:'escort',enabled:true,options:{},secret:'private'}];
  const current={activeId:'x',configurations:[{id:'x',name:'A',items,options:{skipDone:true}}]};
  const queue={profile:{store,key:'10001:1'},profileData:current,checkSelection(){}};
  const accounts={items:[1,2,3].map(n=>({id:String(n),qq:'10001',zoneId:String(n),qqPwd:'private'})),groups:[]};
@@ -13,7 +13,11 @@ test('batch copy and templates preserve current selection and history, reject st
  const args={tokens:targets(),overwrite:false};
  assert.throws(()=>call('copy',args,[{dailyQueue:{active:true,profile:{key:'10001:3'}}}]),/运行中/);
  assert.deepEqual(store.plans,{});
+ store.stoppingRoles.set('10001:2',1);
+ assert.throws(()=>call('copy',args),/运行中/);
+ store.stoppingRoles.clear();
  call('copy',args);
+ assert.equal(store.plans['10001:2'].configurations[1].items[0].type,'arena-ranked');
  assert.equal(store.plans['10001:2'].activeId,'default');
  assert.equal(store.plans['10001:3'].configurations.length,2);
  assert.throws(()=>call('copy',args),/变更/);

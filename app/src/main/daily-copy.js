@@ -1,7 +1,7 @@
 'use strict';
 const {normalizeUin}=require('./credentials');
 const {randomBytes,createHash}=require('crypto');
-const catalog=require('../shared/daily-tasks');
+const {restoreItems}=require('./daily-queue');
 const id=()=>randomBytes(12).toString('hex');
 
 function copyPlans(queue,accounts,controllers,action,payload={}){
@@ -31,9 +31,8 @@ function copyPlans(queue,accounts,controllers,action,payload={}){
     store.saveAll(store.plans,templates.filter(t=>t.id!==payload.template));
     return '模板已删除';
   }
-  if(!source.items.length || source.items.length>catalog.tasks.length || new Set(source.items.map(t=>t.type)).size!==source.items.length)
-    throw Error('请选择有效的非空计划');
-  const items=source.items.map(({type,enabled,options})=>({type,enabled:enabled===true,options:catalog.normalize(type,options)}));
+  const items=restoreItems(source.items);
+  if(!items.length)throw Error('请选择有效的非空计划');
   const options={skipDone:source.options?.skipDone===true,trustAfter:source.options?.trustAfter===true};
   if(action==='template'){
     const name=typeof payload.name==='string'?payload.name.trim():'';
@@ -47,7 +46,7 @@ function copyPlans(queue,accounts,controllers,action,payload={}){
   for(const [dest,target] of targets){
     if(!selected.delete(target.token))continue;
     if(dest===key && !payload.template)throw Error('不能复制到当前角色');
-    if(busy.has(dest))throw Error('目标中有运行中的队列，未写入任何配置');
+    if(busy.has(dest) || store.stoppingRoles.has(dest))throw Error('目标中有运行中的队列，未写入任何配置');
     const {activeId,configurations}=store.readProfile(dest);
     if(payload.overwrite){
       next[dest]={activeId,configurations:configurations.map(c=>c.id===activeId?{...c,items,options}:c)};

@@ -337,7 +337,14 @@ window.EasyDailyPanel=(()=>{
     async function run(action,args){
      if(busy)return;
      busy=true;
-     try{status.textContent=await call(action,args);await load();}
+     try{
+      const result=await call(action,args);
+      status.textContent=result;
+      if(action==='copy' && result!=='已取消'){
+       busy=false;quit();showError(result);refresh();return;
+      }
+      try{await load();}catch{status.textContent=result+'。请重开复制窗口刷新列表。';}
+     }
      catch(e){status.textContent=e.message;}
      finally{busy=false;}
     }
@@ -349,8 +356,7 @@ window.EasyDailyPanel=(()=>{
     applyButton.onclick=()=>{
      const tokens=rows.filter(([,box])=>box.checked && !box.disabled).map(([row])=>row.token);
      if(!tokens.length){status.textContent='请选择目标角色';return;}
-     if(window.confirm('为 '+tokens.length+' 个角色'+applyButton.textContent+'？'+(overwrite.checked?'原当前配置会被替换。':'')))
-      run('copy',{template,tokens,overwrite:overwrite.checked});
+     run('copy',{template,tokens,overwrite:overwrite.checked});
     };
    }
    try{await load();}catch(e){status.textContent=e.message;}

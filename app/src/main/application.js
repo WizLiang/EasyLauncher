@@ -655,6 +655,14 @@ function start({ app, paths, settings, resource }) {
       if(needsProfile && !queue.profile)throw new Error('请先进入角色，自动日常配置会按角色保存');
       if(copyActions.includes(action)){
         if(guest.isDestroyed() || !controller.hasAuthenticatedPlayer())throw Error('请先进入角色');
+        if(action==='copy'){
+          if(!Array.isArray(payload?.tokens) || !payload.tokens.length)throw Error('请先选择目标角色');
+          const result=await dialog.showMessageBox(win,{type:'question',buttons:['取消','确认复制'],defaultId:0,cancelId:0,
+            message:'为 '+new Set(payload.tokens).size+' 个角色'+(payload.overwrite?'覆盖当前配置？':'新增配置？'),
+            detail:payload.overwrite?'原当前配置会被替换，请确认已核对目标。':'已有配置保持不变。'});
+          if(result.response!==1)return '已取消';
+          if(guest.isDestroyed() || !controller.hasAuthenticatedPlayer() || !settings.get('dailyTasks'))throw Error('角色状态已变化');
+        }
         return require('./daily-copy')(queue,accounts,visibilityControllers.values(),action,payload);
       }
       if (configurationActions.includes(action)) return queue.configure(action,payload || {});
