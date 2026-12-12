@@ -41,15 +41,25 @@ async function exportReport(dialog,win,content){
     filters:[{name:'JSON',extensions:['json']}]});
   if(result.canceled || !result.filePath || win.isDestroyed())return false;
   if(path.extname(result.filePath).toLowerCase()!=='.json')throw Error('请选择 .json 文件名');
-  const tmp=result.filePath+'.'+randomBytes(12).toString('hex')+'.tmp';
-  let handle;
+  const tmp=path.join(path.dirname(result.filePath),'el-diag-'+randomBytes(8).toString('hex')+'.tmp');
+  let handle,failure;
   try{
     handle=await fs.promises.open(tmp,'wx',0o600);
     try{await handle.writeFile(content+'\n');await handle.sync();}
     finally{await handle.close();}
     await fs.promises.link(tmp,result.filePath);
-  }catch{throw Error('无法保存，请在支持硬链接的本地目录中使用新的文件名');}
-  finally{if(handle)await fs.promises.unlink(tmp).catch(()=>{});}
+  }catch(error){
+    if(error.code==='EEXIST')failure='文件已存在，请使用新的文件名';
+    else if(error.code==='ENAMETOOLONG')failure='路径过长，请选择较短的本地目录';
+    else failure='无法保存，请选择可写且支持硬链接的本地目录（如 NTFS）';
+  }
+    if(handle){
+      try{await fs.promises.unlink(tmp);}
+      catch(error){
+        if(error.code!=='ENOENT')throw Error('请检查保存结果，并删除所选目录中残留的诊断临时文件 '+path.basename(tmp));
+      }
+    }
+  if(failure)throw Error(failure);
   return true;
 }
 module.exports={diagnostics,exportReport};

@@ -26,5 +26,10 @@ test('preview before local save, cancellation and no overwrite',async t=>{
  assert.equal(await exportReport(dialog,win,'{}'),true);
  await assert.rejects(exportReport(dialog,win,'{}'),/新的文件名/);
  assert.deepEqual(fs.readdirSync(dir),['report.json']);
+ const unlink=fs.promises.unlink;
+ try{
+   fs.promises.unlink=async()=>{throw Error('busy');};
+   await assert.rejects(exportReport(dialog,win,'{}'),/el-diag-[a-f0-9]+\.tmp/);
+ }finally{fs.promises.unlink=unlink;}
  assert.equal(fs.readFileSync(filePath,'utf8'),'{}\n');
 });
