@@ -64,3 +64,27 @@ test('only battle FLV requests use the short local stream even without a cache',
   cache.minimal = true;
   assert.equal(route(url).redirectURL, target);
 });
+
+test('disk failure does not block the clip or revive disabled clip requests', async t => {
+  const dir = temp(t);
+  fs.writeFileSync(path.join(dir, 'manifest.json'), '[]');
+  const directory = path.join(dir,'blocked');
+  fs.writeFileSync(directory,'not a directory');
+  const cache = new VideoCache({directory, resources:dir});
+  t.after(() => cache.stop());
+  const url = 'https://res.huoying.qq.com/NarutoBeta1/assets/battle/video/foo.flv';
+  await cache.start();
+  assert.equal(cache.match(url),null);
+  cache.minimal = true;
+  await cache.start();
+  const target = cache.match(url);
+  assert.match(target,/^http:\/\/127\.0\.0\.1:/);
+  await cache.start();
+  assert.equal(cache.match(url),target);
+  assert.equal((await fetch(target,{method:'HEAD'})).status,200);
+  cache.minimal = false;
+  assert.equal(cache.match(url),null);
+  assert.equal((await fetch(target,{method:'HEAD'})).status,404);
+  assert.equal((await fetch(target,{headers:{Range:'bytes=0-8'}})).status,404);
+  assert.equal(fs.readFileSync(directory,'utf8'),'not a directory');
+});

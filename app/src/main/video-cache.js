@@ -141,9 +141,17 @@ class VideoCache {
     this.starting=this.openServer().finally(()=>{this.starting=null;});return this.starting;
   }
   async openServer() {
-    if (this.server && this.server.listening) { if (this.enabled && !this.entries.size) await this.prepare(); return; }
+    if (this.enabled && !this.entries.size) {
+      try { await this.prepare(); }
+      catch (_) {
+        // The in-memory clip does not depend on writable H.264 storage.
+        this.entries.clear();
+        this.tokens.clear();
+        this.log('奥义缓存：磁盘缓存不可用，跳过 H.264 优化');
+      }
+    }
+    if (this.server && this.server.listening) return;
     try {
-      if (this.enabled) await this.prepare();
       if (!this.minimal && !this.entries.size) return;
       const revision=this.revision;
       const server = http.createServer((req, res) => {this.serve(req, res).catch(()=>{if(!res.headersSent){res.writeHead(503);res.end();}else res.destroy();});}); this.server = server;
@@ -174,6 +182,7 @@ class VideoCache {
       res.writeHead(200, { 'Content-Type': 'text/x-cross-domain-policy', 'Cache-Control': 'no-store' }); return res.end(req.method === 'HEAD' ? '' : policy);
     }
     if (req.url === this.clipPath) {
+      if (!this.minimal) return deny(404);
       const range = byteRange(req.headers.range, shortClip.length);
       if (range === false) { res.writeHead(416, { 'Content-Range': 'bytes */' + shortClip.length }); return res.end(); }
       const bytes = range ? shortClip.subarray(range.start, range.end + 1) : shortClip;
