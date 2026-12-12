@@ -987,12 +987,15 @@
         button.className = 'account-sidebar-btn';
         button.disabled = !selectedCards.size;
         button.onclick = async () => {
-          const ids = [...selectedCards];
+          const selection = selectedCards;
+          const ids = [...selection];
           if (!window.confirm('将所选 ' + ids.length + ' 个角色移至「' + group.name + '」？')) return;
           try {
             await ipcRenderer.invoke('update-account-group','moveMany',{ids,groupId:group.id});
-            selectedCards = null;
-            accountGroupCollapseOverrides.set(group.id,false);
+            if (selectedCards === selection) {
+              selectedCards = null;
+              accountGroupCollapseOverrides.set(group.id,false);
+            }
             window.gameAPI.getAccounts();
           } catch (error) { accountGroupFailure(error); }
         };
@@ -1004,9 +1007,12 @@
     accountListElement.addEventListener('change', event => {
       const id = event.target.dataset.choose;
       if (!id || !selectedCards) return;
+      selectedCards = new Set(selectedCards);
       if (event.target.checked) selectedCards.add(id);
       else selectedCards.delete(id);
       renderAccountSidebar();
+      const inputs = accountListElement.querySelectorAll('input[data-choose]');
+      Array.from(inputs).find(input => input.dataset.choose === id)?.focus({preventScroll:true});
     });
     accountListElement.addEventListener('dragstart', event => {
       const group = event.target.closest('.account-group');
