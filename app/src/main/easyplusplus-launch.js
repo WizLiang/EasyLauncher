@@ -15,7 +15,10 @@ function request(args) {
   return { receipt: receipt ? path.resolve(receipt.slice('--easyplusplus-ready='.length)) : null };
 }
 function configure(settings) {
-  for (const [key, value] of Object.entries(preferences)) settings.set(key, value);
+  for (const [key, value] of Object.entries(preferences)) {
+    if (key === 'flashQuality' && settings.get('minimalBattle')) continue;
+    settings.set(key, value);
+  }
 }
 function complete(launch, result) {
   if (!launch.receipt) return;
@@ -29,8 +32,9 @@ async function openGame(context) {
   if (existing.length > 1) throw new Error('Easy++ 自动启动需要只保留一个游戏窗口');
   await speed.setMode('tab');
   configure(settings);
-  for (const controller of qualityControllers.values()) controller.set('high');
-  broadcast('flash-quality-update', 'high');
+  const quality = settings.display('flashQuality');
+  for (const controller of qualityControllers.values()) controller.set(quality);
+  broadcast('flash-quality-update', quality);
   const win = existing[0] || createGame(null, true);
   layoutWindows.add(win);
   updateRenderConfig();

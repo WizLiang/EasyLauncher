@@ -36,9 +36,10 @@ for (const reuse of [false, true]) {
   test('explicit Easy++ launch uses the dedicated layout on ' + (reuse ? 'the existing window' : 'a new window'), async () => {
     const target = gameWindow(), ordinary = gameWindow();
     const preferences = new Map(), games = new Set(reuse ? [target] : []);
+    preferences.display = key => preferences.get(key);
     assert.equal(easyplusplus.usesLayout(target), false);
     const opened = await easyplusplus.openGame({
-      games, speed:{setMode:async () => {}}, settings:{set:(key,value) => preferences.set(key,value)},
+      games, speed:{setMode:async () => {}}, settings:preferences,
       qualityControllers:new Map(), broadcast() {}, sendSpeeds() {},
       updateRenderConfig() { assert.equal(easyplusplus.usesLayout(target), true); },
       createGame(account, dedicatedLayout) {
@@ -54,3 +55,21 @@ for (const reuse of [false, true]) {
     assert.deepEqual(Object.fromEntries(preferences), {flashQuality:'high', renderWidth:'auto', speedMode:'tab'});
   });
 }
+
+test('Easy++ respects minimal quality on reuse and keeps the original preference', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'easy-minimal-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const settings = new Settings(path.join(dir, 'settings.json'));
+  settings.set('flashQuality', 'medium');
+  settings.set('minimalBattle', true);
+  const changes = [];
+  await easyplusplus.openGame({
+    games:new Set([gameWindow()]), speed:{setMode:async () => {}}, settings,
+    qualityControllers:new Map([[1, {set(value) { changes.push(value); }}]]),
+    broadcast(channel, value) { changes.push([channel,value]); },
+    updateRenderConfig() {}, sendSpeeds() {}
+  });
+  assert.deepEqual(changes, ['low',['flash-quality-update','low']]);
+  settings.set('minimalBattle', false);
+  assert.equal(settings.display('flashQuality'),'medium');
+});
