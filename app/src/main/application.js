@@ -372,6 +372,7 @@ function start({ app, paths, settings, resource }) {
         flashQuality: settings.display('flashQuality'), renderWidth:settings.get('renderWidth'), easyPlusPlusMode:easyplusplus.usesLayout(win), tabDisplayMode: settings.get('tabDisplayMode'), shortcuts: settings.get('shortcuts'), operationRecording: settings.get('operationRecording'), dailyTasks: settings.get('dailyTasks'), meowQuizAssist: settings.get('meowQuizAssist'), shopAutoPurchase: settings.get('shopAutoPurchase'), isolateMapPlayers: settings.get('isolateMapPlayers') });
       win.webContents.send('theme-update', colors());
       sendSpeeds();
+      win.webContents.send('foreground-audio', settings.get('foregroundAudioOnly'));
       win.webContents.send('mute-update', settings.get('muted'));
       win.webContents.send('audio-volume-update', settings.get('audioVolume'));
     });
@@ -478,6 +479,7 @@ function start({ app, paths, settings, resource }) {
       if(key==='shortcuts')bossError='';
       if (key === 'theme' || key === 'followSystem') updateTheme();
       if (key === 'shortcuts') broadcast('shortcuts-update', settings.get('shortcuts'));
+      if (key === 'foregroundAudioOnly') broadcast('foreground-audio',settings.get(key));
       if (key === 'tabDisplayMode') broadcast('tab-display-mode-update', value);
       if (key === 'renderWidth') updateRenderConfig();
       if (key === 'gameRenderDensity') {
@@ -630,6 +632,12 @@ function start({ app, paths, settings, resource }) {
         return controller.abundance.start(options);
       }
       return controller.abundance.stop();
+    });
+    const sampleResources = require('./tab-resources').sampler(()=>app.getAppMetrics());
+    handle('tab-resources', event => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!games.has(win) || !win.isVisible() || win.isMinimized()) return [];
+      return sampleResources(guests.get(win));
     });
     handle('daily-queue', async (event, action, id, payload) => {
       if (!settings.get('dailyTasks') && !['state','stop'].includes(action)) throw new Error('自动日常未开启');

@@ -76,6 +76,11 @@
   </div>
 
   <div class="account-sidebar" id="account-sidebar">
+    <details id="resourcePanel">
+      <summary>标签资源占用</summary>
+      <div id="resourceRows"></div>
+      <small>按渲染进程统计，共享进程只列一次。插件为全启动器合计。</small>
+    </details>
     <div class="account-sidebar-header">
       <h3>账号列表</h3>
       <button class="account-sidebar-btn account-sidebar-launch-all" id="accountLaunchAll" title="打开全部账号卡" disabled>一键启动</button>
@@ -102,6 +107,7 @@
   <script src="replay-panel.js"></script>
   <script src="shop-panel.js"></script>
   <script src="ninja-awakening-panel.js"></script>
+  <script src="tab-resources.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
