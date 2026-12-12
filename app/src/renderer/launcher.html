@@ -22,6 +22,8 @@
 </form>
 
 <label>极简模式（实验）<input id="minimalBattle" type="checkbox"></label>
+<label>批量启动间隔<select id="batchInterval"><option value="1">1 秒</option><option value="2">2 秒</option><option value="3">3 秒</option><option value="5">5 秒</option><option value="10">10 秒</option></select></label>
+<label>同时加载上限<select id="batchLimit"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
 <label>仅前台标签发声<input id="foregroundAudioOnly" type="checkbox"></label>
 <label>奥义视频优化<input id="h264Cache" type="checkbox"></label>
 
@@ -50,7 +52,7 @@
 <label>任务总动员辅助<input id="missionCardsAssist" type="checkbox"></label>
 <label>商人体力药水自动购买<input id="autoMerchantPotions" type="checkbox"></label>
 <label>杂货屋自动购买<input id="shopAutoPurchase" type="checkbox"></label>
-<label>自动报名进入仙界战场/竞技场<input id="autoFairyActivity" type="checkbox"></label>
+<p>仙界报名与限时提醒已移至游戏窗口的「自动日常 → 限时活动」。</p>
 <label>领取在线礼包<input id="autoOnlineGifts" type="checkbox"></label>
 <label>自动领取节日礼包<input id="autoFestivalGifts" type="checkbox"></label>
 <label>记录体力药水<input id="recordPotionGains" type="checkbox"></label>
@@ -60,6 +62,7 @@
 <div id="shortcutList"></div><div class="actions"><button id="resetShortcuts" type="button">恢复默认</button></div></div></details>
 <details class="storage settings-panel" id="localPanel"><summary>数据管理</summary><div class="panel-content">
 <p>启动时每天备份一次账号卡和分组，保留最近 7 份自动备份。仅限本机，不含密码和会话。恢复只补回缺失角色。</p>
+<div class="actions"><button id="diagnostics">导出脱敏诊断信息</button></div><p id="diagnosticStatus" role="status"></p>
 <div class="actions"><button id="backupNow">立即备份</button><button id="checkOriginal">校验原版备份</button></div>
 <p id="backupWarning" role="alert" hidden></p><p id="backupStatus" role="status"></p><div id="backupHistory" style="max-height:160px;overflow:auto"></div><div id="localInfo"></div><p id="dataPath"></p><div class="actions"><button id="openData">打开数据目录</button><button id="clearCache">清理浏览器缓存</button><button id="importUltimateVideos">导入奥义视频</button><button id="clearVideoCache">清理奥义缓存</button></div></div></details>
 <details class="settings settings-panel" id="aboutPanel"><summary>关于</summary><div class="panel-content"><dl class="about-list">
