@@ -9,8 +9,8 @@ reviews:
   review_status: true
   changed_files_summary: true
   auto_review:
-    enabled: true
-    auto_incremental_review: true
+    enabled: false
+    auto_incremental_review: false
     drafts: false
 
 chat:
