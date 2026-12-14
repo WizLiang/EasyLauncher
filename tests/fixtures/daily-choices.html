@@ -68,12 +68,15 @@
       checkAction(remove, false);
       get('.sources label:last-child input').click();
       checkAction(remove, true);
+      const dialogClose = '.daily-info-dialog header button';
       get(remove).click();
       checkAction(remove, false);
+      checkAction(dialogClose, false);
       await tick();
       checkAction(save, true);
       checkAction(remove, false);
-      get('.daily-info-dialog header button').click();
+      checkAction(dialogClose, true);
+      get(dialogClose).click();
       check(!get('.activity-toggle')&&get('.daily-plan-count').textContent==='10 项','combined count');
       check(get('.timed-overview').textContent.includes('已开启 1 项'),'separate timed count');
       get('.daily-add-toggle').click();

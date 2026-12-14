@@ -706,8 +706,8 @@
 .daily-header h2 { font-size:21px; font-weight:600; margin:0 0 7px; }
 .daily-header p,.daily-footer { color:var(--sub); font-size:13px; line-height:1.7; }
 .daily-close { border:0; background:transparent; color:var(--sub); width:30px; height:30px; font-size:24px; border-radius:7px; cursor:pointer; }
-.daily-close:hover { background:var(--btnHover); color:var(--text); }
-.daily-automation .daily-close { color:var(--accent); }
+.daily-close:enabled:hover { background:var(--btnHover); color:var(--text); }
+.daily-automation .daily-close:enabled { color:var(--accent); }
 .meow-quiz-page { width:580px; height:auto; }
 .meow-quiz-page .daily-feed { flex:1; min-height:66px; max-height:32vh; padding:0 24px 14px; overflow:auto; }
 .meow-quiz-page .daily-feed p { margin:0; padding:7px 0; border-bottom:1px solid var(--border); font-size:13px; }
