@@ -706,7 +706,8 @@
 .daily-header h2 { font-size:21px; font-weight:600; margin:0 0 7px; }
 .daily-header p,.daily-footer { color:var(--sub); font-size:13px; line-height:1.7; }
 .daily-close { border:0; background:transparent; color:var(--sub); width:30px; height:30px; font-size:24px; border-radius:7px; cursor:pointer; }
-.daily-close:hover { background:var(--btnHover); color:var(--text); }
+.daily-close:enabled:hover { background:var(--btnHover); color:var(--text); }
+.daily-automation .daily-close:enabled { color:var(--accent); }
 .meow-quiz-page { width:580px; height:auto; }
 .meow-quiz-page .daily-feed { flex:1; min-height:66px; max-height:32vh; padding:0 24px 14px; overflow:auto; }
 .meow-quiz-page .daily-feed p { margin:0; padding:7px 0; border-bottom:1px solid var(--border); font-size:13px; }
@@ -722,11 +723,11 @@
 .daily-page button:disabled { opacity:.45; cursor:default; }
 .daily-configurations { display:flex; align-items:center; gap:8px; min-width:0; }
 .daily-config-tabs { display:flex; gap:4px; flex:1; min-width:0; overflow:auto; padding:4px; border:1px solid var(--border); border-radius:9px; background:var(--bg1); }
-.daily-config-tabs button,.daily-config-actions button { border:1px solid transparent; border-radius:6px; background:transparent; color:var(--sub); padding:5px 8px; font-size:12px; flex-shrink:0; }
+.daily-config-tabs button,.daily-config-actions button { border:1px solid transparent; border-radius:6px; background:transparent; color:var(--text); padding:5px 8px; font-size:12px; flex-shrink:0; }
 .daily-config-tabs button { max-width:145px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .daily-config-tabs button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
-.daily-config-tabs button[aria-pressed="true"]:disabled { opacity:1; }
-.daily-config-tabs button:hover:not(:disabled),.daily-config-actions button:hover:not(:disabled) { background:var(--btnHover); color:var(--text); }
+.daily-config-actions button { color:var(--accent); }
+.daily-config-tabs button:enabled:hover,.daily-config-actions button:enabled:hover { background:var(--btnHover); }
 .daily-config-tabs button:focus-visible { outline-offset:-2px; }
 .daily-config-actions { display:flex; gap:2px; flex-shrink:0; }
 .daily-plan-heading,.daily-feed-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
@@ -743,12 +744,13 @@
 .daily-row { border:1px solid var(--border); border-radius:9px; background:var(--bg1); margin-bottom:9px; overflow:hidden; }
 .daily-row.is-running { border-color:var(--accent); box-shadow:inset 3px 0 var(--accent); }
 .daily-row-heading { display:flex; align-items:center; gap:7px; padding:9px; min-height:48px; }
-.daily-drag,.daily-info-button,.daily-remove { border:0; border-radius:5px; background:transparent; color:var(--sub); padding:5px; flex-shrink:0; line-height:1; }
-.daily-drag { cursor:grab !important; font-size:19px !important; }
-.daily-drag:active { cursor:grabbing !important; }
+.daily-drag,.daily-info-button,.daily-remove { border:0; border-radius:5px; background:transparent; color:var(--accent); padding:5px; flex-shrink:0; line-height:1; }
+.daily-drag { font-size:19px !important; }
+.daily-drag:enabled { cursor:grab; }
+.daily-drag:enabled:active { cursor:grabbing; }
 .daily-info-button { font-size:19px !important; }
 .daily-remove { font-size:22px !important; }
-.daily-info-button:hover,.daily-remove:hover:not(:disabled) { background:var(--btnHover); color:var(--text); }
+.daily-drag:enabled:hover,.daily-info-button:hover,.daily-remove:enabled:hover,.daily-clear:enabled:hover { background:var(--btnHover); }
 .daily-enabled { accent-color:var(--accent); width:15px; height:15px; flex-shrink:0; cursor:pointer; }
 .daily-row-main { display:flex; flex-direction:column; align-items:flex-start; gap:4px; min-width:0; flex:1; padding:3px; border:0; background:transparent; color:var(--text); text-align:left; }
 .daily-row-main strong { font-size:13px; line-height:1.5; }
@@ -774,7 +776,7 @@
 .daily-priority-field ol { margin:0; padding-left:24px; }
 .daily-priority-field li { padding:2px 0; }
 .daily-priority-field li span { display:inline-block; min-width:135px; }
-.daily-priority-field button { margin-left:5px; padding:1px 7px; border:1px solid var(--btnBorder); border-radius:4px; background:var(--bg1); color:var(--text); }
+.daily-priority-field button { margin-left:5px; padding:1px 7px; border:1px solid var(--btnBorder); border-radius:4px; background:var(--bg1); color:var(--accent); }
 .daily-monitor { display:flex; flex-direction:column; min-height:0; min-width:0; border:1px solid var(--border); background:var(--bg1); border-radius:10px; }
 .daily-run-controls { padding:17px; border-bottom:1px solid var(--border); }
 .daily-run-status { font-size:13px; line-height:1.6; overflow-wrap:anywhere; margin-bottom:12px !important; }
@@ -782,7 +784,8 @@
 .daily-run-buttons button { padding:9px 14px; border:1px solid var(--btnBorder); color:var(--text); background:var(--bg1); border-radius:7px; font-size:13px; }
 .daily-run-buttons .daily-run { flex:1; background:var(--accent); border-color:var(--accent); color:var(--on-accent,#fff); }
 .daily-feed-heading { padding:16px 17px 8px; }
-.daily-clear { background:transparent; border:0; color:var(--sub); font-size:12px !important; padding:4px; }
+.daily-run-buttons .daily-stop:enabled { border-color:var(--accent); color:var(--accent); }
+.daily-clear { background:transparent; border:0; border-radius:5px; color:var(--accent); font-size:12px !important; padding:4px; }
 .daily-feed { flex:1; min-height:0; overflow:auto; padding:8px 17px 17px; }
 .daily-feed-empty,.daily-empty-plan { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:10px; min-height:180px; height:100%; color:var(--sub); font-size:12px; line-height:1.7; }
 .daily-empty-plan { border:1px dashed var(--border); border-radius:10px; min-height:160px; }
@@ -796,11 +799,11 @@
 .daily-info-dialog { width:520px; max-width:100%; max-height:80vh; overflow:auto; background:var(--bg1); color:var(--text); border:1px solid var(--border); border-radius:12px; padding:22px; box-shadow:0 12px 40px rgba(0,0,0,.25); }
 .daily-info-dialog header { display:flex; align-items:center; justify-content:space-between; gap:15px; margin-bottom:18px; }
 .daily-info-dialog h3 { font-size:16px; }.daily-info-dialog p { font-size:13px; line-height:1.9; white-space:pre-wrap; }
-.daily-info-dialog button { border:0; background:transparent; color:var(--sub); padding:3px 8px; font-size:24px; border-radius:5px; }
+.daily-info-dialog button { border:0; background:transparent; color:var(--accent); padding:3px 8px; font-size:24px; border-radius:5px; cursor:pointer; }
 .daily-config-dialog label { display:grid; gap:7px; font-size:13px; }
 .daily-config-name { width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid var(--btnBorder); border-radius:6px; background:var(--bg1); color:var(--text); font:inherit; }
 .daily-config-dialog-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:18px; }
-.daily-config-dialog-actions button { padding:7px 12px; border:1px solid var(--btnBorder); font-size:13px; cursor:pointer; }
+.daily-config-dialog-actions button { padding:7px 12px; border:1px solid var(--btnBorder); font-size:13px; }
 .daily-config-dialog-actions button[type="submit"] { background:var(--accent); border-color:var(--accent); color:var(--on-accent,#fff); }
 .easy-shop-card { position:absolute; z-index:3; display:grid; gap:8px; width:min(210px,23%); min-width:142px; transform:translateX(-100%); padding:11px; box-sizing:border-box; border:1px solid var(--border); border-radius:9px; background:var(--bg1); color:var(--text); font-size:13px; box-shadow:0 3px 12px #0004; }
 .easy-shop-card[hidden],.easy-shop-dialog [hidden] { display:none; }
@@ -841,14 +844,14 @@
 .queue-options label{margin:0}
 .library-head{margin-bottom:10px}
 .library-head h4{margin:0 6px 0 0}
-.library-head button,.daily-report button{font-size:12px;border:1px solid var(--border);background:var(--bg1);color:var(--sub);padding:5px 10px;border-radius:6px}
+.library-head button,.daily-report button{font-size:12px;border:1px solid var(--border);background:var(--bg1);color:var(--text);padding:5px 10px;border-radius:6px}
 .library-head button[aria-pressed=true],.daily-report button{color:var(--accent);border-color:var(--accent)}
 .daily-report button{margin-top:5px}
 .daily-plan .daily-empty-plan{height:auto;min-height:100px;gap:5px}
 .daily-empty-plan>span{display:none}
 .activity-view{padding-top:12px}
 .activity-view fieldset{border:0;min-width:0}
-.activity-view button{border:0;border-radius:7px;padding:8px 14px;font-size:13px;background:var(--accent);color:white;display:block;margin:10px 0 0 auto}
+.activity-view button{border:0;border-radius:7px;padding:8px 14px;font-size:13px;background:var(--accent);color:var(--on-accent,#fff);display:block;margin:10px 0 0 auto}
 .activity-view label{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0}
 .activity-view input[type=text]{width:88px;padding:6px;border:1px solid var(--border);border-radius:6px;text-align:center;background:var(--bg2);color:var(--text)}
 .activity-view small,.activity-view p{color:var(--sub);font-size:12px}
@@ -874,6 +877,19 @@
 .timed-options small{display:block}
 .timed-overview{padding:12px 16px;background:var(--bg1);text-align:left;color:var(--accent);font-size:13px!important;border:0;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
 .timed-overview:hover{background:var(--btnHover)}
+.daily-priority-field button:enabled:hover,.daily-info-dialog button:enabled:hover,.daily-add-toggle:hover,
+.library-head button:hover,.daily-report button:hover,.daily-stop:enabled:hover { background:var(--btnHover); }
+.daily-automation .daily-run:enabled:hover,.activity-view button:enabled:hover,
+.daily-config-dialog-actions button[type="submit"]:enabled:hover { background:var(--accent-hover,var(--accent)); }
+
+/* 操作用主题色，禁用时统一降为灰色；锁定的当前配置仍保留边框。 */
+.daily-automation button:disabled,.daily-config-dialog-actions button[type="submit"]:disabled {
+  color:var(--sub); opacity:.65; cursor:default;
+}
+.daily-config-tabs button[aria-pressed="true"]:disabled { border-color:var(--sub); opacity:1; }
+.daily-available:disabled span { color:inherit; }
+.daily-automation .daily-run:disabled,.activity-view button:disabled,
+.daily-config-dialog-actions button[type="submit"]:disabled { background:var(--bg2); border-color:var(--btnBorder); }
 .timed-only{width:720px}
 .timed-only .daily-workspace{grid-template-columns:1fr}
 .timed-only .daily-configurations,.timed-only .daily-plan-heading,.timed-only .queue-section,.timed-only .daily-monitor{display:none}
@@ -892,8 +908,6 @@
     /* 黑金：托管开关未选中时改用主题关闭态，选中时圆点为黑色 */
     [data-theme=black-gold] .daily-trust-option input:not(:checked) { background:var(--switch-off); }
     [data-theme=black-gold] .daily-trust-option input:checked::before { background:var(--on-accent); }
-    /* 黑金：新活动的实心按钮文字用强调色上的颜色 */
-    [data-theme=black-gold] .activity-view button { color:var(--on-accent); }
     /* 黑金：纯黑底上把线条加粗一点，轮廓更清楚 */
     [data-theme=black-gold] .toolbar { border-bottom-width:2px; }
     [data-theme=black-gold] .account-sidebar { border-left-width:2px; }

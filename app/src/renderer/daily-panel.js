@@ -7,7 +7,7 @@ window.EasyDailyPanel=(()=>{
  let currentPanel=null;
  function open({guestId,invoke,restoreFocus,activitiesOnly=false}){
   currentPanel?.close();
-  const overlay=document.createElement('div');overlay.className='daily-overlay';
+  const overlay=document.createElement('div');overlay.className='daily-overlay daily-automation';
   overlay.innerHTML=`<section class="daily-page" role="dialog" aria-modal="true" aria-labelledby="dailyTitle">
    <header class="daily-header"><div><h2 id="dailyTitle">自动日常</h2><p>日常按配置执行，限时活动由当前角色的所有配置共用。</p></div><button type="button" class="daily-close" aria-label="关闭自动日常">×</button></header>
    <div class="daily-workspace">
@@ -339,22 +339,29 @@ window.EasyDailyPanel=(()=>{
    dialog.innerHTML='<section class="daily-info-dialog" role="dialog" aria-modal="true" aria-label="复制日常配置"><header><h3>复制日常配置</h3><button aria-label="关闭">×</button></header><p>只复制任务、参数和两个开关，不复制完成记录。新增配置后需在目标角色中选择。</p><div class="sources"></div><div class="daily-config-dialog-actions"><input maxlength="40" placeholder="模板名称"><button>保存当前为模板</button><button>删除模板</button></div><div class="destinations"></div><label><input type="checkbox" class="overwrite"> 覆盖目标当前配置</label><p role="status"></p><div class="daily-config-dialog-actions"><button type="submit">新增配置</button></div></section>';
    const get=s=>dialog.querySelector(s);
    info=dialog;overlay.appendChild(dialog);
-   let busy=false;
+   const closeButton=get('header button');
+   const [saveTemplate,remove,applyButton]=dialog.querySelectorAll('.daily-config-dialog-actions button');
+   let busy=false,ready=false,template='';
+   function updateActions(){
+    closeButton.disabled=busy;
+    saveTemplate.disabled=applyButton.disabled=busy || !ready;
+    remove.disabled=saveTemplate.disabled || !template;
+   }
+   updateActions();
    const quit=()=>{if(!busy){dialog.remove();info=null;button.focus();}};
-   get('button').onclick=quit;get('button').focus();
+   closeButton.onclick=quit;closeButton.focus();
    function choice(parent,text,radio=false){
     const label=document.createElement('label'),input=document.createElement('input');
     label.style.cssText='display:block;padding:5px;font-size:13px';
     input.type=radio?'radio':'checkbox';if(radio)input.name='daily-source';
     label.append(input,' '+text);parent.append(label);return input;
    }
-   const status=get('[role=status]'),applyButton=get('[type=submit]');
+   const status=get('[role=status]');
    async function load(){
     const {templates,targets}=await call('targets');
     if(!dialog.isConnected)return;
     const source=get('.sources'),dest=get('.destinations');
     source.textContent='';dest.textContent='';
-    let template='';
     const rows=[],groups=new Map();
     function select(id){
      template=id;
@@ -362,9 +369,8 @@ window.EasyDailyPanel=(()=>{
       box.disabled=target.self && !id;
       if(box.disabled)box.checked=false;
      }
-     remove.disabled=!template;
+     updateActions();
     }
-    const [saveTemplate,remove]=dialog.querySelectorAll('.daily-config-dialog-actions button');
     for(const entry of [{id:'',name:'当前配置'},...templates]){
      const input=choice(source,entry.name,true);input.checked=!entry.id;
      input.onchange=()=>select(entry.id);
@@ -379,20 +385,20 @@ window.EasyDailyPanel=(()=>{
      }
      rows.push([target,choice(groups.get(target.group),target.label+(target.self?'（当前）':''))]);
     }
-    select('');
+    ready=true;select('');
     async function run(action,args){
      if(busy)return;
-     busy=true;
+     busy=true;updateActions();
      try{
       const result=await call(action,args);
       status.textContent=result;
       if(action==='copy' && result!=='已取消'){
        busy=false;quit();const notice=query('.daily-copy-result');notice.textContent=result;notice.hidden=false;refresh();return;
       }
-      try{await load();}catch{status.textContent=result+'。请重开复制窗口刷新列表。';}
+      try{await load();}catch{ready=false;status.textContent=result+'。请重开复制窗口刷新列表。';}
      }
      catch(e){status.textContent=e.message;}
-     finally{busy=false;}
+     finally{busy=false;updateActions();}
     }
     saveTemplate.onclick=()=>run('template',{name:get('[maxlength]').value});
     remove.onclick=()=>{if(template)run('remove',{template});};

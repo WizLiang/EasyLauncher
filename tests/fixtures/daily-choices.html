@@ -1,6 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <link rel="stylesheet" href="../../app/src/renderer/game.css">
+<link rel="stylesheet" href="../../app/src/renderer/ui-common.css">
 <output id="result">pending</output>
 <script src="../../app/src/shared/daily-tasks.js"></script>
 <script src="../../app/src/renderer/timed-activities.js"></script>
@@ -23,6 +24,7 @@
         const w={start:Date.now()+60000,end:Date.now()+120000};
         return {token:'mixed',windows:{arena:w,battlefield:w},value:{arena:false,battlefield:true}};
       }
+      if (action === 'targets') return {templates:[{id:'sample',name:'模板'}], targets:[]};
       if (action === 'delete') deletion = payload;
       if (action === 'save') {
         check(!('beastCapture' in payload),'no timed settings in daily saves');
@@ -36,6 +38,14 @@
     const get = selector => document.querySelector(selector);
     const key = (element, value) => element.dispatchEvent(new KeyboardEvent('keydown', {key:value, bubbles:true, cancelable:true}));
     function check(condition, message) { if (!condition) throw Error(message); }
+    function checkAction(selector, enabled) {
+      const button = get(selector);
+      const style = getComputedStyle(button);
+      const expected = style.getPropertyValue(enabled ? '--accent' : '--sub').trim();
+      const rgb = expected.slice(1).match(/../g).map(hex => parseInt(hex,16));
+      check(button.matches(enabled ? ':enabled' : ':disabled'), selector + ' availability');
+      check(style.color === 'rgb(' + rgb.join(', ') + ')', selector + ' color ' + style.color);
+    }
     async function open(type) {
       panel.open({guestId:1, invoke});
       await tick();
@@ -43,6 +53,30 @@
     }
     try {
       await open('escort');
+      for (const selector of ['.daily-config-create','.daily-config-rename','.daily-copy','.daily-info-button','.daily-remove','.daily-drag']) {
+        checkAction(selector, true);
+      }
+      checkAction('.daily-config-delete', false);
+      checkAction('.daily-clear', false);
+      checkAction('.daily-stop', false);
+      get('.daily-copy').click();
+      const save = '.daily-config-dialog-actions button:first-of-type';
+      const remove = '.daily-config-dialog-actions button:nth-of-type(2)';
+      checkAction(save, false);
+      await tick();
+      checkAction(save, true);
+      checkAction(remove, false);
+      get('.sources label:last-child input').click();
+      checkAction(remove, true);
+      const dialogClose = '.daily-info-dialog header button';
+      get(remove).click();
+      checkAction(remove, false);
+      checkAction(dialogClose, false);
+      await tick();
+      checkAction(save, true);
+      checkAction(remove, false);
+      checkAction(dialogClose, true);
+      get(dialogClose).click();
       check(!get('.activity-toggle')&&get('.daily-plan-count').textContent==='10 项','combined count');
       check(get('.timed-overview').textContent.includes('已开启 1 项'),'separate timed count');
       get('.daily-add-toggle').click();
@@ -100,6 +134,7 @@
       }
       state.configurations.push({id:'other', name:'第二项'});
       await open('escort');
+      checkAction('.daily-config-delete', true);
       get('.daily-config-delete').click();
       const verifiedRevision = state.planRevision;
       state.planRevision++;
@@ -107,7 +142,14 @@
       await tick();
       check(deletion.expectedId === 'default' && deletion.expectedRevision === verifiedRevision, 'delete uses the revision shown when the dialog opened');
       state.active = true;
+      state.activity.push({id:1, time:Date.now(), kind:'running', message:'执行中'});
       await open('wanted');
+      for (const selector of ['.daily-config-create','.daily-config-rename','.daily-copy','.daily-config-delete','.daily-remove','.daily-drag','.daily-run']) {
+        checkAction(selector, false);
+      }
+      checkAction('.daily-info-button', true);
+      checkAction('.daily-clear', true);
+      checkAction('.daily-stop', true);
       check(!get('.daily-add-toggle').disabled,'timed library remains available during a run');
       check(!get('.daily-choice') && !!get('.daily-choice-disabled:disabled'), 'running queue locks fields');
       let saved, poll, finishRead, blockRead=false;
