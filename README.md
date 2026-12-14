@@ -200,8 +200,8 @@ EasyLauncher 是出于个人兴趣、技术学习及软件维护目的开展的�
 <details>
 <summary><strong>展开查看：累计克隆、浏览与补丁下载统计</strong></summary>
 
-[![仓库克隆、浏览与补丁下载趋势](https://raw.githubusercontent.com/WizLiang/EasyLauncher/traffic-data/traffic.svg)](https://github.com/WizLiang/EasyLauncher/tree/traffic-data)
+[![仓库累计克隆、浏览与补丁下载](https://raw.githubusercontent.com/WizLiang/EasyLauncher/traffic-data/traffic.svg)](https://github.com/WizLiang/EasyLauncher/tree/traffic-data)
 
-数据每日自动归档更新，点击图表可查看 [每日明细表](https://github.com/WizLiang/EasyLauncher/tree/traffic-data)，统计口径见 [统计说明](docs/traffic.md)。
+数据每日自动归档更新，查看 [每日明细表](https://github.com/WizLiang/EasyLauncher/tree/traffic-data)，统计口径见 [统计说明](docs/traffic.md)。
 
 </details>
