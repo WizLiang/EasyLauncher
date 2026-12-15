@@ -1182,9 +1182,22 @@ function start({ app, paths, settings, resource }) {
       if ((accountId || target) && !card) throw new Error('账号卡不存在');
       const entry = settings.get('gameEntry') === 'qqgame' ? QQGAME : OFFICIAL;
       const loginMode = mode === undefined && settings.get('rememberOfficialLogin') ? 'remember' : mode;
-      const plan = officialSessions.prepare(win, tabId, card, destination || card, loginMode, entry, requestSerial);
+      const sourceId = mode?.reentryGuest;
+      let plan;
+      if (sourceId !== undefined) {
+        const guest = [...(guests.get(win) || [])].find(item => !item.isDestroyed() && item.id === sourceId);
+        const previous = guest && confirmedEntries.get(guest);
+        if (!previous || !card || target || win.webContents !== event.sender || selectedGuests.get(win) !== sourceId ||
+            previous.qq !== card.qq || previous.zone !== card.zoneId || !isReturnPage(guest.getURL()))
+          throw Error('请在转职后返回官网的原角色标签重进');
+        plan = officialSessions.prepareReentry(win, tabId, card, loginContexts.get(guest), guest);
+      } else {
+        plan = officialSessions.prepare(win, tabId, card, destination || card, loginMode, entry, requestSerial);
+      }
       if (!plan.chooseLogin) {
-        await officialSessions.restoreTicket(win, tabId);
+        const restored = await officialSessions.restoreTicket(win, tabId);
+        if (sourceId !== undefined) log(restored ? '角色重进：新标签已恢复原角色会话，等待官方验证' :
+          '角色重进：没有可恢复的会话，等待官方验证');
         if (win.isDestroyed() || hostGeneration.get(win) !== generation) {
           officialSessions.cancel(win, tabId);
           throw new Error('游戏窗口已关闭或重新加载');

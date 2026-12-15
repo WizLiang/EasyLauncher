@@ -40,7 +40,21 @@ class OfficialSessions {
     return {...card,deviceRemembered:true,reusableGuests,pending};
   }
 
-  prepare(owner, tabId, card, destination, mode, entry, requestSerial = this.serial) {
+  prepareReentry(owner, tabId, card, source, guest) {
+    if (!card || !source || !source.remembered || !source.fixedRole || source.revoked || source.switchingZone ||
+        this.live.get(source.partition) !== source || this.pendingUnlinks.has(source.partition) ||
+        source.uses !== 1 || source.unverified.size !== 1 || !source.unverified.has(guest) ||
+        !card.heldPartition || card.heldPartition !== source.partition || card.browserPartition ||
+        source.qq !== normalizeUin(card.qq) || source.zone !== card.zoneId ||
+        this.accounts.findZone(source.qq, source.zone)?.id !== card.id)
+      throw Error('原标签或角色状态已变化，请检查登录状态');
+    if ([...this.live.values()].some(ctx => ctx.returnFrom === source && !ctx.revoked))
+      throw Error('该角色已在新标签重进，请先检查新标签');
+    const entry = card.loginRoute?.source === 'qqgame' ? QQGAME : OFFICIAL;
+    return this.prepare(owner, tabId, card, card, 'remember', entry, this.serial, source);
+  }
+
+  prepare(owner, tabId, card, destination, mode, entry, requestSerial = this.serial, returnFrom = null) {
     if (typeof tabId !== 'string' || !/^tab-\d+-\d+$/.test(tabId)) throw new Error('游戏标签无效');
     const choices = this.choices.get(owner);
     if (choices?.has(tabId)) {
@@ -54,7 +68,7 @@ class OfficialSessions {
     const role = qq ? this.accounts.findZone(qq, zone) : card;
     const plans = this.plans.get(owner) || new Map();
     if (plans.has(tabId)) throw new Error('游戏标签已准备');
-    if (role?.heldPartition && this.live.has(role.heldPartition) && mode !== 'temporary') {
+    if (!returnFrom && role?.heldPartition && this.live.has(role.heldPartition) && mode !== 'temporary') {
       throw Error('该角色正在重新登录，请确认角色后重试');
     }
     let partition = mode === 'temporary' ? undefined : role?.browserPartition;
@@ -90,6 +104,7 @@ class OfficialSessions {
       ctx = { partition, remembered, switchingZone, fixedRole: !!card || remembered, qq, zone, serial: requestSerial,
         pendingCardId: card && !card.zoneId && partition !== role?.browserPartition ? card.id : null,
         uses: 0, revoked: false, resetTabs: new Set(), unverified: new Set() };
+      if (returnFrom) ctx.returnFrom = returnFrom;
       this.live.set(partition, ctx);
     }
     if (ctx.revoked) throw new Error('该会话已清除，请重新打开账号卡');
@@ -98,7 +113,7 @@ class OfficialSessions {
     let url = entry;
     // Native Chromium cookies accompany the official request for this role. Never put tokens in the URL.
     const route = (switchingZone ? origin : role)?.loginRoute;
-    if ((switchingZone || partition === role?.browserPartition) && /^\d{1,8}$/.test(zone) &&
+    if ((returnFrom || switchingZone || partition === role?.browserPartition) && /^\d{1,8}$/.test(zone) &&
         (!route || route.source === source)) {
       const game = new URL('https://game.huoying.qq.com/main.html');
       game.searchParams.set('sFrom', source);
@@ -110,7 +125,7 @@ class OfficialSessions {
     }
     if (isFirstTab && remembered) {
       const sourceRole = switchingZone ? origin : role;
-      if (sourceRole?.browserPartition === partition) ctx.pendingTicket = sourceRole.sessionTicket;
+      if (returnFrom || sourceRole?.browserPartition === partition) ctx.pendingTicket = sourceRole.sessionTicket;
     }
     plans.set(tabId, { ctx, url, fallback: url !== entry ? entry : null, started: false });
     this.plans.set(owner, plans);
@@ -196,10 +211,16 @@ class OfficialSessions {
     }
   }
 
+  canFinishReentry(ctx) {
+    if (!ctx.returnFrom) return true;
+    const card = this.accounts.findZone(ctx.qq, ctx.zone);
+    return card?.heldPartition === ctx.returnFrom.partition && !card.browserPartition;
+  }
+
   authorize(owner, partition, url) {
     const plan = [...(this.plans.get(owner)?.values() || [])].find(p =>
       !p.started && !p.ctx.pendingTicket && !p.ctx.restoring &&
-      !p.ctx.revoked && !p.ctx.unverified.size && p.ctx.partition === partition && p.url === url);
+      !p.ctx.revoked && !p.ctx.unverified.size && this.canFinishReentry(p.ctx) && p.ctx.partition === partition && p.url === url);
     if (!plan) return false;
     plan.started = true;
     return true;
@@ -212,7 +233,7 @@ class OfficialSessions {
       if (plan.started && this.fromPartition(plan.ctx.partition) === ses) {
         plans.delete(tabId);
         if (!plans.size) this.plans.delete(owner);
-        if (plan.ctx.revoked || plan.ctx.unverified.size) { this.release(plan.ctx); return null; }
+        if (plan.ctx.revoked || plan.ctx.unverified.size || !this.canFinishReentry(plan.ctx)) { this.release(plan.ctx); return null; }
         if (resetRole) plan.ctx.resetTabs.add(resetRole);
         if (plan.fallback && onDirect) onDirect(plan.fallback);
         return plan.ctx;
@@ -276,6 +297,10 @@ class OfficialSessions {
       this.invalidate(ctx);
       return false;
     }
+    if (!this.canFinishReentry(ctx)) {
+      this.revoke(ctx);
+      return false;
+    }
     ctx.unverified.delete(guest);
     ctx.qq = qq;
     ctx.zone = zone;
@@ -285,6 +310,10 @@ class OfficialSessions {
     const canLink = ctx.remembered && !ctx.switchingZone && !ctx.unverified.size && (!owner?.browserPartition || owner.browserPartition === ctx.partition ||
       this.pendingUnlinks.has(owner.browserPartition));
     const updated = this.accounts.recordRole(qq, zone, name, canLink ? ctx.partition : undefined, route);
+    if (ctx.returnFrom && canLink && this.accounts.findZone(qq, zone)?.browserPartition === ctx.partition) {
+      this.revoke(ctx.returnFrom);
+      delete ctx.returnFrom;
+    }
     ctx.pendingCardId = null;
     if (updated) this.changed();
     return true;

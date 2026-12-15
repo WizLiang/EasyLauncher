@@ -131,20 +131,6 @@ test('re-entry does not navigate the hall on ambiguous, missing or wrong-zone fr
   assert.deepEqual(f.actions, []);
 });
 
-test('profession change returning to official login can explicitly request the original server once', async () => {
-  const f = reentry();
-  f.url = OFFICIAL + '?ignored=private';
-  f.ctx.fixedRole = true;
-  f.ctx.unverified.add(f.guest);
-  f.role.route = {source:'qqgame', connect:'0'};
-  f.guest.loadURL = async value => { f.actions.push(value); };
-  assert.equal(await f.enter(), 'outer');
-  assert.deepEqual(f.actions, ['https://game.huoying.qq.com/main.html?sFrom=qqgame&sServerID=1&zone_id=1&iUseQQConnect=0']);
-  assert.ok(f.ctx.unverified.has(f.guest));
-  assert.equal(f.authenticated, false);
-  assert.doesNotMatch(f.logs.join(''), /private|123456789|qq.com/);
-});
-
 test('a different pending guest or unrelated page cannot re-enter a held role', async () => {
   for (const change of [
     f => { f.url = 'https://huoying.qq.com.evil.example/'; },
@@ -166,15 +152,17 @@ test('a different pending guest or unrelated page cannot re-enter a held role', 
   }
 });
 
-test('official landing paths cannot change the fixed HTTPS destination or authorize a role', async () => {
+test('official return pages require the new tab path, never a reload of the pending guest', async () => {
+  const { isReturnPage } = require('../app/src/main/session-refresh');
   for (const url of ['https://huoying.qq.com/return/index.html?redirect=private','http://huoying.qq.com/']) {
+    assert.equal(isReturnPage(url),true);
     const f = reentry();
     f.url = url;
     f.ctx.fixedRole = true;
     f.ctx.unverified.add(f.guest);
-    f.guest.loadURL = async value => f.actions.push(value);
-    assert.equal(await f.enter(), 'outer');
-    assert.deepEqual(f.actions, ['https://game.huoying.qq.com/main.html?sFrom=website&sServerID=1&zone_id=1']);
+    assert.equal(await f.enter(), 'cancel');
+    assert.deepEqual(f.actions, []);
     assert.ok(f.ctx.unverified.has(f.guest));
   }
+  assert.equal(isReturnPage('https://huoying.qq.com.evil.example/'),false);
 });

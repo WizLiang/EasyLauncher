@@ -624,7 +624,7 @@
     }
 
     // 添加标签
-    function addTab(name, account) {
+    function addTab(name, account, mode) {
       if (!currentGame) return;
       tabCounter++;
       const tab = {
@@ -640,7 +640,7 @@
 
       tabs.push(tab);
       if (openSidebar === 'accounts') renderAccountSidebar();
-      createWebview(tab);
+      createWebview(tab, mode);
       switchTab(tab.id);
       renderTabs();
 
@@ -1515,6 +1515,20 @@
       if (reenter) {
         const tab = activeTab();
         if (!tab || tab._refreshPending || !tab._webview) return;
+        if (tab._pendingConfirmation) {
+          const card = accounts.find(item => item.id === reenter.dataset.reenter);
+          const reentryGuest = guestIdFor(tab);
+          if (!card || !reentryGuest) return;
+          if (tabs.length >= 9) { window.alert('最多允许九个游戏标签页，请先关闭多余标签'); return; }
+          const existing = tabs.find(item => item._reentrySource === tab.id && !item._revoked && !item._loadError);
+          if (existing) switchTab(existing.id);
+          else {
+            const next = addTab(accountTabName(card), card, { reentryGuest });
+            if (next) next._reentrySource = tab.id;
+          }
+          setSidebar(null);
+          return;
+        }
         const started = tab._loadSerial;
         tab._refreshPending = true;
         reenter.disabled = true;

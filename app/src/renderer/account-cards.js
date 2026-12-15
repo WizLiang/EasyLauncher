@@ -39,7 +39,7 @@
         '<div class="account-card-heading"><span class="account-sidebar-win-name" title="' + escape(title) + '">' + escape(title) + '</span>' +
         (tab ? '<span class="account-presence">' + (tab._authenticated ? '已登录' : '已打开') + '</span>' : '') +
         (canReenter ? '<button type="button" class="account-sidebar-btn" data-reenter="' + key +
-          '" title="转职后在当前标签重新进入游戏，登录过期时仍需验证">重进</button>' : '') +
+          '" title="转职返回官网后在新标签进入原区服，登录过期时仍需验证">重进</button>' : '') +
         (options.selected ? '<input type="checkbox" aria-label="选择角色" data-choose="' + key + '"' + (options.selected.has(a.id) ? ' checked' : '') + '>' :
           '<button class="account-pin" aria-label="组内置顶" aria-pressed="' + !!a.pinned + '" data-pin="' + key + '">' + (a.pinned ? '★' : '☆') + '</button>') +
         '<span class="account-drag-handle" title="拖动卡片排序" aria-label="拖动卡片排序">⠿</span></div>' +

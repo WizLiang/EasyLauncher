@@ -1459,3 +1459,77 @@ test('reopening a confirmed card restores QQ Connect alone when the old skey exp
   assert.equal(fixture(after, [partition]).accounts.pick(card.id).deviceRemembered, true);
   await restarted.sessions.release(ctx);
 });
+
+async function pendingReentry() {
+  const f = fixture([card]), guest = {}, owner = {};
+  const old = f.open('remember', f.accounts.find(card.id), owner);
+  const route = {source:'qqgame', connect:'1'};
+  assert.ok(f.sessions.confirm(old.ctx, qq, '1', '一区', null, guest, route));
+  const ses = f.fromPartition(old.plan.partition);
+  ses.cookies = cookieJar([{domain:'.huoying.qq.com',name:'skey',value:'SYNTHETIC_SESSION'}]);
+  assert.ok(await f.sessions.captureTicket(old.ctx, ses, qq));
+  f.sessions.markUnverified(old.ctx, guest);
+  const start = (id = 'tab-2000-1', origin = guest) =>
+    f.sessions.prepareReentry(owner, id, f.accounts.find(card.id), old.ctx, origin);
+  return {...f, guest, owner, old, start};
+}
+
+test('re-entry restores the original route into a fresh tab and changes the binding only after confirmation', async () => {
+  const f = await pendingReentry();
+  const plan = f.start();
+  assert.notEqual(plan.partition, f.old.plan.partition);
+  const url = new URL(plan.url);
+  assert.equal(url.origin,'https://game.huoying.qq.com');
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    sFrom:'qqgame', sServerID:'1', zone_id:'1', sServerName:'一区', iUseQQConnect:'1'
+  });
+  assert.doesNotMatch(JSON.stringify(plan), /SYNTHETIC_SESSION|sessionTicket/);
+  assert.equal(f.sessions.authorize(f.owner,plan.partition,plan.url),false);
+  const fresh = f.fromPartition(plan.partition);
+  fresh.cookies = cookieJar();
+  assert.ok(await f.sessions.restoreTicket(f.owner,'tab-2000-1'));
+  assert.ok(f.sessions.authorize(f.owner,plan.partition,plan.url));
+  const ctx = f.sessions.attach(f.owner,fresh);
+  assert.equal(f.accounts.find(card.id).heldPartition, f.old.plan.partition);
+  assert.equal(f.old.ctx.revoked,false);
+  assert.ok(f.sessions.confirm(ctx,qq,'1','一区',null,{}));
+  assert.equal(f.accounts.find(card.id).browserPartition,plan.partition);
+  assert.equal(f.old.ctx.revoked,true);
+});
+
+test('wrong guest, competing opens and cancellation cannot take the held role', async () => {
+  const f = await pendingReentry();
+  assert.throws(() => f.start('tab-2000-2',{}), /原标签/);
+  f.start();
+  assert.throws(() => f.start('tab-2000-2'), /新标签/);
+  f.sessions.cancel(f.owner,'tab-2000-1');
+  assert.equal(f.accounts.find(card.id).heldPartition,f.old.plan.partition);
+  const retry = f.start('tab-2000-3');
+  f.sessions.forget(f.accounts.find(card.id),false);
+  assert.equal(await f.sessions.restoreTicket(f.owner,'tab-2000-3'),false);
+  assert.equal(f.sessions.authorize(f.owner,retry.partition,retry.url),false);
+});
+
+test('a late re-entry cannot replace a role already confirmed again in the original tab', async () => {
+  const f = await pendingReentry();
+  const plan = f.start();
+  const fresh = f.fromPartition(plan.partition);
+  fresh.cookies = cookieJar();
+  await f.sessions.restoreTicket(f.owner,'tab-2000-1');
+  assert.ok(f.sessions.authorize(f.owner,plan.partition,plan.url));
+  const ctx = f.sessions.attach(f.owner,fresh);
+  assert.ok(f.sessions.confirm(f.old.ctx,qq,'1','一区',null,f.guest));
+  assert.equal(f.sessions.confirm(ctx,qq,'1','一区',null,{}),false);
+  assert.equal(f.accounts.find(card.id).browserPartition,f.old.plan.partition);
+});
+
+test('source login during preparation prevents an obsolete re-entry navigation', async () => {
+  const f = await pendingReentry();
+  const plan = f.start();
+  f.fromPartition(plan.partition).cookies = cookieJar();
+  await f.sessions.restoreTicket(f.owner,'tab-2000-1');
+  assert.ok(f.sessions.confirm(f.old.ctx,qq,'1','一区',null,f.guest));
+  assert.equal(f.sessions.authorize(f.owner,plan.partition,plan.url),false);
+  f.sessions.cancel(f.owner,'tab-2000-1');
+  assert.equal(f.accounts.find(card.id).browserPartition,f.old.plan.partition);
+});

@@ -115,3 +115,21 @@ test('a pending official return shows re-entry only for the previous role withou
   assert.match(html,/data-reenter="a"/);
   assert.doesNotMatch(html,/data-reenter="[bc]"|已登录/);
 });
+
+test('re-entry from the official return page opens one new role tab and leaves the original intact', () => {
+  const source = fs.readFileSync(require.resolve('../app/src/renderer/game'), 'utf8');
+  const start = source.indexOf("const reenter = target.closest");
+  const end = source.indexOf('const powerButton', start);
+  const old = { id:'source', _pendingConfirmation:true, _webview:{} };
+  const tabs = [old], selected = [], requests = [];
+  const click = vm.runInNewContext('(function(){' + source.slice(start,end) + '})', {
+    tabs, accounts:cards, activeTab:()=>old, guestIdFor:()=>4,
+    target:{closest:()=>({dataset:{reenter:cards[0].id}})}, setSidebar:()=>{},
+    switchTab:id=>selected.push(id),accountTabName:()=> 'role',
+    addTab:(name,account,mode)=>{requests.push([account.id,mode.reentryGuest]);const tab={id:'new'};tabs.push(tab);return tab;}
+  });
+  click(); click();
+  assert.deepEqual(requests,[['a',4]]);
+  assert.deepEqual(selected,['new']);
+  assert.equal(tabs[0],old);
+});
