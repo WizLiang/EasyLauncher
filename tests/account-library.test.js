@@ -86,3 +86,15 @@ test('unconfirmed account card offers manual cleanup without claiming a remember
   assert.match(html,/data-clear-cred-id="a"/);
   assert.doesNotMatch(html,/已记住此设备/);
 });
+
+test('re-entry is only offered on the active previously confirmed role outside batch selection', () => {
+  const active = { _lastConfirmed:cards[0], _account:cards[0] };
+  const render = extra => groupHtml(groups,cards,new Map(),{tabs:[active],active,...extra});
+  assert.match(render(), /data-reenter="a"/);
+  assert.doesNotMatch(render(), /data-reenter="[bc]"/);
+  assert.doesNotMatch(render({selected:new Set()}), /data-reenter/);
+  for (const key of ['_pendingConfirmation','_revoked']) {
+    assert.doesNotMatch(render({active:{...active,[key]:true}}), /data-reenter/);
+  }
+  assert.doesNotMatch(render({active:{_account:cards[0]}}), /data-reenter/);
+});

@@ -736,6 +736,7 @@
       refreshMapPlayers();
       renderTabs();
       syncGuestResize();
+      if (openSidebar === 'accounts') renderAccountSidebar();
     }
 
     // 渲染标签（侧边栏 + 顶部任务栏）
@@ -1076,7 +1077,7 @@
       }
       const focusedCard = document.activeElement?.dataset?.choose;
       accountListElement.innerHTML = window.EasyAccountCards.groupHtml(accountGroups, accounts, accountGroupCollapseOverrides,
-        { tabs, search, selected:selectedCards });
+        { tabs, search, selected:selectedCards, active:activeTab(), activeGuestId:activeGuestId() });
       if (focusedCard) {
         const inputs = accountListElement.querySelectorAll('input[data-choose]');
         Array.from(inputs).find(input => input.dataset.choose === focusedCard)?.focus({preventScroll:true});
@@ -1510,6 +1511,26 @@
     document.getElementById('account-sidebar-list').addEventListener('click', (e) => {
       const target = e.target;
 
+      const reenter = target.closest('[data-reenter]');
+      if (reenter) {
+        const tab = activeTab();
+        if (!tab || tab._refreshPending || !tab._webview) return;
+        const started = tab._loadSerial;
+        tab._refreshPending = true;
+        reenter.disabled = true;
+        ipcRenderer.invoke('refresh-game', guestIdFor(tab), reenter.dataset.reenter).then(result => {
+          if (tab !== activeTab() || tab._loadSerial !== started) return;
+          if (result === 'frame' || result === 'outer' || result === 'uncertain') {
+            setSidebar(null);
+            if (result === 'uncertain') tab.recovery.notice('重进结果待确认，请检查游戏画面。');
+            else watchGameLoad(tab);
+          } else window.alert('无法确认原角色的游戏页面，已保留当前标签。请检查登录状态。');
+        }).catch(() => window.alert('重进失败，请检查当前游戏页面。')).finally(() => {
+          tab._refreshPending = false;
+          reenter.disabled = false;
+        });
+        return;
+      }
       const powerButton = target.closest('[data-power-id]');
       if (powerButton) {
         showWeeklyPower(accounts.find(card => card.id === powerButton.dataset.powerId));
@@ -1682,6 +1703,7 @@
       tab._pendingConfirmation = !!pending;
       tab._authenticated = !!identity;
       tab._identity = identity || null;
+      if (identity || revoked || pending) tab._lastConfirmed = identity || null;
       if (openSidebar === 'accounts') renderAccountSidebar();
       if (guestId === activeGuestId()) refreshMapPlayers();
       if (!identity) return;

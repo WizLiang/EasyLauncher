@@ -26,12 +26,19 @@
     return accounts.map(a => {
       const key = escape(a.id), zone = escape(a.zoneId);
       const tab = findTab(options.tabs || [], a);
+      const active = options.active;
+      const previous = active?._lastConfirmed;
+      const canReenter = previous && !options.selected && !active._revoked && !active._pendingConfirmation &&
+        !a.pending && previous.qq === a.qq && previous.zoneId === a.zoneId && zone &&
+        (!a.deviceRemembered || a.reusableGuests?.includes(options.activeGuestId));
       const power = zone && window.EasyWeeklyPower.label(a.weeklyPower);
       const status = a.loginNeedsReview ? 'review' : a.deviceRemembered ? 'saved' : 'missing';
       const title = a.zoneName || (a.zoneId ? a.zoneId + '区' : '未绑定区服');
       return '<div class="account-sidebar-item" draggable="true" data-account-id="' + key + '">' +
         '<div class="account-card-heading"><span class="account-sidebar-win-name" title="' + escape(title) + '">' + escape(title) + '</span>' +
         (tab ? '<span class="account-presence">' + (tab._authenticated ? '已登录' : '已打开') + '</span>' : '') +
+        (canReenter ? '<button type="button" class="account-sidebar-btn" data-reenter="' + key +
+          '" title="转职后在当前标签重新进入游戏，登录过期时仍需验证">重进</button>' : '') +
         (options.selected ? '<input type="checkbox" aria-label="选择角色" data-choose="' + key + '"' + (options.selected.has(a.id) ? ' checked' : '') + '>' :
           '<button class="account-pin" aria-label="组内置顶" aria-pressed="' + !!a.pinned + '" data-pin="' + key + '">' + (a.pinned ? '★' : '☆') + '</button>') +
         '<span class="account-drag-handle" title="拖动卡片排序" aria-label="拖动卡片排序">⠿</span></div>' +

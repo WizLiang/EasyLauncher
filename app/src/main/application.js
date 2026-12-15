@@ -59,6 +59,7 @@ function start({ app, paths, settings, resource }) {
   const selectedGuests = new Map();
   const visibleGuests = new WeakMap();
   const loginContexts = new WeakMap();
+  const confirmedEntries = new WeakMap();
   const hostGeneration = new WeakMap();
   let recorder;
   const rounds=new (require('./activity-round').ActivityRounds)(path.join(paths.root,'activity-taps.json'));
@@ -289,6 +290,7 @@ function start({ app, paths, settings, resource }) {
         try { return new URL(url).hostname || '无主机名'; } catch (_) { return '无主机名'; }
       };
       guest.on('did-start-navigation', (_event, url, inPage, isMainFrame) => {
+        if (isMainFrame && !inPage) confirmedEntries.delete(guest);
         if (isMainFrame && !inPage && loginContext.remembered &&
             !(loginContext.qq && gameLocation(url)?.zone === loginContext.zone)) {
           if (!officialSessions.markUnverified(loginContext, guest)) guest.stop();
@@ -428,6 +430,7 @@ function start({ app, paths, settings, resource }) {
         onAuthenticated: (qq, zoneId) => {
           fallback = null;
           roleActive = true;
+          confirmedEntries.set(guest, { qq, zone: zoneId });
           log('角色会话：已确认角色');
           const card = accounts.findZone(qq, zoneId);
           const controller=visibilityControllers.get(guest);
@@ -1186,6 +1189,8 @@ function start({ app, paths, settings, resource }) {
     on('cancel-account-tab', (event, tabId) => officialSessions.cancel(BrowserWindow.fromWebContents(event.sender), tabId));
     handle('refresh-game', require('./session-refresh').createRefreshHandler({
       log,
+      reentryRole: guest => confirmedEntries.get(guest),
+      lookupCard: id => accounts.pick(id),
       resolve(event, id) {
         if (event.sender.isDestroyed()) return;
         const win = BrowserWindow.fromWebContents(event.sender);

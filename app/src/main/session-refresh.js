@@ -37,26 +37,37 @@ async function refreshHall(guest, zone, valid) {
   } catch { return 'uncertain'; }
 }
 
-function createRefreshHandler({ resolve, confirm, log }) {
+function createRefreshHandler({ resolve, confirm, log, reentryRole, lookupCard }) {
   const busy = new WeakSet();
-  return async (event, id) => {
+  return async (event, id, cardId) => {
     const target = resolve(event, id);
     if (!target) return 'cancel';
     if (busy.has(target.guest)) return 'busy';
     const { guest, ctx, authenticated } = target;
     const zone = ctx.zone, initial = guest.getURL();
+    // A previous confirmation permits only a user-requested reload in the same document.
+    // It never makes a player authenticated or enables automation.
+    const reenter = cardId !== undefined;
+    const role = reenter && reentryRole(guest);
+    const matches = () => {
+      const card = typeof cardId === 'string' && lookupCard(cardId);
+      return role && role === reentryRole(guest) && card && role.qq === card.qq && role.zone === card.zoneId &&
+        ctx.qq === role.qq && zone === role.zone && !ctx.switchingZone && !ctx.unverified.size &&
+        (isQQGameHall(initial) || gameLocation(initial)?.zone === zone);
+    };
     let changed = false;
     const navigation = (_e, _url, inPlace) => { if (!inPlace) changed = true; };
     const valid = () => !changed && !guest.isDestroyed() && !ctx.revoked && ctx.zone === zone &&
-      guest.getURL() === initial && resolve(event, id)?.guest === guest && (!authenticated || target.isReady());
+      guest.getURL() === initial && resolve(event, id)?.guest === guest && (reenter ? matches() : !authenticated || target.isReady());
     busy.add(guest);
     guest.on('did-start-navigation', navigation);
     try {
       if (isQQGameHall(initial)) {
-        const status = authenticated ? await refreshHall(guest, zone, valid) : 'ask';
+        const status = (authenticated || reenter) ? await refreshHall(guest, zone, valid) : 'ask';
         log('游戏刷新：' + ({frame:'已请求刷新游戏内页',uncertain:'内页刷新结果待确认，未重试',cancel:'页面已变化',ask:'未能定位唯一游戏内页'})[status]);
         if (status !== 'ask') return status;
         if (!valid()) return 'cancel';
+        if (reenter) return 'unavailable';
         if (!await confirm(target.win)) return 'declined';
       }
       if (!valid()) return 'cancel';

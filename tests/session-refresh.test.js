@@ -76,3 +76,57 @@ test('ambiguous and cancelled refresh results are not page load failures',async(
   f.frames.length=0;
   assert.equal(await f.refresh(),'declined');
 });
+
+function reentry() {
+  const f = setup();
+  f.authenticated = false;
+  f.isReady = () => false;
+  f.ctx.qq = '123456789';
+  f.ctx.unverified = new Set();
+  f.role = { qq:f.ctx.qq, zone:'1' };
+  f.card = { qq:f.ctx.qq, zoneId:'1' };
+  const refresh = createRefreshHandler({
+    resolve: () => f, lookupCard: id => id === 'card' && f.card,
+    reentryRole: guest => guest === f.guest && f.role,
+    confirm: () => assert.fail('must not reload hall'), log: s => f.logs.push(s)
+  });
+  f.enter = () => refresh({}, 1, 'card');
+  return f;
+}
+
+test('explicit re-entry reloads the same game after player loss without authorizing the role', async () => {
+  const f = reentry();
+  assert.equal(await f.enter(), 'frame');
+  assert.deepEqual(f.actions, ['inner']);
+  assert.equal(f.authenticated, false);
+  assert.doesNotMatch(f.logs.join(''), /123456789|qq.com/);
+  const direct = reentry();
+  direct.url = direct.frames[0].frame.url;
+  assert.equal(await direct.enter(), 'outer');
+  assert.deepEqual(direct.actions, ['outer']);
+});
+
+test('re-entry requires a confirmed guest, matching card, zone and live session', async () => {
+  for (const change of [
+    f => { f.role = null; }, f => { f.card.qq = '987654321'; }, f => { f.card.zoneId = '2'; },
+    f => { f.ctx.qq = '987654321'; }, f => { f.ctx.revoked = true; }, f => { f.ctx.switchingZone = true; },
+    f => f.ctx.unverified.add(f.guest), f => { f.url = OFFICIAL; }, f => { f.cancel = true; }
+  ]) {
+    const f = reentry();
+    change(f);
+    assert.equal(await f.enter(), 'cancel');
+    assert.deepEqual(f.actions, []);
+  }
+});
+
+test('re-entry does not navigate the hall on ambiguous, missing or wrong-zone frames', async () => {
+  const f = reentry();
+  f.frames.push(f.frames[0]);
+  assert.equal(await f.enter(), 'unavailable');
+  f.frames.pop();
+  f.frames[0].frame.url = 'https://game.huoying.qq.com/main.html?sServerID=2';
+  assert.equal(await f.enter(), 'unavailable');
+  f.frames.length = 0;
+  assert.equal(await f.enter(), 'unavailable');
+  assert.deepEqual(f.actions, []);
+});
