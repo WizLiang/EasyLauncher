@@ -27,10 +27,11 @@
       const key = escape(a.id), zone = escape(a.zoneId);
       const tab = findTab(options.tabs || [], a);
       const active = options.active;
-      const previous = active?._lastConfirmed;
-      const canReenter = previous && !options.selected && !active._revoked && !active._pendingConfirmation &&
-        !a.pending && previous.qq === a.qq && previous.zoneId === a.zoneId && zone &&
-        (!a.deviceRemembered || a.reusableGuests?.includes(options.activeGuestId));
+      const previous = active?._returnRole || active?._lastConfirmed;
+      const canReenter = previous && !options.selected && !active._revoked &&
+        previous.qq === a.qq && previous.zoneId === a.zoneId && zone &&
+        (active._returnRole || (!active._pendingConfirmation && !a.pending &&
+          (!a.deviceRemembered || a.reusableGuests?.includes(options.activeGuestId))));
       const power = zone && window.EasyWeeklyPower.label(a.weeklyPower);
       const status = a.loginNeedsReview ? 'review' : a.deviceRemembered ? 'saved' : 'missing';
       const title = a.zoneName || (a.zoneId ? a.zoneId + '区' : '未绑定区服');

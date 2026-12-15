@@ -98,3 +98,10 @@ test('re-entry is only offered on the active previously confirmed role outside b
   }
   assert.doesNotMatch(render({active:{_account:cards[0]}}), /data-reenter/);
 });
+
+test('a pending official return shows re-entry only for the previous role without marking it signed in', () => {
+  const active = { _returnRole: cards[0], _pendingConfirmation: true };
+  const html = groupHtml(groups,cards,new Map(),{tabs:[active],active});
+  assert.match(html,/data-reenter="a"/);
+  assert.doesNotMatch(html,/data-reenter="[bc]"|已登录/);
+});

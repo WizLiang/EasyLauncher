@@ -1,5 +1,23 @@
 'use strict';
-const { gameLocation, isQQGameHall } = require('./credentials');
+const { gameLocation, isSelection, isQQGameHall, loginRoute } = require('./credentials');
+
+function isReturnPage(value) {
+  try {
+    const url = new URL(value);
+    return isSelection(value) || (url.origin === 'https://huoying.qq.com' && !url.username && !url.password &&
+      /^\/(?:index\.s?html?)?$/.test(url.pathname));
+  } catch { return false; }
+}
+
+function roleEntry(role) {
+  const route = loginRoute(role.route?.source, role.route?.connect);
+  const url = new URL('https://game.huoying.qq.com/main.html');
+  url.searchParams.set('sFrom', route?.source || 'website');
+  url.searchParams.set('sServerID', role.zone);
+  url.searchParams.set('zone_id', role.zone);
+  if (route?.connect !== undefined) url.searchParams.set('iUseQQConnect', route.connect);
+  return url.href;
+}
 
 function findGameFrame(tree, zone) {
   if (!isQQGameHall(tree?.frame?.url)) return null;
@@ -45,15 +63,17 @@ function createRefreshHandler({ resolve, confirm, log, reentryRole, lookupCard }
     if (busy.has(target.guest)) return 'busy';
     const { guest, ctx, authenticated } = target;
     const zone = ctx.zone, initial = guest.getURL();
-    // A previous confirmation permits only a user-requested reload in the same document.
+    // A previous confirmation permits only a user-requested return in the original guest.
     // It never makes a player authenticated or enables automation.
     const reenter = cardId !== undefined;
     const role = reenter && reentryRole(guest);
+    const returning = reenter && isReturnPage(initial);
     const matches = () => {
       const card = typeof cardId === 'string' && lookupCard(cardId);
       return role && role === reentryRole(guest) && card && role.qq === card.qq && role.zone === card.zoneId &&
-        ctx.qq === role.qq && zone === role.zone && !ctx.switchingZone && !ctx.unverified.size &&
-        (isQQGameHall(initial) || gameLocation(initial)?.zone === zone);
+        ctx.qq === role.qq && zone === role.zone && /^\d{1,8}$/.test(zone) && !ctx.switchingZone &&
+        (returning ? ctx.fixedRole && ctx.unverified.size === 1 && ctx.unverified.has(guest) :
+          !ctx.unverified.size && (isQQGameHall(initial) || gameLocation(initial)?.zone === zone));
     };
     let changed = false;
     const navigation = (_e, _url, inPlace) => { if (!inPlace) changed = true; };
@@ -62,6 +82,13 @@ function createRefreshHandler({ resolve, confirm, log, reentryRole, lookupCard }
     busy.add(guest);
     guest.on('did-start-navigation', navigation);
     try {
+      if (returning) {
+        if (!valid()) return 'cancel';
+        log('角色重进：从官网请求原区服，等待官方验证');
+        try { await guest.loadURL(roleEntry(role)); }
+        catch { return 'uncertain'; }
+        return 'outer';
+      }
       if (isQQGameHall(initial)) {
         const status = (authenticated || reenter) ? await refreshHall(guest, zone, valid) : 'ask';
         log('游戏刷新：' + ({frame:'已请求刷新游戏内页',uncertain:'内页刷新结果待确认，未重试',cancel:'页面已变化',ask:'未能定位唯一游戏内页'})[status]);
@@ -80,4 +107,4 @@ function createRefreshHandler({ resolve, confirm, log, reentryRole, lookupCard }
     }
   };
 }
-module.exports = { createRefreshHandler, findGameFrame };
+module.exports = { createRefreshHandler, findGameFrame, isReturnPage };

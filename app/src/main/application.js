@@ -10,6 +10,7 @@ const { GameRenderScale } = require('./game-render-scale');
 const { AudioVolume } = require('./audio-volume');
 const { Vault, protectWindows } = require('./vault');
 const { gameLocation } = require('./credentials');
+const { isReturnPage } = require('./session-refresh');
 const { OfficialSessions } = require('./official-sessions');
 const { Accounts } = require('./accounts');
 const { resolveAccountZone } = require('./account-zones');
@@ -290,7 +291,7 @@ function start({ app, paths, settings, resource }) {
         try { return new URL(url).hostname || '无主机名'; } catch (_) { return '无主机名'; }
       };
       guest.on('did-start-navigation', (_event, url, inPage, isMainFrame) => {
-        if (isMainFrame && !inPage) confirmedEntries.delete(guest);
+        if (isMainFrame && !inPage && !isReturnPage(url)) confirmedEntries.delete(guest);
         if (isMainFrame && !inPage && loginContext.remembered &&
             !(loginContext.qq && gameLocation(url)?.zone === loginContext.zone)) {
           if (!officialSessions.markUnverified(loginContext, guest)) guest.stop();
@@ -298,6 +299,12 @@ function start({ app, paths, settings, resource }) {
         if (isMainFrame && !inPage) log(`游戏标签 ${guest.id}：开始加载 ${pageHost(url)}`);
       });
       guest.on('did-navigate', (_event, url) => {
+        if (!isReturnPage(url) && !gameLocation(url)) confirmedEntries.delete(guest);
+        const previous = confirmedEntries.get(guest);
+        if (previous && isReturnPage(url) && !loginContext.revoked && loginContext.fixedRole &&
+            loginContext.unverified.has(guest) && !win.isDestroyed()) {
+          win.webContents.send('game-authenticated', guest.id, null, false, true, { qq:previous.qq, zoneId:previous.zone });
+        }
         if (!fallback || loginContext.revoked || guest.isDestroyed()) return;
         const entry = fallback(url);
         if (entry) {
@@ -415,7 +422,10 @@ function start({ app, paths, settings, resource }) {
         };
         require('./guest-listeners').listenUntilDestroyed(guest, cookieEvents, 'changed', onCookieChanged);
       }
-      attachLoginMemory(guest, (qq, zone, name, matched, route) => officialSessions.confirm(loginContext, qq, zone, name, matched, guest, route), log, {
+      attachLoginMemory(guest, (qq, zone, name, matched, route) => officialSessions.confirm(loginContext, qq, zone, name, () => {
+        confirmedEntries.set(guest, { qq, zone, route });
+        matched();
+      }, guest, route), log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && !loginContext.revoked && controller.hasPlayerModel(); },
         onLoginSaved: () => {
           if (loginContext.remembered && !loginContext.switchingZone && !loginContext.revoked && loginContext.qq) {
@@ -430,7 +440,6 @@ function start({ app, paths, settings, resource }) {
         onAuthenticated: (qq, zoneId) => {
           fallback = null;
           roleActive = true;
-          confirmedEntries.set(guest, { qq, zone: zoneId });
           log('角色会话：已确认角色');
           const card = accounts.findZone(qq, zoneId);
           const controller=visibilityControllers.get(guest);

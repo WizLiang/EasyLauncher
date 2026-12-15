@@ -130,3 +130,38 @@ test('re-entry does not navigate the hall on ambiguous, missing or wrong-zone fr
   assert.equal(await f.enter(), 'unavailable');
   assert.deepEqual(f.actions, []);
 });
+
+test('profession change returning to official login can explicitly request the original server once', async () => {
+  const f = reentry();
+  f.url = OFFICIAL + '?ignored=private';
+  f.ctx.fixedRole = true;
+  f.ctx.unverified.add(f.guest);
+  f.role.route = {source:'qqgame', connect:'0'};
+  f.guest.loadURL = async value => { f.actions.push(value); };
+  assert.equal(await f.enter(), 'outer');
+  assert.deepEqual(f.actions, ['https://game.huoying.qq.com/main.html?sFrom=qqgame&sServerID=1&zone_id=1&iUseQQConnect=0']);
+  assert.ok(f.ctx.unverified.has(f.guest));
+  assert.equal(f.authenticated, false);
+  assert.doesNotMatch(f.logs.join(''), /private|123456789|qq.com/);
+});
+
+test('a different pending guest or unrelated page cannot re-enter a held role', async () => {
+  for (const change of [
+    f => { f.url = 'https://huoying.qq.com.evil.example/'; },
+    f => { f.url = 'https://huoying.qq.com/news/'; },
+    f => { f.ctx.unverified.add({}); },
+    f => { f.ctx.unverified = new Set([{}]); },
+    f => { f.ctx.fixedRole = false; },
+    f => { f.role = null; },
+    f => { f.card.zoneId = '2'; }
+  ]) {
+    const f = reentry();
+    f.url = OFFICIAL;
+    f.ctx.fixedRole = true;
+    f.ctx.unverified.add(f.guest);
+    f.guest.loadURL = async value => f.actions.push(value);
+    change(f);
+    assert.equal(await f.enter(), 'cancel');
+    assert.deepEqual(f.actions, []);
+  }
+});

@@ -1519,7 +1519,11 @@
         tab._refreshPending = true;
         reenter.disabled = true;
         ipcRenderer.invoke('refresh-game', guestIdFor(tab), reenter.dataset.reenter).then(result => {
-          if (tab !== activeTab() || tab._loadSerial !== started) return;
+          if (tab !== activeTab()) return;
+          if (tab._loadSerial !== started) {
+            if (result === 'outer' || result === 'frame') setSidebar(null);
+            return;
+          }
           if (result === 'frame' || result === 'outer' || result === 'uncertain') {
             setSidebar(null);
             if (result === 'uncertain') tab.recovery.notice('重进结果待确认，请检查游戏画面。');
@@ -1696,13 +1700,14 @@
       addTab(accountTabName(account), account);
     });
 
-    ipcRenderer.on('game-authenticated', (_event, guestId, identity, revoked, pending) => {
+    ipcRenderer.on('game-authenticated', (_event, guestId, identity, revoked, pending, returnRole) => {
       const tab = tabs.find(tab => guestIdFor(tab) === guestId);
       if (!tab) return;
       if (revoked) tab._revoked = true;
       tab._pendingConfirmation = !!pending;
       tab._authenticated = !!identity;
       tab._identity = identity || null;
+      tab._returnRole = returnRole || null;
       if (identity || revoked || pending) tab._lastConfirmed = identity || null;
       if (openSidebar === 'accounts') renderAccountSidebar();
       if (guestId === activeGuestId()) refreshMapPlayers();
