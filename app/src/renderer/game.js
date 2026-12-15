@@ -1077,7 +1077,7 @@
       }
       const focusedCard = document.activeElement?.dataset?.choose;
       accountListElement.innerHTML = window.EasyAccountCards.groupHtml(accountGroups, accounts, accountGroupCollapseOverrides,
-        { tabs, search, selected:selectedCards, active:activeTab(), activeGuestId:activeGuestId() });
+        { tabs, search, selected:selectedCards, active:activeTab() });
       if (focusedCard) {
         const inputs = accountListElement.querySelectorAll('input[data-choose]');
         Array.from(inputs).find(input => input.dataset.choose === focusedCard)?.focus({preventScroll:true});

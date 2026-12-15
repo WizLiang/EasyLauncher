@@ -15,7 +15,9 @@
           catch { return false; }
         } else if (!tab._account?.deviceRemembered) return false;
       }
-      const role = tab._identity || tab._account;
+      // A manual login may have no launch card after navigation clears the live identity.
+      const held = account.loginNeedsReview && !account.deviceRemembered && tab._pendingConfirmation;
+      const role = tab._identity || (held && tab._lastConfirmed) || tab._account;
       if (!role) return false;
       if (!account.zoneId) return !role.zoneId && role.id === account.id;
       return qq(role.qq) === qq(account.qq) && role.zoneId === account.zoneId;
@@ -28,18 +30,19 @@
       const tab = findTab(options.tabs || [], a);
       const active = options.active;
       const previous = active?._lastConfirmed;
-      const canReenter = previous && !options.selected && !active._revoked &&
-        previous.qq === a.qq && previous.zoneId === a.zoneId && zone &&
-        (active._pendingConfirmation || (!a.pending &&
-          (!a.deviceRemembered || a.reusableGuests?.includes(options.activeGuestId))));
+      const canReenter = previous && !options.selected && !active._revoked && active._pendingConfirmation &&
+        !active._authenticated && zone && previous.qq === a.qq && previous.zoneId === a.zoneId;
+      const current = active && !active._revoked && (tab === active || (active._authenticated &&
+        active._identity && active._identity.qq === a.qq && active._identity.zoneId === a.zoneId && zone));
+      const label = canReenter ? '重进' : current ? '当前角色' : tab ? '切换' : '进入';
+      const action = canReenter ? 'data-reenter="' + key + '" title="在新标签进入原区服，登录过期时仍需验证"' :
+        current ? 'disabled' : 'data-open-id="' + key + '" data-open-zone="' + zone + '"';
       const power = zone && window.EasyWeeklyPower.label(a.weeklyPower);
       const status = a.loginNeedsReview ? 'review' : a.deviceRemembered ? 'saved' : 'missing';
       const title = a.zoneName || (a.zoneId ? a.zoneId + '区' : '未绑定区服');
       return '<div class="account-sidebar-item" draggable="true" data-account-id="' + key + '">' +
         '<div class="account-card-heading"><span class="account-sidebar-win-name" title="' + escape(title) + '">' + escape(title) + '</span>' +
         (tab ? '<span class="account-presence">' + (tab._authenticated ? '已登录' : '已打开') + '</span>' : '') +
-        (canReenter ? '<button type="button" class="account-sidebar-btn" data-reenter="' + key +
-          '" title="转职返回官网后在新标签进入原区服，登录过期时仍需验证">重进</button>' : '') +
         (options.selected ? '<input type="checkbox" aria-label="选择角色" data-choose="' + key + '"' + (options.selected.has(a.id) ? ' checked' : '') + '>' :
           '<button class="account-pin" aria-label="组内置顶" aria-pressed="' + !!a.pinned + '" data-pin="' + key + '">' + (a.pinned ? '★' : '☆') + '</button>') +
         '<span class="account-drag-handle" title="拖动卡片排序" aria-label="拖动卡片排序">⠿</span></div>' +
@@ -51,7 +54,7 @@
         (power ? '<button class="weekly-power" title="查看或清除战力记录" data-power-id="' + key + '">' +
           escape(power) + '</button>' : '') +
         '<div class="account-sidebar-actions' + (status !== 'missing' ? '' : ' without-credential') + '">' +
-        '<button class="account-sidebar-action-btn open" data-open-id="' + key + '" data-open-zone="' + zone + '">' + (tab ? '切换' : '进入') + '</button>' +
+        '<button type="button" class="account-sidebar-action-btn open" ' + action + '>' + label + '</button>' +
         (status !== 'missing' ? '<button class="account-sidebar-action-btn" data-clear-cred-id="' + key + '" data-clear-zone="' + zone + '">忘记登录</button>' : '') +
         '<button class="account-sidebar-action-btn edit" data-edit-id="' + key + '">编辑</button>' +
         '<button class="account-sidebar-action-btn delete" data-delete-id="' + key + '">删除</button></div></div>';

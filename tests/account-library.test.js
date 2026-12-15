@@ -88,7 +88,7 @@ test('unconfirmed account card offers manual cleanup without claiming a remember
 });
 
 test('re-entry is only offered on the active previously confirmed role outside batch selection', () => {
-  const active = { _lastConfirmed:cards[0], _account:cards[0] };
+  const active = { _lastConfirmed:cards[0], _account:cards[0], _pendingConfirmation:true };
   const render = extra => groupHtml(groups,cards,new Map(),{tabs:[active],active,...extra});
   assert.match(render(), /data-reenter="a"/);
   assert.doesNotMatch(render(), /data-reenter="[bc]"/);
@@ -132,4 +132,44 @@ test('re-entry from the official return page opens one new role tab and leaves t
   assert.deepEqual(requests,[['a',4]]);
   assert.deepEqual(selected,['new']);
   assert.equal(tabs[0],old);
+});
+
+test('one primary action per card: enter, switch, current or re-enter', () => {
+  const active = { _identity:cards[0], _lastConfirmed:cards[0], _authenticated:true };
+  const other = { _identity:cards[1], _authenticated:true };
+  const render = (card, current) => context.window.EasyAccountCards.html([card],{tabs:[active,other], active:current});
+  const primary = (card, current) => {
+    const html = render(card,current);
+    const buttons = html.match(/<button[^>]*account-sidebar-action-btn open[^>]*>[^<]+<\/button>/g);
+    assert.equal(buttons.length,1);
+    assert.doesNotMatch(html.split('account-sidebar-actions')[0],/data-reenter/);
+    return buttons[0];
+  };
+  assert.match(primary(cards[2],active),/data-open-id="c"[^>]*>进入/);
+  assert.match(primary(cards[1],active),/data-open-id="b"[^>]*>切换/);
+  assert.match(primary(cards[0],active),/disabled>当前角色/);
+  assert.match(primary(cards[0],other),/data-open-id="a"[^>]*>切换/);
+  assert.match(primary(cards[1],other),/disabled>当前角色/);
+  assert.match(primary(cards[0],undefined),/>切换/);
+  active._authenticated = false;
+  active._identity = null;
+  active._pendingConfirmation = true;
+  const button = primary(cards[0],active);
+  assert.match(button,/data-reenter="a"[^>]*>重进/);
+  assert.doesNotMatch(button,/disabled|data-open-id/);
+  assert.match(context.window.EasyAccountCards.html([cards[0]]),/>进入/);
+});
+
+test('switch back to a manually signed-in pending role before offering re-entry', () => {
+  const role = {...cards[0],loginNeedsReview:true};
+  const pending = {_lastConfirmed:cards[0],_pendingConfirmation:true};
+  const other = {_identity:cards[1],_authenticated:true};
+  const tabs = [pending,other];
+  const render = active => context.window.EasyAccountCards.html([role],{tabs,active});
+  assert.equal(findTab(tabs,role),pending);
+  assert.match(render(other),/data-open-id="a"[^>]*>切换/);
+  assert.match(render(pending),/data-reenter="a"[^>]*>重进/);
+  assert.equal(findTab(tabs,{...role,deviceRemembered:true,pending:true}),undefined);
+  pending._revoked = true;
+  assert.equal(findTab(tabs,role),undefined);
 });
