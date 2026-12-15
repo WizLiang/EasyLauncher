@@ -173,8 +173,10 @@ test('the main process signals closure only after the new binding commits and th
   const end = source.indexOf('}, log, {',start);
   const {isReturnPage} = require('../app/src/main/session-refresh');
   for (const state of ['pending','mismatch','navigated','loading','confirmed']) {
-    const guest = {id:5};
-    const old = {id:4,isDestroyed:()=>false,isLoadingMainFrame:()=>state==='loading',
+    const guest = {id:5,isDestroyed:()=>false};
+    let loading = state==='loading', complete;
+    const old = {id:4,isDestroyed:()=>false,isLoadingMainFrame:()=>loading,
+      once:(event,fn)=>{assert.equal(event,'did-stop-loading');complete=fn;},
       getURL:()=>state==='navigated'?'https://game.huoying.qq.com/main.html?sServerID=1':OFFICIAL};
     const confirmedEntries = new WeakMap([[old,{qq:'123456789',zone:'1'}]]);
     const loginContext = {returnFrom:{unverified:new Set([old]),revoked:false}};
@@ -190,8 +192,13 @@ test('the main process signals closure only after the new binding commits and th
       return true;
     }};
     const confirm = require('vm').runInNewContext('('+source.slice(start,end)+'})',
-      {guest,loginContext,officialSessions,confirmedEntries,isReturnPage,win});
+      {guest,loginContext,officialSessions,confirmedEntries,isReturnPage,win,roleActive:true});
     confirm('123456789','1','一区',()=>{});
     assert.deepEqual(messages,state==='confirmed'?[['reentry-complete',4,5]]:[],state);
+    if (loading) {
+      loading = false;
+      complete();
+      assert.deepEqual(messages,[['reentry-complete',4,5]]);
+    }
   }
 });

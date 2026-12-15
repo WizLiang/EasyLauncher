@@ -1,5 +1,5 @@
 'use strict';
-const { gameLocation, isQQGameHall } = require('./credentials');
+const { gameLocation, isQQGameHall, normalizeUin } = require('./credentials');
 
 function isReturnPage(value) {
   try {
@@ -61,7 +61,7 @@ function createRefreshHandler({ resolve, confirm, log, reentryRole, lookupCard }
     const role = reenter && reentryRole(guest);
     const matches = () => {
       const card = typeof cardId === 'string' && lookupCard(cardId);
-      return role && role === reentryRole(guest) && card && role.qq === card.qq && role.zone === card.zoneId &&
+      return role && role === reentryRole(guest) && card && role.qq === normalizeUin(card.qq) && role.zone === card.zoneId &&
         ctx.qq === role.qq && zone === role.zone && /^\d{1,8}$/.test(zone) && !ctx.switchingZone &&
         !ctx.unverified.size && (isQQGameHall(initial) || gameLocation(initial)?.zone === zone);
     };

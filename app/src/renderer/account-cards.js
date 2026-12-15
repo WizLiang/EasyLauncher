@@ -3,8 +3,8 @@
   const escape = value => String(value || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const labels = { review:'上次登录未确认。可以重新登录，仍有问题请点「忘记登录」手动清理。', saved:'再次进入会打开这个区服原有的浏览器会话，是否需要登录由官方页面决定', missing:'可从这张卡打开官方登录页' };
   const statusNames = { review:'登录待确认', saved:'已记住此设备', missing:'官方登录' };
+  const qq = value => String(value || '').replace(/^o?0*(?=\d+$)/i,'');
   function findTab(tabs, account) {
-    const qq = value => String(value || '').replace(/^o?0*(?=\d+$)/i,'');
     return tabs.find(tab => {
       // A login choice can predate a different window forgetting this device.
       if (tab._revoked || tab._loadError || tab._chooseLogin) return false;
@@ -31,7 +31,7 @@
       const active = options.active;
       const previous = active?._lastConfirmed;
       const canReenter = previous && !options.selected && !active._revoked && active._pendingConfirmation &&
-        !active._authenticated && zone && previous.qq === a.qq && previous.zoneId === a.zoneId;
+        !active._authenticated && zone && active._returnCard === a.id && qq(previous.qq) === qq(a.qq) && previous.zoneId === a.zoneId;
       const current = active && !active._revoked && (tab === active || (active._authenticated &&
         active._identity && active._identity.qq === a.qq && active._identity.zoneId === a.zoneId && zone));
       const label = canReenter ? '重进' : current ? '当前角色' : tab ? '切换' : '进入';
@@ -132,5 +132,20 @@
     });
     list.addEventListener('dragend', reset);
   }
-  window.EasyAccountCards = { html, groupHtml, bindDrag, findTab };
+  function renderGroups(element, ...args) {
+    const doc = new DOMParser().parseFromString(groupHtml(...args), 'text/html');
+    // Keep only the inert controls and attributes used by account cards.
+    for (const node of doc.body.querySelectorAll('*')) {
+      if (!['SECTION','DIV','BUTTON','SPAN','INPUT','BR'].includes(node.tagName)) {
+        node.remove();
+        continue;
+      }
+      for (const attr of Array.from(node.attributes)) {
+        if (!/^(?:class|id|title|type|draggable|checked|disabled|hidden|(?:aria|data)-[a-z-]+)$/.test(attr.name))
+          node.removeAttribute(attr.name);
+      }
+    }
+    element.replaceChildren(...doc.body.childNodes);
+  }
+  window.EasyAccountCards = { renderGroups, qq, html, groupHtml, bindDrag, findTab };
 })();

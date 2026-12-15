@@ -1533,3 +1533,14 @@ test('source login during preparation prevents an obsolete re-entry navigation',
   f.sessions.cancel(f.owner,'tab-2000-1');
   assert.equal(f.accounts.find(card.id).browserPartition,f.old.plan.partition);
 });
+
+test('re-entry timeout cancels only the replacement and permits a fresh attempt', async () => {
+  const f = await pendingReentry();
+  const first = f.start();
+  f.sessions.restoreTicket = () => new Promise(()=>{});
+  await assert.rejects(f.sessions.restoreReentry(f.owner,'tab-2000-1',5),/超时/);
+  assert.equal(f.sessions.authorize(f.owner,first.partition,first.url),false);
+  assert.equal(f.old.ctx.revoked,false);
+  assert.notEqual(f.start('tab-2000-2').partition,first.partition);
+  f.sessions.cancel(f.owner);
+});

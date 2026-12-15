@@ -133,6 +133,24 @@ class OfficialSessions {
     return { partition, url, entry };
   }
 
+  async restoreReentry(owner, tabId, timeout = 15000) {
+    const plan = this.plans.get(owner)?.get(tabId);
+    if (!plan?.ctx.returnFrom) throw Error('重进请求已失效');
+    let timer;
+    try {
+      return await Promise.race([this.restoreTicket(owner, tabId), new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          // A pending write must never follow the player into a new tab.
+          if (this.plans.get(owner)?.get(tabId) === plan) {
+            this.revoke(plan.ctx);
+            this.cancel(owner, tabId);
+          }
+          reject(Error('恢复会话超时，请从原角色卡重试'));
+        }, timeout);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+
   async restoreTicket(owner, tabId) {
     const plan = this.plans.get(owner)?.get(tabId);
     if (!plan || plan.ctx.revoked || this.pendingUnlinks.has(plan.ctx.partition)) return false;

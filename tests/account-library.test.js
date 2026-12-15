@@ -88,7 +88,7 @@ test('unconfirmed account card offers manual cleanup without claiming a remember
 });
 
 test('re-entry is only offered on the active previously confirmed role outside batch selection', () => {
-  const active = { _lastConfirmed:cards[0], _account:cards[0], _pendingConfirmation:true };
+  const active = { _returnCard:"a", _lastConfirmed:cards[0], _account:cards[0], _pendingConfirmation:true };
   const render = extra => groupHtml(groups,cards,new Map(),{tabs:[active],active,...extra});
   assert.match(render(), /data-reenter="a"/);
   assert.doesNotMatch(render(), /data-reenter="[bc]"/);
@@ -111,6 +111,8 @@ test('a pending official return shows re-entry only for the previous role withou
   notify(null,5,null,false,true);
   assert.equal(active._authenticated,false);
   assert.equal(active._identity,null);
+  assert.doesNotMatch(groupHtml(groups,cards,new Map(),{tabs:[active],active}),/data-reenter/);
+  active._returnCard = 'a';
   const html = groupHtml(groups,cards,new Map(),{tabs:[active],active});
   assert.match(html,/data-reenter="a"/);
   assert.doesNotMatch(html,/data-reenter="[bc]"|已登录/);
@@ -128,7 +130,7 @@ function promptFixture() {
   let active = old;
   const render = vm.runInNewContext(source.slice(start,end)+'\nrenderReentry;', {
     document:{getElementById:id=>elements[id]}, ipcRenderer:{on:(id,fn)=>{handlers[id]=fn;}},
-    tabs, accounts:cards, activeTab:()=>active, guestIdFor:t=>t?.guest,
+    window:context.window,openSidebar:null,watchGameLoad:()=>{},tabs, accounts:cards, activeTab:()=>active, guestIdFor:t=>t?.guest,
     syncGuestResize:()=>{}, setSidebar:()=>{}, accountTabName:()=> 'role',
     switchTab:id=>{active=tabs.find(t=>t.id===id);},removeTab:id=>removed.push(id),
     addTab:(name,account,mode)=>{requests.push([account.id,mode.reentryGuest]);const tab={id:'new',guest:5};tabs.push(tab);return tab;}
@@ -158,6 +160,8 @@ test('one new tab per offer and only the retired original closes after binding c
   const f = promptFixture();
   f.offer();
   f.now.onclick();
+  f.select(f.old);
+  f.offer();
   f.now.onclick();
   assert.deepEqual(f.requests,[['a',4]]);
   assert.ok(f.bar.hidden);
@@ -207,6 +211,9 @@ test('one primary action per card: enter, switch, current or re-enter', () => {
   active._authenticated = false;
   active._identity = null;
   active._pendingConfirmation = true;
+  assert.doesNotMatch(primary(cards[0],active),/data-reenter/);
+  active._returnCard = 'a';
+  assert.match(primary({...cards[0],qq:'o00123456789'},active),/data-reenter/);
   const button = primary(cards[0],active);
   assert.match(button,/data-reenter="a"[^>]*>重进/);
   assert.doesNotMatch(button,/disabled|data-open-id/);
@@ -215,7 +222,7 @@ test('one primary action per card: enter, switch, current or re-enter', () => {
 
 test('switch back to a manually signed-in pending role before offering re-entry', () => {
   const role = {...cards[0],loginNeedsReview:true};
-  const pending = {_lastConfirmed:cards[0],_pendingConfirmation:true};
+  const pending = {_returnCard:"a",_lastConfirmed:cards[0],_pendingConfirmation:true};
   const other = {_identity:cards[1],_authenticated:true};
   const tabs = [pending,other];
   const render = active => context.window.EasyAccountCards.html([role],{tabs,active});
@@ -225,4 +232,17 @@ test('switch back to a manually signed-in pending role before offering re-entry'
   assert.equal(findTab(tabs,{...role,deviceRemembered:true,pending:true}),undefined);
   pending._revoked = true;
   assert.equal(findTab(tabs,role),undefined);
+});
+
+test('retry reloads a failed replacement instead of creating another session', () => {
+  const f = promptFixture();
+  f.offer();
+  f.now.onclick();
+  let reloads = 0;
+  Object.assign(f.tabs[2],{_loadError:'failed',_webview:{reload(){reloads++;}}});
+  f.select(f.old);
+  f.offer();
+  f.now.onclick();
+  assert.equal(reloads,1);
+  assert.equal(f.requests.length,1);
 });

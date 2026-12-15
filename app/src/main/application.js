@@ -9,7 +9,7 @@ const BossKey = require('./boss-key');
 const { GameRenderScale } = require('./game-render-scale');
 const { AudioVolume } = require('./audio-volume');
 const { Vault, protectWindows } = require('./vault');
-const { gameLocation } = require('./credentials');
+const { gameLocation, normalizeUin } = require('./credentials');
 const { isReturnPage } = require('./session-refresh');
 const { OfficialSessions } = require('./official-sessions');
 const { Accounts } = require('./accounts');
@@ -292,7 +292,11 @@ function start({ app, paths, settings, resource }) {
       };
       guest.on('did-start-navigation', (_event, url, inPage, isMainFrame) => {
         if (isMainFrame && !inPage && !isReturnPage(url)) {
-          if (confirmedEntries.get(guest)?.offered && !win.isDestroyed()) win.webContents.send('reentry-offer', guest.id, null);
+          const previous = confirmedEntries.get(guest);
+          if (previous?.offered && !win.isDestroyed()) {
+            previous.offered = false;
+            win.webContents.send('reentry-offer', guest.id, null);
+          }
           if (!gameLocation(url)) confirmedEntries.delete(guest);
         }
         if (isMainFrame && !inPage && loginContext.remembered &&
@@ -441,8 +445,15 @@ function start({ app, paths, settings, resource }) {
         const previous = oldGuest && confirmedEntries.get(oldGuest);
         if (confirmed && source?.revoked && !loginContext.returnFrom && !win.isDestroyed() &&
             oldGuest && !oldGuest.isDestroyed() && previous?.qq === qq && previous.zone === zone &&
-            isReturnPage(oldGuest.getURL()) && !oldGuest.isLoadingMainFrame()) {
-          win.webContents.send('reentry-complete', oldGuest.id, guest.id);
+            isReturnPage(oldGuest.getURL())) {
+          const complete = () => {
+            if (!win.isDestroyed() && !oldGuest.isDestroyed() && !guest.isDestroyed() &&
+                !loginContext.revoked && roleActive && confirmedEntries.get(oldGuest) === previous &&
+                isReturnPage(oldGuest.getURL()) && !oldGuest.isLoadingMainFrame())
+              win.webContents.send('reentry-complete', oldGuest.id, guest.id);
+          };
+          if (oldGuest.isLoadingMainFrame()) oldGuest.once('did-stop-loading', complete);
+          else complete();
         }
         return confirmed;
       }, log, {
@@ -1211,14 +1222,15 @@ function start({ app, paths, settings, resource }) {
         const guest = [...(guests.get(win) || [])].find(item => !item.isDestroyed() && item.id === sourceId);
         const previous = guest && confirmedEntries.get(guest);
         if (!previous || !card || target || win.webContents !== event.sender || selectedGuests.get(win) !== sourceId ||
-            previous.qq !== card.qq || previous.zone !== card.zoneId || !isReturnPage(guest.getURL()))
+            previous.qq !== normalizeUin(card.qq) || previous.zone !== card.zoneId || !isReturnPage(guest.getURL()))
           throw Error('请在转职后返回官网的原角色标签重进');
         plan = officialSessions.prepareReentry(win, tabId, card, loginContexts.get(guest), guest);
       } else {
         plan = officialSessions.prepare(win, tabId, card, destination || card, loginMode, entry, requestSerial);
       }
       if (!plan.chooseLogin) {
-        const restored = await officialSessions.restoreTicket(win, tabId);
+        const restored = sourceId === undefined ? await officialSessions.restoreTicket(win, tabId) :
+          await officialSessions.restoreReentry(win, tabId);
         if (sourceId !== undefined) log(restored ? '角色重进：新标签已恢复原角色会话，等待官方验证' :
           '角色重进：没有可恢复的会话，等待官方验证');
         if (win.isDestroyed() || hostGeneration.get(win) !== generation) {
