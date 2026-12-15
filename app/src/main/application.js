@@ -1381,7 +1381,14 @@ function start({ app, paths, settings, resource }) {
     }, log);
     app.once('will-quit', () => control.close());
     resolveAutomationReady();
-    if(development&&process.argv.includes('--perf')){
+    if(process.argv.includes('--memory-log')){
+      const stopMemoryLog=require('./performance-log')(app,paths.logs,()=>({
+        windows:games.size, guests:visibilityControllers.size,
+        daily:[...visibilityControllers.values()].filter(c=>c.dailyQueue?.active).length,
+        replayWrites:[...visibilityControllers.values()].filter(c=>c.battleReplays?.busy).length
+      }),true);
+      app.once('before-quit',stopMemoryLog);
+    }else if(development&&process.argv.includes('--perf')){
       const stopPerformanceLog=require('./performance-log')(app,paths.logs,()=>({windows:games.size,guests:[...guests.values()].reduce((sum,set)=>sum+set.size,0)}));
       app.once('before-quit',stopPerformanceLog);
     }

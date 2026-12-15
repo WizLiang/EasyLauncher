@@ -14,8 +14,9 @@ class BattleReplayCapture {
  }
  async read(snapshot,context){
   if(snapshot.status!=='ok')throw Error(snapshot.message || '请在战斗结束并确认结算后保存；首次使用请刷新游戏');
-  if(!Number.isInteger(snapshot.bytes) || snapshot.bytes<20 || snapshot.bytes>16*1024*1024)throw Error('录像长度无效');
-  const bytes=Buffer.allocUnsafe(snapshot.bytes);try{
+  try{
+   if(!Number.isInteger(snapshot.bytes) || snapshot.bytes<20 || snapshot.bytes>16*1024*1024)throw Error('录像长度无效');
+   const bytes=Buffer.allocUnsafe(snapshot.bytes);
    for(let offset=0;offset<snapshot.bytes;offset+=32768){const r=await this.call('chunk',String(offset),context),n=Math.min(32768,snapshot.bytes-offset);if(r.status!=='ok' || typeof r.hex!=='string' || r.hex.length!==n*2 || !/^[a-f0-9]+$/.test(r.hex))throw Error('读取录像中断，请重试');bytes.write(r.hex,offset,n,'hex');}
    const result=await this.store.save(bytes);if(snapshot.sequence!==undefined)await this.call('ack',String(snapshot.sequence),context);return result;
   }finally{await this.call('release',undefined,context).catch(()=>{});}
