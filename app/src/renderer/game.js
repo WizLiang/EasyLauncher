@@ -1700,15 +1700,16 @@
       addTab(accountTabName(account), account);
     });
 
-    ipcRenderer.on('game-authenticated', (_event, guestId, identity, revoked, pending, returnRole) => {
+    ipcRenderer.on('game-authenticated', (_event, guestId, identity, revoked, pending) => {
       const tab = tabs.find(tab => guestIdFor(tab) === guestId);
       if (!tab) return;
       if (revoked) tab._revoked = true;
       tab._pendingConfirmation = !!pending;
       tab._authenticated = !!identity;
       tab._identity = identity || null;
-      tab._returnRole = returnRole || null;
-      if (identity || revoked || pending) tab._lastConfirmed = identity || null;
+      // Pending navigation clears live identity, but the original card can still request re-entry.
+      if (revoked) tab._lastConfirmed = null;
+      else if (identity) tab._lastConfirmed = identity;
       if (openSidebar === 'accounts') renderAccountSidebar();
       if (guestId === activeGuestId()) refreshMapPlayers();
       if (!identity) return;

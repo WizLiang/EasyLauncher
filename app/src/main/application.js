@@ -291,7 +291,7 @@ function start({ app, paths, settings, resource }) {
         try { return new URL(url).hostname || '无主机名'; } catch (_) { return '无主机名'; }
       };
       guest.on('did-start-navigation', (_event, url, inPage, isMainFrame) => {
-        if (isMainFrame && !inPage && !isReturnPage(url)) confirmedEntries.delete(guest);
+        if (isMainFrame && !inPage && !isReturnPage(url) && !gameLocation(url)) confirmedEntries.delete(guest);
         if (isMainFrame && !inPage && loginContext.remembered &&
             !(loginContext.qq && gameLocation(url)?.zone === loginContext.zone)) {
           if (!officialSessions.markUnverified(loginContext, guest)) guest.stop();
@@ -300,11 +300,8 @@ function start({ app, paths, settings, resource }) {
       });
       guest.on('did-navigate', (_event, url) => {
         if (!isReturnPage(url) && !gameLocation(url)) confirmedEntries.delete(guest);
-        const previous = confirmedEntries.get(guest);
-        if (previous && isReturnPage(url) && !loginContext.revoked && loginContext.fixedRole &&
-            loginContext.unverified.has(guest) && !win.isDestroyed()) {
-          win.webContents.send('game-authenticated', guest.id, null, false, true, { qq:previous.qq, zoneId:previous.zone });
-        }
+        if (confirmedEntries.has(guest) && isReturnPage(url) && loginContext.unverified.has(guest))
+          log('角色重进：已返回官网，可从原角色卡手动重进');
         if (!fallback || loginContext.revoked || guest.isDestroyed()) return;
         const entry = fallback(url);
         if (entry) {

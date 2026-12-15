@@ -93,14 +93,24 @@ test('re-entry is only offered on the active previously confirmed role outside b
   assert.match(render(), /data-reenter="a"/);
   assert.doesNotMatch(render(), /data-reenter="[bc]"/);
   assert.doesNotMatch(render({selected:new Set()}), /data-reenter/);
-  for (const key of ['_pendingConfirmation','_revoked']) {
-    assert.doesNotMatch(render({active:{...active,[key]:true}}), /data-reenter/);
-  }
+  assert.doesNotMatch(render({active:{...active,_revoked:true}}), /data-reenter/);
   assert.doesNotMatch(render({active:{_account:cards[0]}}), /data-reenter/);
 });
 
 test('a pending official return shows re-entry only for the previous role without marking it signed in', () => {
-  const active = { _returnRole: cards[0], _pendingConfirmation: true };
+  const source = fs.readFileSync(require.resolve('../app/src/renderer/game'), 'utf8');
+  const start = source.indexOf("ipcRenderer.on('game-authenticated'");
+  const end = source.indexOf("if (openSidebar === 'accounts')", start);
+  const active = {};
+  let notify;
+  vm.runInNewContext(source.slice(start,end) + '});', {
+    ipcRenderer:{on:(_,callback)=>{notify=callback;}}, tabs:[active], guestIdFor:()=>5
+  });
+  notify(null,5,cards[0]);
+  notify(null,5,null,false,true);
+  notify(null,5,null,false,true);
+  assert.equal(active._authenticated,false);
+  assert.equal(active._identity,null);
   const html = groupHtml(groups,cards,new Map(),{tabs:[active],active});
   assert.match(html,/data-reenter="a"/);
   assert.doesNotMatch(html,/data-reenter="[bc]"|已登录/);

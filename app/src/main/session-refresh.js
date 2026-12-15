@@ -1,11 +1,13 @@
 'use strict';
-const { gameLocation, isSelection, isQQGameHall, loginRoute } = require('./credentials');
+const { gameLocation, isQQGameHall, loginRoute } = require('./credentials');
 
 function isReturnPage(value) {
   try {
     const url = new URL(value);
-    return isSelection(value) || (url.origin === 'https://huoying.qq.com' && !url.username && !url.password &&
-      /^\/(?:index\.s?html?)?$/.test(url.pathname));
+    // The landing page only identifies the site we are leaving. Never reuse its
+    // path, query or fragment to construct the HTTPS game destination.
+    return ['https:', 'http:'].includes(url.protocol) && url.hostname === 'huoying.qq.com' &&
+      !url.port && !url.username && !url.password;
   } catch { return false; }
 }
 
@@ -83,7 +85,7 @@ function createRefreshHandler({ resolve, confirm, log, reentryRole, lookupCard }
     guest.on('did-start-navigation', navigation);
     try {
       if (returning) {
-        if (!valid()) return 'cancel';
+        if (!valid()) { log('角色重进：原标签或角色状态已变化，取消重进'); return 'cancel'; }
         log('角色重进：从官网请求原区服，等待官方验证');
         try { await guest.loadURL(roleEntry(role)); }
         catch { return 'uncertain'; }

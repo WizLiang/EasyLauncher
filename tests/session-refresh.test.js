@@ -148,7 +148,7 @@ test('profession change returning to official login can explicitly request the o
 test('a different pending guest or unrelated page cannot re-enter a held role', async () => {
   for (const change of [
     f => { f.url = 'https://huoying.qq.com.evil.example/'; },
-    f => { f.url = 'https://huoying.qq.com/news/'; },
+    f => { f.url = 'https://foo@huoying.qq.com/'; },
     f => { f.ctx.unverified.add({}); },
     f => { f.ctx.unverified = new Set([{}]); },
     f => { f.ctx.fixedRole = false; },
@@ -163,5 +163,18 @@ test('a different pending guest or unrelated page cannot re-enter a held role', 
     change(f);
     assert.equal(await f.enter(), 'cancel');
     assert.deepEqual(f.actions, []);
+  }
+});
+
+test('official landing paths cannot change the fixed HTTPS destination or authorize a role', async () => {
+  for (const url of ['https://huoying.qq.com/return/index.html?redirect=private','http://huoying.qq.com/']) {
+    const f = reentry();
+    f.url = url;
+    f.ctx.fixedRole = true;
+    f.ctx.unverified.add(f.guest);
+    f.guest.loadURL = async value => f.actions.push(value);
+    assert.equal(await f.enter(), 'outer');
+    assert.deepEqual(f.actions, ['https://game.huoying.qq.com/main.html?sFrom=website&sServerID=1&zone_id=1']);
+    assert.ok(f.ctx.unverified.has(f.guest));
   }
 });
