@@ -291,7 +291,10 @@ function start({ app, paths, settings, resource }) {
         try { return new URL(url).hostname || '无主机名'; } catch (_) { return '无主机名'; }
       };
       guest.on('did-start-navigation', (_event, url, inPage, isMainFrame) => {
-        if (isMainFrame && !inPage && !isReturnPage(url) && !gameLocation(url)) confirmedEntries.delete(guest);
+        if (isMainFrame && !inPage && !isReturnPage(url)) {
+          if (confirmedEntries.get(guest)?.offered && !win.isDestroyed()) win.webContents.send('reentry-offer', guest.id, null);
+          if (!gameLocation(url)) confirmedEntries.delete(guest);
+        }
         if (isMainFrame && !inPage && loginContext.remembered &&
             !(loginContext.qq && gameLocation(url)?.zone === loginContext.zone)) {
           if (!officialSessions.markUnverified(loginContext, guest)) guest.stop();
@@ -300,8 +303,16 @@ function start({ app, paths, settings, resource }) {
       });
       guest.on('did-navigate', (_event, url) => {
         if (!isReturnPage(url) && !gameLocation(url)) confirmedEntries.delete(guest);
-        if (confirmedEntries.has(guest) && isReturnPage(url) && loginContext.unverified.has(guest))
-          log('角色重进：已返回官网，可从原角色卡手动重进');
+        const previous = confirmedEntries.get(guest);
+        if (previous && !previous.offered && isReturnPage(url) && !loginContext.revoked && !win.isDestroyed() &&
+            loginContext.unverified.has(guest) && loginContext.unverified.size === 1 && loginContext.uses === 1) {
+          const card = accounts.findZone(previous.qq, previous.zone);
+          if (card && card.heldPartition === loginContext.partition) {
+            previous.offered = true;
+            win.webContents.send('reentry-offer', guest.id, card.id);
+            log('角色重进：已返回官网，等待用户选择');
+          }
+        }
         if (!fallback || loginContext.revoked || guest.isDestroyed()) return;
         const entry = fallback(url);
         if (entry) {
@@ -419,10 +430,22 @@ function start({ app, paths, settings, resource }) {
         };
         require('./guest-listeners').listenUntilDestroyed(guest, cookieEvents, 'changed', onCookieChanged);
       }
-      attachLoginMemory(guest, (qq, zone, name, matched, route) => officialSessions.confirm(loginContext, qq, zone, name, () => {
-        confirmedEntries.set(guest, { qq, zone, route });
-        matched();
-      }, guest, route), log, {
+      attachLoginMemory(guest, (qq, zone, name, matched, route) => {
+        const source = loginContext.returnFrom;
+        const oldGuest = source && [...source.unverified][0];
+        const confirmed = officialSessions.confirm(loginContext, qq, zone, name, () => {
+          confirmedEntries.set(guest, { qq, zone, route });
+          matched();
+        }, guest, route);
+        // Only close the original return page after the replacement binding has committed.
+        const previous = oldGuest && confirmedEntries.get(oldGuest);
+        if (confirmed && source?.revoked && !loginContext.returnFrom && !win.isDestroyed() &&
+            oldGuest && !oldGuest.isDestroyed() && previous?.qq === qq && previous.zone === zone &&
+            isReturnPage(oldGuest.getURL()) && !oldGuest.isLoadingMainFrame()) {
+          win.webContents.send('reentry-complete', oldGuest.id, guest.id);
+        }
+        return confirmed;
+      }, log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && !loginContext.revoked && controller.hasPlayerModel(); },
         onLoginSaved: () => {
           if (loginContext.remembered && !loginContext.switchingZone && !loginContext.revoked && loginContext.qq) {

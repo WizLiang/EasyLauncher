@@ -166,3 +166,32 @@ test('official return pages require the new tab path, never a reload of the pend
   }
   assert.equal(isReturnPage('https://huoying.qq.com.evil.example/'),false);
 });
+
+test('the main process signals closure only after the new binding commits and the old guest stays on the return page', () => {
+  const source = require('fs').readFileSync(require.resolve('../app/src/main/application'),'utf8');
+  const start = source.indexOf('(qq, zone, name, matched, route) => {',source.indexOf('attachLoginMemory(guest,'));
+  const end = source.indexOf('}, log, {',start);
+  const {isReturnPage} = require('../app/src/main/session-refresh');
+  for (const state of ['pending','mismatch','navigated','loading','confirmed']) {
+    const guest = {id:5};
+    const old = {id:4,isDestroyed:()=>false,isLoadingMainFrame:()=>state==='loading',
+      getURL:()=>state==='navigated'?'https://game.huoying.qq.com/main.html?sServerID=1':OFFICIAL};
+    const confirmedEntries = new WeakMap([[old,{qq:'123456789',zone:'1'}]]);
+    const loginContext = {returnFrom:{unverified:new Set([old]),revoked:false}};
+    const messages = [];
+    const win = {isDestroyed:()=>false,webContents:{send:(...args)=>messages.push(args)}};
+    const officialSessions = {confirm(ctx,qq,zone,name,matched) {
+      if (state==='mismatch') return false;
+      matched();
+      if (state!=='pending') {
+        ctx.returnFrom.revoked = true;
+        delete ctx.returnFrom;
+      }
+      return true;
+    }};
+    const confirm = require('vm').runInNewContext('('+source.slice(start,end)+'})',
+      {guest,loginContext,officialSessions,confirmedEntries,isReturnPage,win});
+    confirm('123456789','1','一区',()=>{});
+    assert.deepEqual(messages,state==='confirmed'?[['reentry-complete',4,5]]:[],state);
+  }
+});

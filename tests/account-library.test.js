@@ -104,7 +104,7 @@ test('a pending official return shows re-entry only for the previous role withou
   const active = {};
   let notify;
   vm.runInNewContext(source.slice(start,end) + '});', {
-    ipcRenderer:{on:(_,callback)=>{notify=callback;}}, tabs:[active], guestIdFor:()=>5
+    ipcRenderer:{on:(_,callback)=>{notify=callback;}}, tabs:[active], guestIdFor:()=>5, renderReentry:()=>{}
   });
   notify(null,5,cards[0]);
   notify(null,5,null,false,true);
@@ -116,22 +116,75 @@ test('a pending official return shows re-entry only for the previous role withou
   assert.doesNotMatch(html,/data-reenter="[bc]"|已登录/);
 });
 
-test('re-entry from the official return page opens one new role tab and leaves the original intact', () => {
+function promptFixture() {
   const source = fs.readFileSync(require.resolve('../app/src/renderer/game'), 'utf8');
-  const start = source.indexOf("const reenter = target.closest");
-  const end = source.indexOf('const powerButton', start);
-  const old = { id:'source', _pendingConfirmation:true, _webview:{} };
-  const tabs = [old], selected = [], requests = [];
-  const click = vm.runInNewContext('(function(){' + source.slice(start,end) + '})', {
-    tabs, accounts:cards, activeTab:()=>old, guestIdFor:()=>4,
-    target:{closest:()=>({dataset:{reenter:cards[0].id}})}, setSidebar:()=>{},
-    switchTab:id=>selected.push(id),accountTabName:()=> 'role',
-    addTab:(name,account,mode)=>{requests.push([account.id,mode.reentryGuest]);const tab={id:'new'};tabs.push(tab);return tab;}
+  const start = source.indexOf('const reentryBar =');
+  const end = source.indexOf('function renderRecovery()', start);
+  const old = {id:'source', guest:4, _pendingConfirmation:true, _lastConfirmed:cards[0]};
+  const other = {id:'other', guest:6, _authenticated:true, _identity:cards[1]};
+  const tabs = [old,other], removed = [], requests = [], handlers = {}, label = {};
+  const bar = {hidden:true,querySelector:()=>label}, now = {}, later = {};
+  const elements = {'reentry-bar':bar,'reentry-now':now,'reentry-later':later};
+  let active = old;
+  const render = vm.runInNewContext(source.slice(start,end)+'\nrenderReentry;', {
+    document:{getElementById:id=>elements[id]}, ipcRenderer:{on:(id,fn)=>{handlers[id]=fn;}},
+    tabs, accounts:cards, activeTab:()=>active, guestIdFor:t=>t?.guest,
+    syncGuestResize:()=>{}, setSidebar:()=>{}, accountTabName:()=> 'role',
+    switchTab:id=>{active=tabs.find(t=>t.id===id);},removeTab:id=>removed.push(id),
+    addTab:(name,account,mode)=>{requests.push([account.id,mode.reentryGuest]);const tab={id:'new',guest:5};tabs.push(tab);return tab;}
   });
-  click(); click();
-  assert.deepEqual(requests,[['a',4]]);
-  assert.deepEqual(selected,['new']);
-  assert.equal(tabs[0],old);
+  return {bar,label,now,later,old,other,tabs,removed,requests,
+    select:tab=>{active=tab;render();},offer:()=>handlers['reentry-offer'](null,4,cards[0].id),
+    finish:(id=5)=>handlers['reentry-complete'](null,4,id)};
+}
+
+test('the banner follows the active role and stays dismissed when switching tabs', () => {
+  const f = promptFixture();
+  f.select(f.other);
+  f.offer();
+  assert.ok(f.bar.hidden);
+  f.select(f.old);
+  assert.equal(f.bar.hidden,false);
+  assert.match(f.label.textContent,/1 区/);
+  f.later.onclick();
+  f.select(f.other);
+  f.select(f.old);
+  assert.ok(f.bar.hidden);
+  assert.deepEqual(f.requests,[]);
+  assert.deepEqual(f.removed,[]);
+});
+
+test('one new tab per offer and only the retired original closes after binding confirmation', () => {
+  const f = promptFixture();
+  f.offer();
+  f.now.onclick();
+  f.now.onclick();
+  assert.deepEqual(f.requests,[['a',4]]);
+  assert.ok(f.bar.hidden);
+  f.finish();
+  const next = f.tabs[2];
+  next._authenticated = true;
+  f.finish();
+  assert.deepEqual(f.removed,[]);
+  f.old._revoked = true;
+  f.old._pendingConfirmation = false;
+  f.finish(6);
+  assert.deepEqual(f.removed,[]);
+  f.select(f.other);
+  f.finish();
+  assert.deepEqual(f.removed,['source']);
+});
+
+test('a revoked, unconfirmed or unrelated destination cannot close a return page', () => {
+  const f = promptFixture();
+  f.offer();
+  f.now.onclick();
+  f.old._revoked = true;
+  f.old._pendingConfirmation = false;
+  f.finish();
+  Object.assign(f.tabs[2],{_authenticated:true,_revoked:true});
+  f.finish();
+  assert.deepEqual(f.removed,[]);
 });
 
 test('one primary action per card: enter, switch, current or re-enter', () => {

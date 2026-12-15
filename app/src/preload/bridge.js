@@ -14,6 +14,8 @@ invoke.add('ninja-awakening');
 receive.add('ninja-awakening-progress');
 invoke.add('operation-recording');
 receive.add('guest-crash');
+receive.add('reentry-offer');
+receive.add('reentry-complete');
 invoke.add('battle-replays');
 invoke.add('sealed-ninja');
 invoke.add('team-dungeon');
