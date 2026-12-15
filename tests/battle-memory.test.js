@@ -15,6 +15,8 @@ test('slots expire, cancel by guest and release exactly once', async () => {
   budget.cancel(3);
   budget.cancel(1);
   assert.equal(await cancelled, null);
+  assert.equal(budget.stats().waiting, 1);
+  release();
   release();
   assert.equal(budget.stats().active, 1);
   (await next)();
@@ -81,13 +83,22 @@ test('memory-only log omits identifiers and graphics details', async t => {
   const path = require('node:path');
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'el-sample-'));
   const stop = require('../app/src/main/performance-log')({
-    getAppMetrics:()=>[{pid:42,type:'Tab',name:'secret',memory:{workingSetSize:2048}}],
+    getAppMetrics:()=>[{pid:42,type:'Tab',name:'secret',memory:{workingSetSize:2048,privateBytes:3072}}],
     getGPUInfo:()=>{throw Error('unexpected GPU info');}
   },dir,()=>({daily:2}),true);
   t.after(()=>{stop();fs.rmSync(dir,{recursive:true,force:true});});
   const file = path.join(dir,'memory.jsonl');
   for(let i=0;i<100 && (!fs.existsSync(file)||!fs.statSync(file).size);i++) await new Promise(resolve=>setTimeout(resolve,10));
   const row = JSON.parse(fs.readFileSync(file,'utf8'));
-  assert.deepEqual(row.processes,[{type:'Tab',workingSetMiB:2,privateMiB:null}]);
+  assert.deepEqual(row.processes,[{type:'Tab',workingSetMiB:2,privateMiB:3}]);
   assert.equal(row.daily,2);
+});
+
+test('diagnostics stop and notify once if metrics fail', () => {
+  let failures = 0;
+  const stop = require('../app/src/main/performance-log')({
+    getAppMetrics(){throw Error('unavailable');}
+  },'.',()=>({}),true,()=>{failures++;});
+  stop();
+  assert.equal(failures,1);
 });

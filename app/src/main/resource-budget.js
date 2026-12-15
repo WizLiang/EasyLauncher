@@ -6,19 +6,19 @@ function createBudget(limit, waitMs = 8000) {
   const queue = new Set();
   const running = new Set();
   let peak = 0, queued = 0, expired = 0;
-  function grant(owner) {
-    const lease = { owner };
+  function grant() {
+    const lease = {};
     running.add(lease);
     peak = Math.max(peak, running.size);
     lease.release = () => {
       if (!running.delete(lease)) return;
       const next = queue.values().next().value;
-      if (next) next.finish(grant(next.owner));
+      if (next) next.finish(grant());
     };
     return lease.release;
   }
   function acquire(owner) {
-    if (running.size < limit) return Promise.resolve(grant(owner));
+    if (running.size < limit) return Promise.resolve(grant());
     queued++;
     return new Promise(resolve => {
       const waiter = { owner, finish(release) {
@@ -33,7 +33,8 @@ function createBudget(limit, waitMs = 8000) {
   }
   function cancel(owner) {
     for (const item of queue) if (item.owner === owner) item.finish(null);
-    for (const item of running) if (item.owner === owner) item.release();
+    // In-flight zlib work survives tab destruction. Only respond's finally
+    // can release its slot after the outstanding operation settles.
   }
   return { acquire, cancel, stats: () => ({ active:running.size, waiting:queue.size, peak, queued, expired }) };
 }

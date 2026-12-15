@@ -1386,7 +1386,10 @@ function start({ app, paths, settings, resource }) {
         windows:games.size, guests:visibilityControllers.size,
         daily:[...visibilityControllers.values()].filter(c=>c.dailyQueue?.active).length,
         replayWrites:[...visibilityControllers.values()].filter(c=>c.battleReplays?.busy).length
-      }),true);
+      }),true,()=>dialog.showMessageBox({
+        type:'warning', title:'EasyLauncher',
+        message:'无法采集或写入内存记录，已停止采样。请检查磁盘空间和日志目录权限后重启。'
+      }));
       app.once('before-quit',stopMemoryLog);
     }else if(development&&process.argv.includes('--perf')){
       const stopPerformanceLog=require('./performance-log')(app,paths.logs,()=>({windows:games.size,guests:[...guests.values()].reduce((sum,set)=>sum+set.size,0)}));
