@@ -29,16 +29,19 @@ module.exports = function installTrayMenu({ tray, screen, colors, openLauncher, 
         webPreferences:{ nodeIntegration:false, contextIsolation:true, sandbox:true, enableRemoteModule:false,
           preload:path.join(__dirname,'../preload/tray.js') } });
       menu.setMenu(null);
+      let panel = runningInWine ? 'outlined' : 'transparent';
       if (runningInWine && typeof menu.setShape === 'function') {
-        try { menu.setShape(roundedRegion(width, height, 12)); }
-        catch { /* Older Wine builds can still show the solid fallback panel. */ }
+        try {
+          menu.setShape(roundedRegion(width, height, 12));
+          panel = 'clipped';
+        } catch { /* Keep the rounded panel on a solid theme-colored backing. */ }
       }
       menu.webContents.on('new-window', event => event.preventDefault());
       menu.webContents.on('will-navigate', event => event.preventDefault());
       menu.on('blur', hide);
       menu.once('closed', () => { menu = null; ready = false; pending = false; });
       menu.webContents.once('did-finish-load', () => { ready = true; refresh(); if (pending) show(); });
-      menu.loadFile(path.join(__dirname,'../renderer/tray.html'), { query:{ opaque:runningInWine ? '1' : '0' } });
+      menu.loadFile(path.join(__dirname,'../renderer/tray.html'), { query:{ panel } });
     }
     pending = true; if (!ready) return;
     const point = screen.getCursorScreenPoint(), area = screen.getDisplayNearestPoint(point).workArea;
