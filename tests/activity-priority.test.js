@@ -235,3 +235,16 @@ test('viewport changing during scene confirmation prevents input',async()=>{
  assert.equal(await ui.click('trust',()=>true),false);
  assert.equal(checks,2);
 });
+test('a rejected final scene check cannot resume the daily queue',async()=>{
+ const {q,priority,ui,tasks,log}=fixture();
+ q.start();
+ await assert.rejects(priority.run('押镖',()=>true,async()=>{
+  assert.equal(q.paused,true);
+  ui.read=async()=>{throw Error('detached frame');};
+  return true;
+ }),/detached frame/);
+ while(tasks.length)await tasks.shift()();
+ assert.equal(priority.owner,null);
+ assert.equal(q.active,false);
+ assert.deepEqual(log,[]);
+});

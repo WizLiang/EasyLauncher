@@ -95,6 +95,7 @@ class ActivityPriority {
    if(!await this.prepare(ready,owner)||!ready())return false;
    safe=await work(alive)&&!owner.cancelled;
    if(safe&&wasRunning){
+    safe=false; // A rejected scene read must never preserve the successful work result.
     safe=alive()&&this.live()&&['ready','village'].includes(await this.ui.read())&&alive()&&this.live();
    }
    if(restore&&safe&&owner.restore&&alive()&&epoch===q.epoch&&!q.active&&!q.stopping&&this.live()&&
