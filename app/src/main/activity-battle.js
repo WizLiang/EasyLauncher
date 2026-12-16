@@ -1,6 +1,7 @@
 'use strict';
 
 const controlReasons=new Map([
+ ['no-retreat','已进入战斗，未识别到撤退按钮'],['no-confirm','已看到撤退提示，未找到确认按钮'],
  ['no-label','未找到剩余攻击次数文字'],['no-count','未读到剩余次数数字'],['no-timer','未找到副本倒计时'],
  ['no-title','未确认通灵兽名称'],['no-portrait','未找到可点击的通灵兽头像'],['hud-multiple','面板上出现多个候选控件'],
  ['stage-limit','活动界面元素过多'],['covered','活动控件被遮挡'],['aspect','游戏画布与显示区域比例不一致'],
@@ -14,53 +15,61 @@ async function autoBattle({kind,read,frame,check,click,notify,sleep,now}){
  const matches=(s,battle)=>s.contextId===initial.contextId&&s.scene===initial.scene&&
   s.battling===battle&&s.fighting===battle;
  let type,target;
- async function observe(){
-  check();
-  const s=await read();
-  if(s.contextId!==initial.contextId||s.scene!==initial.scene)throw Error('活动地图已变化，已停止');
-  if(s.fighting&&type!==undefined&&type!==s.type)throw Error('战斗类型已变化，已停止');
-  target=await frame();
-  const view=target?.view||'unknown';
-  check();
-  const battle=view==='fight'||view==='confirm';
-  if(!matches(s,battle))return 'unknown';
-  if(battle){
-   if(!Number.isInteger(s.type)||s.type<=0) return 'unknown';
-   type=s.type;
+ function failed(fallback){
+  throw Error((controlReasons.get(target?.reason)||fallback)+'，已重试 2 次，已停止');
+ }
+ // Retry observations only. Every new sample must still belong to this battle.
+ async function observe(required){
+  for(let attempt=0;attempt<=2;attempt++){
+   if(attempt)await sleep(400);
+   check();
+   const s=await read();
+   if(s.contextId!==initial.contextId||s.scene!==initial.scene)throw Error('活动地图已变化，已停止');
+   if(s.fighting&&type!==undefined&&type!==s.type)throw Error('战斗类型已变化，已停止');
+   if(required&&!matches(s,required==='fight'||required==='confirm'))throw Error('战斗状态变化，未点击');
+   target=await frame();
+   check();
+   const view=target?.view||'unknown';
+   if(required&&view==='unknown')continue;
+   if(required&&view!==required)throw Error('画面已变化，未点击');
+   const battle=view==='fight'||view==='confirm';
+   if(!matches(s,battle))return 'unknown';
+   if(battle){
+    if(!Number.isInteger(s.type)||s.type<=0)return 'unknown';
+    type=s.type;
+   }
+   return view;
   }
-  return view;
+  failed('无法重新确认活动控件');
  }
  async function waitFor(expected,ms,hold=180){
   const end=now()+ms;
-  let previous,since,started=false;
-  while(now()<end){
-   const view=await observe();
-   if(expected.includes('fight')){
-    if(view==='fight')started=true;
-    else if(started)throw Error('战斗中断或画面变化，已停止');
-   }
+  let previous,since,started=false,retries=0;
+  for(;;){
+   const view=await observe(started?'fight':null);
+   if(expected.includes('fight')&&view==='fight')started=true;
    if(view!==previous){previous=view;since=now();}
    if(expected.includes(view)&&now()-since>=hold)return view;
-   await sleep(220);
+   // Give a late first sighting its full stability interval, including the 3s battle hold.
+   if(now()>=end&&!expected.includes(view)){
+    if(retries===2)break;
+    retries++;
+    await sleep(400);
+   }else await sleep(220);
   }
-  if(controlReasons.has(target?.reason))throw Error(controlReasons.get(target.reason)+'，已停止');
-  const stage={fight:'开战',confirm:'撤退提示',reward:'通灵兽奖励'};
-  throw Error('无法确认'+(stage[expected[0]]||'剩余攻击次数')+'控件，已停止，请核对游戏画面');
+  const stage={fight:'开战或撤退按钮',confirm:'撤退提示',reward:'通灵兽奖励'};
+  failed('无法确认'+(stage[expected[0]]||'剩余攻击次数'));
  }
  async function press(view){
   const previous=target;
-  if(await observe()!==view)throw Error('画面已变化，未点击');
-  const current=await read();
+  for(let i=0;i<2;i++){
+   if(await observe(view)!==view)throw Error('画面已变化，未点击');
+   if(['x','y','width','height'].some(k=>target[k]!==previous[k]))throw Error('活动控件位置已变化，未点击');
+  }
+  const {x,y,width,height}=target;
+  if(![x,y,width,height].every(Number.isFinite)||x<=0||y<=0||x>=width||y>=height)throw Error('活动控件位置无效，未点击');
   check();
-  const battle=view==='fight'||view==='confirm';
-  if(!matches(current,battle)||(battle&&type!==current.type))throw Error('战斗状态变化，未点击');
-  const point=await frame();
-  check();
-  if(!point||[previous,target].some(t=>t?.view!==point.view||t.x!==point.x||t.y!==point.y||
-    t.width!==point.width||t.height!==point.height))throw Error('活动控件位置已变化，未点击');
-  if(![point.x,point.y,point.width,point.height].every(Number.isFinite)||
-     point.x<=0||point.y<=0||point.x>=point.width||point.y>=point.height)throw Error('活动控件位置无效，未点击');
-  click(point.x,point.y,point.width,point.height);
+  click(x,y,width,height);
  }
  let left=1;
  if(beast){

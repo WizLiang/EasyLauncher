@@ -8,7 +8,7 @@ function callMovie(kind,action){
  if(action!=='controls')return result;
  if(result==='map0'&&kind==='beast')return {view:'map0'};
  if(typeof result!=='string'||result.length>100)return null;
- if(/^(no-label|no-count|no-timer|no-title|no-portrait|covered|hud-multiple|stage-limit|control-error)$/.test(result))
+ if(/^(no-label|no-count|no-timer|no-title|no-portrait|no-retreat|no-confirm|covered|hud-multiple|stage-limit|control-error)$/.test(result))
   return {view:'unknown',reason:result};
  const [view,...coords]=result.split(':');
  if(!/^(fight|confirm|reward|map[12])$/.test(view)||coords.length!==4||

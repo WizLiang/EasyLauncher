@@ -31,6 +31,8 @@ import flash.system.ApplicationDomain;
   var rewardText:DisplayObject=null;
   var enter:DisplayObject=null;
   var retreat:DisplayObject=null;
+  var hands:DisplayObject=null;
+  var health:DisplayObject=null;
   var buttons:Array<DisplayObject>=[];
   while(todo.length>0) {
    if(++visited>24000) return "stage-limit";
@@ -53,11 +55,22 @@ import flash.system.ApplicationDomain;
     if(text=="0/2" || text=="1/2" || text=="2/2") digits.push(field);
     if(text.indexOf("副本剩余时间")==0) timers.push(node);
     if(text=="万蛇" || text=="蛞蝓" || text=="蛤蟆吉" || text=="蛤蟆文太" || text=="巨蛇") titles.push(node);
-    // Keep only interactive candidates. The HUD landmarks below determine which one is the portrait.
-    var item:flash.display.InteractiveObject=untyped __as__(node,flash.display.InteractiveObject);
-    if(item!=null && item.mouseEnabled && (node.hasEventListener("click") || node.hasEventListener("mouseDown")))
-     clickable.push(node);
    }
+   if(battle && field!=null) {
+    text=untyped text.split("\r").join("").split("\n").join("").split("　").join("");
+    var labelText:String=untyped text.split("：").join(":");
+    if(labelText=="手位:关" || labelText=="手位:开" || labelText=="手位") {
+     if(hands!=null) return "hud-multiple";
+     hands=node;
+    }
+    if(labelText=="血量:关" || labelText=="血量:开" || labelText=="血量") {
+     if(health!=null) return "hud-multiple";
+     health=node;
+    }
+   }
+   var item:flash.display.InteractiveObject=untyped __as__(node,flash.display.InteractiveObject);
+   if(item!=null && item.mouseEnabled && (node.hasEventListener("click") || node.hasEventListener("mouseDown")))
+    clickable.push(node);
    if(battle && text.indexOf("撤退")>=0 && text.length>2 &&
       (text.indexOf("是否")>=0 || text.indexOf("确定")>=0 || text.indexOf("确认")>=0 || text.indexOf("？")>=0)) {
     if(prompt!=null) return "unknown";
@@ -83,7 +96,9 @@ import flash.system.ApplicationDomain;
      key=="bosshead" || key=="beasthead" || key=="iconbtn" || key=="btnattack" ||
      key=="attackbtn" || cls.indexOf("guildbeasthead")>=0;
    var leave=key=="retreatbtn" || key=="btnretreat" || key=="escapebtn" || key=="btnescape" ||
-     key=="runawaybtn" || key=="btnrunaway" || key=="fleebtn" || text=="撤退";
+     key=="runawaybtn" || key=="btnrunaway" || key=="fleebtn" || key=="btnflee" ||
+     key=="retreat" || key=="escape" || key=="runaway" || key=="quitbattlebtn" ||
+     cls.indexOf("retreatbutton")>=0 || cls.indexOf("escapebutton")>=0 || text=="撤退";
    var ok=key=="okbtn" || key=="btnok" || key=="confirmbtn" || key=="btnconfirm" ||
      key=="surebtn" || key=="btnsure" || key=="yesbtn" || text=="确认" || text=="确定" || text=="领取";
    if(!head && !leave && !ok) continue;
@@ -130,6 +145,32 @@ import flash.system.ApplicationDomain;
     panel=panel.parent;
    }
   } else if(battle) {
+   // Some HUD skins draw the retreat label as artwork. Require both stacked
+   // switches and one enabled, square, clickable sibling below them.
+   if(retreat==null && hands!=null && health!=null) {
+    var a=hands.getBounds(stage), b=health.getBounds(stage);
+    var gap=b.y+b.height/2-a.y-a.height/2;
+    var mid=b.x+b.width/2;
+    if(gap>0 && gap>=b.height*.8 && gap<=b.height*3 && Math.abs(mid-a.x-a.width/2)<gap*.4 &&
+       mid>stage.stageWidth*.65 && b.y>stage.stageHeight*.55) {
+     for(candidate in clickable) {
+      if(untyped __in__("enabled",candidate) && untyped candidate.enabled==false) continue;
+      var r=candidate.getBounds(stage);
+      if(r.width<gap*1.15 || r.width>gap*3 || r.height<r.width*.62 || r.height>r.width*1.4) continue;
+      var dx=r.x+r.width/2-mid, dy=r.y+r.height/2-b.y-b.height/2;
+      if(Math.abs(dx)>gap*.55 || dy<gap*1.3 || dy>gap*3.5 || r.y<b.y+b.height) continue;
+      var section=candidate.parent;
+      while(section!=null && section!=stage && !(section.contains(hands) && section.contains(health))) section=section.parent;
+      if(section==null || section==stage) continue;
+      var sectionType:String=untyped __global__["flash.utils.getQualifiedClassName"](section);
+      sectionType=sectionType.toLowerCase();
+      if(section.width>gap*9 && sectionType.indexOf("battle")<0 && sectionType.indexOf("fight")<0) continue;
+      if(retreat!=null && retreat!=candidate) return "hud-multiple";
+      retreat=candidate;
+     }
+    }
+   }
+   if(retreat==null) return "no-retreat";
    view="fight";
    target=retreat;
   } else if(beast) {
@@ -196,7 +237,7 @@ import flash.system.ApplicationDomain;
    view="map"+left;
    target=enter;
   }
-  if(target==null) return "unknown";
+  if(target==null) return view=="confirm" ? "no-confirm" : "unknown";
   var box=target.getBounds(stage);
   if(box.width<4 || box.height<4 || box.width>stage.stageWidth*.4 || box.height>stage.stageHeight*.4) return "unknown";
   var point=new flash.geom.Point(box.x+box.width/2,box.y+box.height/2);

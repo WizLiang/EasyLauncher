@@ -55,7 +55,7 @@ test('native fox only retreats and confirms once after 3s, never clicks a reward
 });
 test('unknown, hidden, moved or out-of-bounds controls never authorize an input',async()=>{
  for(const modify of [()=>null,p=>({...p,x:NaN}),p=>({...p,y:p.height}),
-  (p,i)=>i===4?null:p,(p,i)=>i===4?{...p,x:p.x+9}:p,(p,i)=>i===3?{...p,width:800}:p]){
+  (p,i)=>i>=4?null:p,(p,i)=>i===4?{...p,x:p.x+9}:p,(p,i)=>i===3?{...p,width:800}:p]){
   const f=simulation({modify});
   await assert.rejects(f.run());
   assert.deepEqual(f.clicks,[]);
@@ -68,4 +68,34 @@ test('missing portrait and missing attempts give distinct diagnostics without cl
   await assert.rejects(f.run(),message);
   assert.deepEqual(f.clicks,[]);
  }
+});
+
+test('both activities survive two missed retreat samples and never double-click',async()=>{
+ for(const kind of ['fox','beast']){
+  let samples=0;
+  const f=simulation({kind,left:1,modify(p){
+   if(p.view==='fight'&&[2,3].includes(++samples))return {view:'unknown',reason:'no-retreat'};
+   return p;
+  }});
+  await f.run();
+  assert.equal(f.clicks.length,kind==='fox'?2:4);
+  assert.equal(f.clicks.filter(([x])=>x===855).length,1);
+  assert.ok(f.clicks.find(([x])=>x===855)[2]>=3000);
+ }
+});
+test('third consecutive loss stops, and a scene change during a retry stops immediately',async()=>{
+ for(const change of [undefined,500]){
+  let samples=0;
+  const f=simulation({kind:'fox',change,modify(p){
+   return ++samples===1?p:{view:'unknown',reason:'no-retreat'};
+  }});
+  await assert.rejects(f.run(),change?/地图已变化/:/撤退按钮.*重试 2 次/);
+  assert.equal(samples,change?2:4);
+  assert.deepEqual(f.clicks,[]);
+ }
+});
+test('two misses immediately before a click recheck the original control without repeating input',async()=>{
+ const f=simulation({left:1,modify:(p,i)=>[4,5].includes(i)?null:p});
+ await f.run();
+ assert.equal(f.clicks.length,4);
 });
