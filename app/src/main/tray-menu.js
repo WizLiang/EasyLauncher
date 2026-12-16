@@ -1,31 +1,53 @@
 'use strict';
 const path = require('path');
+const { runningInWine } = require('./wine-compat');
 const { BrowserWindow, ipcMain } = require('electron');
 
+// Use a native window region so the desktop shows through even without alpha blending.
+function roundedRegion(width, height, radius) {
+  const rows = [{ x:0, y:radius, width, height:height - 2 * radius }];
+  for (let y = 0; y < radius; y++) {
+    const dy = radius - y - 0.5;
+    const x = Math.round(radius - Math.sqrt(radius * radius - dy * dy));
+    const row = { x, y, width:width - 2 * x, height:1 };
+    rows.push(row, { ...row, y:height - 1 - y });
+  }
+  return rows;
+}
+
 module.exports = function installTrayMenu({ tray, screen, colors, openLauncher, newGame, quit }) {
+  // Wine can render transparent margins as solid black. Fit an opaque panel instead.
+  const width = runningInWine ? 210 : 218, height = runningInWine ? 122 : 140;
   let menu = null, ready = false, pending = false;
   const hide = () => { pending = false; if (menu && !menu.isDestroyed()) menu.hide(); };
   const refresh = () => { if (ready && menu && !menu.isDestroyed()) menu.webContents.send('tray-theme', colors()); };
   function show() {
     if (!menu || menu.isDestroyed()) {
       ready = false;
-      menu = new BrowserWindow({ width:218, height:140, frame:false, transparent:true, hasShadow:false,
+      menu = new BrowserWindow({ width, height, frame:false, transparent:!runningInWine, hasShadow:false,
         show:false, resizable:false, maximizable:false, minimizable:false, alwaysOnTop:true, skipTaskbar:true,
         webPreferences:{ nodeIntegration:false, contextIsolation:true, sandbox:true, enableRemoteModule:false,
           preload:path.join(__dirname,'../preload/tray.js') } });
       menu.setMenu(null);
+      let panel = runningInWine ? 'outlined' : 'transparent';
+      if (runningInWine && typeof menu.setShape === 'function') {
+        try {
+          menu.setShape(roundedRegion(width, height, 12));
+          panel = 'clipped';
+        } catch { /* Keep the rounded panel on a solid theme-colored backing. */ }
+      }
       menu.webContents.on('new-window', event => event.preventDefault());
       menu.webContents.on('will-navigate', event => event.preventDefault());
       menu.on('blur', hide);
       menu.once('closed', () => { menu = null; ready = false; pending = false; });
       menu.webContents.once('did-finish-load', () => { ready = true; refresh(); if (pending) show(); });
-      menu.loadFile(path.join(__dirname,'../renderer/tray.html'));
+      menu.loadFile(path.join(__dirname,'../renderer/tray.html'), { query:{ panel } });
     }
     pending = true; if (!ready) return;
     const point = screen.getCursorScreenPoint(), area = screen.getDisplayNearestPoint(point).workArea;
     const bounds = tray.getBounds(), anchor = bounds.width ? bounds : { ...point, width:0, height:0 };
-    const x = Math.round(Math.max(area.x, Math.min(anchor.x + anchor.width / 2 - 109, area.x + area.width - 218)));
-    const y = Math.round(Math.max(area.y, Math.min(anchor.y - 146 >= area.y ? anchor.y - 146 : anchor.y + anchor.height + 6, area.y + area.height - 140)));
+    const x = Math.round(Math.max(area.x, Math.min(anchor.x + anchor.width / 2 - width / 2, area.x + area.width - width)));
+    const y = Math.round(Math.max(area.y, Math.min(anchor.y - height - 6 >= area.y ? anchor.y - height - 6 : anchor.y + anchor.height + 6, area.y + area.height - height)));
     menu.setPosition(x,y); refresh(); menu.show(); menu.focus();
   }
   const click = () => { hide(); openLauncher(); };

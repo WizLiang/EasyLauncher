@@ -1,5 +1,10 @@
 # EasyLauncher
 
+> [!WARNING]
+> **不要扫描他人发来的登录二维码，即使只是临时借号。** 扫码确认后，对方的设备可能保留登录状态，之后无需再次扫码就能进入游戏。
+>
+> 「忘记登录」只清理本机的登录状态。即使你修改了 QQ 密码，EasyLauncher 也无法保证其他设备上的游戏会话立即失效。若已误扫，请尽快通过 QQ 和游戏官方安全渠道处理。
+
 [![最新正式版](https://img.shields.io/github/v/release/WizLiang/EasyLauncher?style=flat-square&label=Release)](https://github.com/WizLiang/EasyLauncher/releases/latest)
 [![CI](https://github.com/WizLiang/EasyLauncher/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/WizLiang/EasyLauncher/actions/workflows/ci.yml)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#三步安装或更新)
@@ -124,7 +129,7 @@ wine EasyLauncher.exe
 <summary><strong>安全与隐私</strong></summary>
 
 - **完整的 `data` 备份含账号与会话信息，仅保存在本机，不要发给他人，也不要上传到 Issue 或 PR。**
-- 只在可信设备上扫码。清除本机登录状态无法撤销其他设备上已有的会话。怀疑账号泄露时，请通过官方账号安全渠道处理。
+- 只在自己信任的设备上打开登录页并扫码。选择「记住此设备」后，启动器会在本机加密保存该角色的登录票据，关闭启动器后仍会保留。请勿使用来源不明的安装包或补丁。
 - 旧版 Electron 和 Flash 存在安全限制。共用电脑上建议选择「仅本次登录」，不要保存密码。
 - 每周战力识别仅在本机内存中处理前台游戏标签左上角的画面，不保存或上传截图。
 
@@ -155,15 +160,23 @@ wine EasyLauncher.exe
 
 ## 反馈与贡献
 
-如果更新后发现**有功能不好用、失效、掉登录或遇到 Bug**，欢迎直接[提 Issue](https://github.com/WizLiang/EasyLauncher/issues/new/choose) 报 Bug，或者先用下面的「反馈错误」导出日志发过来！
+### 反馈问题与提建议（Issue）
 
-遇到问题时，重启前打开 **数据管理 → 反馈错误**，先预览本次启动的脱敏摘要。没有 GitHub 账号或网页打不开，可以选「复制报告」，补充复现步骤后私发给维护者。也可以继续导出诊断 JSON。
+如果更新后发现**功能失效、掉登录、兼容异常或任何 Bug**，或者有想加的新功能、觉得不好用的地方，都欢迎直接[提 Issue](https://github.com/WizLiang/EasyLauncher/issues/new/choose)：
 
-选「打开 GitHub」会把预览内容通过网址传给 GitHub，浏览器可能保留历史记录。请在网页补充运行环境、操作步骤和实际表现，检查后再提交。**提交后所有人都能看到。**
+- **报 Bug 建议附上**：启动器版本号、Windows 或 Wine 版本、复现步骤和实际表现，方便快速定位。
+- **善用内置反馈工具**：遇到故障时，重启前可先打开 **数据管理 → 反馈错误**，预览本次启动的脱敏摘要；没有 GitHub 账号或网页打不开，可选「复制报告」补上复现步骤后私发给维护者，也可导出诊断 JSON。选「打开 GitHub」会通过网址带入预览内容（浏览器可能保留历史记录），请检查后再提交，**提交后所有人都能看到**。
+- **保护隐私**：截图和日志请遮住或去除 QQ 号、密码、Cookie 及完整 `data` 目录，不要公开敏感信息。
+- **提功能建议**：说说你平时怎么玩、遇到什么痛点和希望的效果即可，维护者按业余时间与可行性排期。
 
-有想加的功能或用起来不顺手的地方？欢迎[提 Issue](https://github.com/WizLiang/EasyLauncher/issues/new/choose)，说说你遇到的场景和希望的效果。反馈故障时，请附上启动器版本、Windows 或 Wine 版本和复现步骤，截图请遮住账号信息。
+### 参与开发（提交 PR）
 
-也欢迎直接[提交 PR](https://github.com/WizLiang/EasyLauncher/pulls) 一起维护。构建和测试方法见[开发指南](docs/development.md)。
+也欢迎直接[提交 PR](https://github.com/WizLiang/EasyLauncher/pulls) 一起维护，本地构建和测试方法见[开发指南](docs/development.md)：
+
+- **先过本地检查**：提交前请先跑通 `npm run check`（语法、Lint、单元测试与打包校验），涉及核心业务逻辑的改动请补上对应的回归测试。
+- **关于 AI 自动审查**：仓库目前接了多个 AI 审查工具帮忙挑毛病（后续会精简调整，减少刷屏）。提完 PR 后，建议先把其中**确实有效的 Bug、边界或安全意见改一轮**；AI 意见仅供**选择性参考**，遇到误报或不符合游戏实际机制的建议直接回复说明理由跳过即可，不必照单全收，最终由维护者结合实测决定是否合并。
+- **Flash 桥接与素材规范**：自写的 AS3 桥接请参考 `scripts/gvg/build.js` / `scripts/awakening/build.js` 编成 JSON 放进 `app/src/main/` 随补丁交付；**请勿把游戏解包素材、无明确授权的图片或第三方二进制直接提交进仓库**（自定义素材请改为读取用户本地 `data/` 目录）。
+- **测试数据**：单元测试和演示截图请使用模拟数据，不要带入真实账号或凭证。
 
 通常每周发布一版，具体时间视改动和测试进度而定。欢迎给[仓库](https://github.com/WizLiang/EasyLauncher)点个 ⭐ Star！
 

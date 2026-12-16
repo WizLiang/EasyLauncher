@@ -1,4 +1,6 @@
 'use strict';
+const panel = new URLSearchParams(location.search).get('panel');
+if (panel === 'clipped' || panel === 'outlined') document.documentElement.classList.add(panel);
 window.trayAPI.onTheme(theme => {
   const root = document.documentElement; root.dataset.theme=theme.mode; root.style.colorScheme=theme.scheme||theme.mode;
   for (const [key,value] of Object.entries({panel:theme.panel||theme.bg1,text:theme.text,line:theme.border,hover:theme.btnHover,accent:theme.accent})) root.style.setProperty('--'+key,value);
