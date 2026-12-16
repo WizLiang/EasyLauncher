@@ -99,3 +99,12 @@ test('two misses immediately before a click recheck the original control without
  await f.run();
  assert.equal(f.clicks.length,4);
 });
+
+test('a dialog appearing before the portrait click stops entry; an unresponsive portrait is never clicked twice',async()=>{
+ const blocked=simulation({left:1,modify:(point,i)=>i>=3?{view:'unknown',reason:'portrait-dialog'}:point});
+ await assert.rejects(blocked.run(),/游戏弹窗/);
+ assert.deepEqual(blocked.clicks,[]);
+ const stalled=simulation({left:1,freeze:'map1'});
+ await assert.rejects(stalled.run(),/开战/);
+ assert.equal(stalled.clicks.length,1);
+});

@@ -1,6 +1,7 @@
 'use strict';
 
 const controlReasons=new Map([
+ ['portrait-dialog','通灵兽头像上有游戏弹窗，请关闭后重试'],
  ['no-retreat','已进入战斗，未识别到撤退按钮'],['no-confirm','已看到撤退提示，未找到确认按钮'],
  ['no-label','未找到剩余攻击次数文字'],['no-count','未读到剩余次数数字'],['no-timer','未找到副本倒计时'],
  ['no-title','未确认通灵兽名称'],['no-portrait','未找到可点击的通灵兽头像'],['hud-multiple','面板上出现多个候选控件'],
@@ -82,6 +83,7 @@ async function autoBattle({kind,read,frame,check,click,notify,sleep,now}){
   if(beast){
    notify('通灵兽剩余 '+left+' 次，准备点击头像');
    await press('map'+left);
+   notify('已点击通灵兽头像，等待开战');
   }else notify('等待九尾原生自动战斗，请保持当前活动在前台');
   await waitFor(['fight'],45000,3000);
   notify('已检测到持续战斗 3 秒，正在核对撤退提示');

@@ -243,6 +243,24 @@ import flash.system.ApplicationDomain;
   // Visual stacking is not mouse targeting. A disabled overlay can pass
   // through, and mouseChildren=false delegates a child's hit to the container.
   var point=new flash.geom.Point(box.x+box.width/2,box.y+box.height/2);
+  if(view=="map1" || view=="map2") {
+   // The portrait artwork, level badge and click handler can be siblings.
+   // Use the live button bounds, rejecting explicit dialogs in front of it.
+   if(point.x<=0 || point.y<=0 || point.x>=stage.stageWidth || point.y>=stage.stageHeight) return "unknown";
+   var layers=stage.getObjectsUnderPoint(point);
+   while(layers.length>0) {
+    var layer:DisplayObject=layers.pop();
+    while(layer!=null && layer!=stage && layer!=target) {
+     var layerType:String=untyped __global__["flash.utils.getQualifiedClassName"](layer);
+     var tag=layerType.toLowerCase()+" "+(layer.name==null ? "" : layer.name.toLowerCase());
+     if(tag.indexOf("dialog")>=0 || tag.indexOf("modal")>=0 || tag.indexOf("alert")>=0 ||
+        tag.indexOf("messagebox")>=0 || tag.indexOf("popupwindow")>=0) return "portrait-dialog";
+     layer=layer.parent;
+    }
+    if(layer==target) break;
+   }
+   return view+":"+stage.stageWidth+":"+stage.stageHeight+";"+point.x+":"+point.y;
+  }
   var offsets=[0,0,-1,0,1,0,0,-1,0,1];
   var points="";
   for(i in 0...5) {
