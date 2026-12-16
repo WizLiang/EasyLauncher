@@ -12,10 +12,12 @@ function validate(value){
   if(typeof value?.[key]!=='boolean')throw Error('仙界开关无效');
   result[key]=value[key];
  }
- for(const key of ['autoWar','autoCross']){
+ for(const key of ['autoWar','autoCross','interruptWar']){
   if(value[key]!==undefined && typeof value[key]!=='boolean')throw Error('忍战开关无效');
   result[key]=value[key]===true;
  }
+ if(value.warFull!==undefined&&!['stop','retry','inspire'].includes(value.warFull))throw Error('忍战人满策略无效');
+ result.warFull=value.warFull||'stop';
  return {...result,...schedule(value)};
 }
 class Activities{
@@ -31,9 +33,9 @@ class Activities{
   const enabled=!!this.legacy();
   return validate(this.roles[key]??{battlefield:enabled,arena:enabled});
  }
- bind(controller,key,capture,notify,bossBusy){
+ bind(controller,key,capture,notify,bossBusy,click){
   this.release(controller);
-  const binding={key,capture,notify,bossBusy};
+  const binding={key,capture,notify,bossBusy,click};
   controller.fairyActivity.completed=this.results.get(key)||new Set();
   this.results.set(key,controller.fairyActivity.completed);
   this.bindings.set(controller,binding);
@@ -60,10 +62,23 @@ class Activities{
   const previous=binding.value;
   binding.value=value;
   const mode=value.autoWar?(value.autoCross?'both':'war'):value.autoCross?'cross':undefined;
-  if(mode!==binding.gvg?.mode){
+  if(mode!==binding.gvg?.mode||(mode&&(previous?.warFull!==value.warFull||previous?.interruptWar!==value.interruptWar))){
    binding.gvg?.stop();
    if(mode&&!this.gvgHistory.has(binding.key))this.gvgHistory.set(binding.key,new Map());
    binding.gvg=mode?new Gvg(controller,mode,undefined,this.gvgHistory.get(binding.key),binding.notify,binding.bossBusy):null;
+   if(value.autoWar)binding.gvg.fullAction=value.warFull;
+   if(value.autoWar&&(value.warFull==='inspire'||value.interruptWar)){
+    const {WarSupport}=require('./war-support');
+    binding.gvg.support=new WarSupport({click:binding.click,inspire:value.warFull==='inspire',interrupt:value.interruptWar,
+     reserve:entry=>{
+      const key=binding.key,role=this.roles[key],day=beijingDate(Date.now());
+      const rounds=role?.inspired?.day===day?role.inspired.rounds:[];
+      if(role?.warFull!=='inspire'||!Array.isArray(rounds)||rounds.includes(entry.round))return false;
+      const next={...this.roles,[key]:{...role,inspired:{day,rounds:[...rounds,entry.round]}}};
+      atomicWrite(this.file,JSON.stringify(next));this.roles=next;
+      return true;
+     }});
+   }
   }
   binding.captureStatus='';
   watch(binding,()=>this.bindings.get(controller)===binding);
@@ -94,7 +109,7 @@ class Activities{
   const now=Date.now();
   if(scheduled&&!this.canCapture(binding,now))throw Error('已过预约时间或今天已启动抓捕');
   const key=binding.key;
-  const next={...this.roles,[key]:{...binding.value,captureDate:beijingDate(now)}};
+  const next={...this.roles,[key]:{...binding.value,inspired:this.roles[key]?.inspired,captureDate:beijingDate(now)}};
   atomicWrite(this.file,JSON.stringify(next));this.roles=next;
  }
  state(controller,payload){
@@ -105,7 +120,7 @@ class Activities{
   if(payload!==undefined && payload!==null){
    if(payload.token!==binding.token)throw Error('角色或设置已变化，请重新打开活动页');
    value=validate(payload.value);
-   const next={...this.roles,[key]:{...value,captureDate:this.roles[key]?.captureDate}};
+   const next={...this.roles,[key]:{...value,inspired:this.roles[key]?.inspired,captureDate:this.roles[key]?.captureDate}};
    atomicWrite(this.file,JSON.stringify(next));this.roles=next;
    for(const [c,b] of this.bindings)if(b.key===key)this.apply(c,b,value);
   }
