@@ -466,6 +466,7 @@ class PlayerVisibility {
       this.befall, this.wanted, this.escort, this.weekendPursuit, this.trusteeship]) {
       stop(activity);
     }
+    if (this.fairyActivity) this.fairyActivity.completed = new Set();
     this.readyContexts.clear();
   }
   resetCombatPowerBridge() {

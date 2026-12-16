@@ -1,7 +1,6 @@
 'use strict';
 const crypto = require('crypto');
 const DAY = 86400000, OFFSET = 8 * 3600000;
-const CLOCK_SKEW_GRACE_MS = 120000;
 const PHASE1_RECHECK_MS = 15000;
 const PHASE1_NEAR_OPEN_SEC = 45;
 const PHASE1_NEAR_OPEN_MS = 3000;
@@ -10,6 +9,7 @@ const PHASE2_BUSY_RECHECK_MS = 3000;
 const PHASE2_RETRY_FAST_MS = 5000;
 const PHASE2_RETRY_SLOW_MS = 15000;
 const MAX_ENTER_ATTEMPTS = 24;
+const ROLE_PROGRESS = new WeakMap();
 
 // Beijing wall time; independent of Windows timezone and Flash speed.
 function activityWindow(now, only) {
@@ -27,24 +27,25 @@ function activityWindow(now, only) {
 }
 function decide(window, state, now) {
   if (state.entered) return 'done';
-  if (state.phase === 3 || state.player === 2 || [1, 2].includes(state.camp) || state.reconnectTooLate || state.reconnectTimes > 0) return 'done';
+  if (state.phase === 3 || state.player === 2 || [1, 2].includes(state.camp) || state.reconnectTooLate) return 'done';
   if (state.phase === 1) {
     // Already signed up: always re-enable auto-enter if cleared by disconnect/refresh,
-    // even when local wall clock is slightly ahead of window.signupEnd.
+    // even when local wall clock is slightly ahead of window.signupEnd or reconnectTimes > 0.
     if (state.player === 1 && !state.auto) return 'auto';
+    if (state.reconnectTimes > 0) return 'done';
     if (state.player === 0) {
-      const signupClosed = state.open > 0 ? state.now >= state.open : now >= window.signupEnd;
-      if (signupClosed || now >= window.signupEnd + CLOCK_SKEW_GRACE_MS) return 'done';
+      if (now >= window.signupEnd || (state.open > 0 && state.now >= state.open)) return 'done';
       return 'signup';
     }
     return 'wait';
   }
   if (state.phase === 2) {
-    if (state.player !== 1) return 'done';
+    if (state.player !== 1 || state.reconnectTimes > 0) return 'done';
     // Same eligibility as the game's entrance UI: signUpTime present means closed.
     if (state.signupPresent || state.enterEnd <= state.now) return 'done';
     return state.busy ? 'wait' : 'enter';
   }
+  if (state.reconnectTimes > 0) return 'done';
   return 'wait';
 }
 function callFairy(kind, action, token) {
@@ -61,13 +62,13 @@ class FairyActivity {
   constructor(api, contexts, log, clock = { now: Date.now, setTimeout, clearTimeout }) {
     this.api = api; this.contexts = contexts; this.log = log; this.clock = clock;
     this.active = false; this.epoch = 0; this.timer = null; this.completed = new Set();
-    this.roleProgress = new WeakMap(); this.lastPhase = 0;
+    this.lastPhase = 0;
   }
   progressFor(windowKey) {
-    let entry = this.roleProgress.get(this.completed);
+    let entry = ROLE_PROGRESS.get(this.completed);
     if (!entry || entry.windowKey !== windowKey) {
       entry = { windowKey, autoArmed: false, enterAttempts: 0 };
-      this.roleProgress.set(this.completed, entry);
+      ROLE_PROGRESS.set(this.completed, entry);
     }
     return entry;
   }
@@ -103,16 +104,33 @@ class FairyActivity {
       for (const key of this.completed) if (Number(key.split(':')[1]) < now - DAY) this.completed.delete(key);
     }
     const progress = this.progressFor(window.key);
-    // A queued sign-up must never survive past the registration deadline (+ clock skew grace).
-    if (this.nextAction === 'signup' && now >= window.signupEnd + CLOCK_SKEW_GRACE_MS) this.nextAction = 'query';
-    const request = this.request || (this.request = { action: this.nextAction, token: crypto.randomBytes(12).toString('hex'), polls: 0 });
+    // A queued sign-up must never survive the ten-minute registration deadline.
+    if (this.nextAction === 'signup' && now >= window.signupEnd) this.nextAction = 'query';
+    const request = this.request || (this.request = {
+      action: this.nextAction, token: crypto.randomBytes(12).toString('hex'), polls: 0, counted: false
+    });
+    if (request.action === 'enter' && !request.counted && progress.enterAttempts >= MAX_ENTER_ATTEMPTS) {
+      return this.finish(window, '已补试进入 ' + MAX_ENTER_ATTEMPTS + ' 次仍未确认进场，停止本场自动重试，请手动检查');
+    }
     try {
       let result;
       for (const contextId of this.contexts()) {
         if (request.contextId !== undefined && request.contextId !== contextId) continue;
+        const sending = request.submitted ? 'state' : request.action;
+        // Count every newly dispatched enter attempt once (not on follow-up state polls)
+        // so failed, timed-out, or thrown enter attempts cannot bypass MAX_ENTER_ATTEMPTS.
+        if (sending === 'enter' && !request.counted) {
+          request.counted = true;
+          progress.enterAttempts++;
+          if (progress.enterAttempts === 1) {
+            this.log('仙界自动参加：活动已开场，尝试自动进入场景');
+          } else if (progress.enterAttempts === 3 || progress.enterAttempts === 6 || progress.enterAttempts % 5 === 0) {
+            this.log('仙界自动参加：尚未确认进入（可能服务器拥堵），继续自动补试（第 ' + progress.enterAttempts + ' 次）');
+          }
+        }
         const response = await this.api.sendCommand('Runtime.evaluate', {
           contextId, returnByValue: true,
-          expression: '(' + callFairy.toString() + ')(' + JSON.stringify(window.kind) + ',' + JSON.stringify(request.submitted ? 'state' : request.action) + ',' + JSON.stringify(request.token) + ')'
+          expression: '(' + callFairy.toString() + ')(' + JSON.stringify(window.kind) + ',' + JSON.stringify(sending) + ',' + JSON.stringify(request.token) + ')'
         });
         if (!this.active || epoch !== this.epoch) return;
         const value = response.result?.value;
@@ -137,12 +155,6 @@ class FairyActivity {
           this.schedule(1000); return;
         }
         if (request.action === 'enter') {
-          progress.enterAttempts++;
-          if (progress.enterAttempts === 1) {
-            this.log('仙界自动参加：活动已开场，尝试自动进入场景');
-          } else if (progress.enterAttempts === 3 || progress.enterAttempts === 6 || progress.enterAttempts % 5 === 0) {
-            this.log('仙界自动参加：尚未确认进入（可能服务器拥堵），继续自动补试（第 ' + progress.enterAttempts + ' 次）');
-          }
           this.schedule(PHASE2_ENTER_RECHECK_MS); return;
         }
         this.schedule(1000); return;
@@ -154,7 +166,7 @@ class FairyActivity {
       if (state.phase === 1 && state.player === 1 && state.auto) progress.autoArmed = true;
       const action = decide(window, state, this.clock.now());
       if (action === 'done') return this.finish(window, state.entered ? '已确认进入，停止本场检查' : '本场已不允许参加，停止检查');
-      if (action === 'enter' && progress.enterAttempts >= MAX_ENTER_ATTEMPTS) {
+      if (state.phase === 2 && progress.enterAttempts >= MAX_ENTER_ATTEMPTS) {
         return this.finish(window, '已补试进入 ' + MAX_ENTER_ATTEMPTS + ' 次仍未确认进场，停止本场自动重试，请手动检查');
       }
       this.nextAction = action === 'wait' ? 'query' : action;
