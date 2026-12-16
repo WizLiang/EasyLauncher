@@ -19,6 +19,7 @@
         if(id?.value){
           check(id.token==='mixed'&&!('items' in id.value),'no queue data in activity settings');
           check(id.value.autoWar&&!id.value.autoCross,'save separate gvg toggles');
+          check(id.value.warFull==='inspire'&&id.value.interruptWar,'save war preferences');
           timedSaves++;
         }
         const w={start:Date.now()+60000,end:Date.now()+120000};
@@ -86,6 +87,9 @@
       get('[data-timed=autoWar]').click();
       check(get('[data-activity=autoWar]').open&&!get('[name=autoWar]').checked&&!get('[name=autoCross]').checked,'gvg opt-in');
       get('[name=autoWar]').click();
+      check(get('[name=warFull]').value==='stop'&&!get('[name=interruptWar]').checked,'safe war defaults');
+      get('[name=warFull]').value='inspire';
+      get('[name=interruptWar]').click();
       check(get('[data-activity=autoWar] [data-state]').textContent==='待保存','gvg pending');
       get('.daily-add-toggle').click();
       get('[data-timed=beast]').click();

@@ -2,7 +2,7 @@
 window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
  const events={battlefield:'仙界战场',arena:'仙界竞技场',autoWar:'忍界大战',autoCross:'跨服忍战',beast:'组织通灵兽',fox:'九尾入侵'};
  const wars=['autoWar','autoCross'];
- const toggles=['battlefield','arena',...wars];
+ const toggles=['battlefield','arena',...wars,'interruptWar'];
  const days=[1,2,3,4,5,6,0];
  function boss(k){
   const beast=k==='beast';
@@ -25,7 +25,10 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
   const content=k==='fox'||k==='beast'?boss(k):
    wars.includes(k)?
     '<label><span>有资格时自动进场 · 实验性</span><input type="checkbox" name="'+k+'"></label>'+
-    '<small class="activity-hint">每天 19:00–23:00 检查，可能打开组织页面。两项都开时优先跨服。请自行报名和战斗。识别人满就停止本轮，请手动鼓舞（自动鼓舞待开发）。未确认进场最多重试 3 次。</small>'+
+    '<small class="activity-hint">每天 19:00–23:00 检查，可能打开组织页面。两项都开时优先跨服。请自行报名和战斗。未确认进场最多重试 3 次。</small>'+
+    (k==='autoWar'?'<label><span>有资格时退出托管、温泉和家园（会失去温泉加成）</span><input type="checkbox" name="interruptWar"></label>'+
+     '<label><span>人满后</span><select name="warFull"><option value="stop">停止本轮</option><option value="retry">每 20 秒重新尝试进场</option><option value="inspire">开战后加油助威</option></select></label>'+
+     '<small class="activity-hint">需开启普通忍战自动进场。退出托管和助威需要前台游戏。助威每轮最多发送一次默认祝福，已参战或乱斗不发送。</small>':'')+
     '<small data-gvg></small>':
    '<label><span>到点自动报名并尝试进场</span><input type="checkbox" name="'+k+'"></label>';
   return '<details class="timed-row" data-activity="'+k+'"><summary><strong>'+events[k]+
@@ -122,6 +125,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
   const value={};
   for(const k of toggles)value[k]=form.elements[k].checked;
   if(save){
+   value.warFull=form.elements.warFull.value;
    value.beastCapture=form.elements.beastCapture.checked;
    value.beastMode=form.elements.beastMode.value;
    value.captureDays=reservations.filter(el=>el.checked).map(el=>Number(el.dataset.day));
@@ -144,6 +148,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
    form.querySelector('[data-capture]').textContent=next.captureStatus||'';
    if(!data||save){
     dirty.clear();
+    form.elements.warFull.value=next.value.warFull||'stop';
     form.elements.beastCapture.checked=!!next.value.beastCapture;
     form.elements.beastMode.value=next.value.beastMode||'auto';
     form.elements.captureTime.value=next.value.captureTime||'18:00';

@@ -487,7 +487,11 @@ function start({ app, paths, settings, resource }) {
               return runActivity(win,guest.id,{kind:'beast',action:'auto',token},true);
             },notice=>{
               if(!guest.isDestroyed()&&!win.isDestroyed())win.webContents.send('gvg-status',guest.id,notice?.message);
-            },()=>rounds.jobs.has(guest));
+            },()=>rounds.jobs.has(guest),require('./war-screen').warScreen(guest,()=>
+              roleActive && !loginContext.revoked && !loginContext.unverified.size &&
+              loginContext.qq===qq && loginContext.zone===zoneId && !guest.isDestroyed() &&
+              !win.isDestroyed() && activeGuest()===guest.id && visibleGuests.get(win)===guest.id &&
+              require('./ninja-awakening').officialGuest(guest)));
             controller.confirmLogin();
             stopPower?.();
             stopPower = power.bind({

@@ -86,6 +86,8 @@ function injectBridge(movie, payload = bridge) {
   // changes AVM2 scope initialization in legacy Flash and breaks the existing bridge.
   const gvg = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.gvg\0'),
     Buffer.from(require('./gvg-bridge.json'), 'base64')]));
+  const war = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.warScreen\0'),
+    Buffer.from(require('./war-adapter.json').abc, 'base64')]));
   const boss = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.bossActivity\0'),
     Buffer.from(require('./boss-adapter.json').abc, 'base64')]));
   const fairy = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.fairy\0'), fairyBridge]));
@@ -109,7 +111,7 @@ function injectBridge(movie, payload = bridge) {
   const awaken = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.awaken\0'), awakenBridge]));
   const breakAttrs = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.breakAttrs\0'), breakAttrsBridge]));
   const additions = hasVisibility ? [] :
-    [replay, escort, wanted, befall, ranked, shop, doubleArena, arena, survival, quiz, team, sealed, boss, gvg, fairy, festival, fragments, skillScroll, movement];
+    [replay, escort, wanted, befall, ranked, shop, doubleArena, arena, survival, quiz, team, sealed, boss, gvg, war, fairy, festival, fragments, skillScroll, movement];
   if (!hasAwaken) additions.push(awaken);
   if (!hasBreakAttrs) additions.push(breakAttrs);
   if (!hasChat) additions.push(chatCollapse);
