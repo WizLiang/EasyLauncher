@@ -12,6 +12,13 @@
 
 《火影忍者 Online》非官方桌面启动器，支持多账号分组、独立角色会话、自动日常和战斗回放。原版由依赖小黑开发，社区从 1.4.1 版起继续维护。
 
+> [!NOTE]
+> **项目现状与维护说明**：原作者依赖小黑已回归，并另行发布了 2.x 版本，不通过本仓库发布。仓库所有者已主动联系过原作者，说明建立本仓库的初衷只是继续维护，并表示可以直接移交仓库或开放管理权，不合适或不需要的功能都可以全部删除；但目前暂无合作打算。
+>
+> 本仓库为基于 1.4.1 的独立社区维护线，与原作者的 2.x 版本在代码、版本号和更新渠道上均无关联，两者不能互相覆盖安装，也不保证数据通用。使用 2.x 遇到的问题请联系原作者。
+>
+> 仓库所有者本人日常使用 Linux + Wine，后续投入会偏向自用、更新随缘；本仓库由社区多位开发者共同参与维护，**收到的 Issue 和 PR 依然会在有空时继续处理**。
+
 **[下载最新正式补丁](https://github.com/WizLiang/EasyLauncher/releases/latest)** · [历史版本与更新记录](https://github.com/WizLiang/EasyLauncher/releases) · [反馈问题](https://github.com/WizLiang/EasyLauncher/issues)
 
 需要自备 Windows x64 原版 1.4.1。发布页只提供累积补丁，可从原版或保留原版备份的旧补丁直接更新。
@@ -178,7 +185,7 @@ wine EasyLauncher.exe
 - **Flash 桥接与素材规范**：自写的 AS3 桥接请参考 `scripts/gvg/build.js` / `scripts/awakening/build.js` 编成 JSON 放进 `app/src/main/` 随补丁交付；**请勿把游戏解包素材、无明确授权的图片或第三方二进制直接提交进仓库**（自定义素材请改为读取用户本地 `data/` 目录）。
 - **测试数据**：单元测试和演示截图请使用模拟数据，不要带入真实账号或凭证。
 
-通常每周发布一版，具体时间视改动和测试进度而定。欢迎给[仓库](https://github.com/WizLiang/EasyLauncher)点个 ⭐ Star！
+本仓库由社区共同参与维护，更新节奏随缘，收到的 Issue 和 PR 会在有空时继续处理。欢迎给[仓库](https://github.com/WizLiang/EasyLauncher)点个 ⭐ Star！
 
 ## 项目声明与使用须知
 
