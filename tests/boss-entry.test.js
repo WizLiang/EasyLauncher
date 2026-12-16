@@ -87,8 +87,12 @@ test('control lookup rejects covered movies, invalid positions and unrelated fox
  const call=adapter({readyContexts:new Set([1]),api},'fox',()=>{});
  assert.equal((await call('controls')).x,620);
  covered=true;
- assert.equal(await call('controls'),'unknown');
+ assert.equal((await call('controls')).reason,'covered');
  covered=false;
- for(response of ['fight:801:1:800:600','confirm:1:NaN:800:600','map0','map2:1:1:800:600','reward:1:1:800:600','fight:1:1:800:400'])
+ for(response of ['fight:801:1:800:600','confirm:1:NaN:800:600','map0','map2:1:1:800:600','reward:1:1:800:600'])
   assert.equal(await call('controls'),'unknown');
+ response='fight:1:1:800:400';
+ assert.equal((await call('controls')).reason,'aspect');
+ response='no-portrait';
+ assert.equal((await call('controls')).reason,'no-portrait');
 });

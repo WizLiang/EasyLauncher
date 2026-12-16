@@ -1,5 +1,12 @@
 'use strict';
 
+const controlReasons=new Map([
+ ['no-label','未找到剩余攻击次数文字'],['no-count','未读到剩余次数数字'],['no-timer','未找到副本倒计时'],
+ ['no-title','未确认通灵兽名称'],['no-portrait','未找到可点击的通灵兽头像'],['hud-multiple','面板上出现多个候选控件'],
+ ['stage-limit','活动界面元素过多'],['covered','活动控件被遮挡'],['aspect','游戏画布与显示区域比例不一致'],
+ ['frame','无法确认游戏内页位置'],['control-error','读取游戏控件失败']
+]);
+
 async function autoBattle({kind,read,frame,check,click,notify,sleep,now}){
  if(!['beast','fox'].includes(kind))throw Error('活动无效');
  const initial=await read();
@@ -36,6 +43,7 @@ async function autoBattle({kind,read,frame,check,click,notify,sleep,now}){
    if(expected.includes(view)&&now()-since>=hold)return view;
    await sleep(220);
   }
+  if(controlReasons.has(target?.reason))throw Error(controlReasons.get(target.reason)+'，已停止');
   const stage={fight:'开战',confirm:'撤退提示',reward:'通灵兽奖励'};
   throw Error('无法确认'+(stage[expected[0]]||'剩余攻击次数')+'控件，已停止，请核对游戏画面');
  }

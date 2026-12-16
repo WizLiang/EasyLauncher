@@ -61,3 +61,11 @@ test('unknown, hidden, moved or out-of-bounds controls never authorize an input'
   assert.deepEqual(f.clicks,[]);
  }
 });
+
+test('missing portrait and missing attempts give distinct diagnostics without clicking',async()=>{
+ for(const [reason,message] of [['no-portrait',/头像/],['no-count',/次数数字/],['frame',/内页位置/],['covered',/遮挡/]]){
+  const f=simulation({modify:()=>({view:'unknown',reason})});
+  await assert.rejects(f.run(),message);
+  assert.deepEqual(f.clicks,[]);
+ }
+});

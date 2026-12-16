@@ -22,6 +22,10 @@ import flash.system.ApplicationDomain;
   var visited=0;
   var left=-1;
   var hud:DisplayObject=null;
+  var digits:Array<TextField>=[];
+  var titles:Array<DisplayObject>=[];
+  var timers:Array<DisplayObject>=[];
+  var clickable:Array<DisplayObject>=[];
   var prompt:DisplayObject=null;
   var reward:DisplayObjectContainer=null;
   var rewardText:DisplayObject=null;
@@ -29,7 +33,7 @@ import flash.system.ApplicationDomain;
   var retreat:DisplayObject=null;
   var buttons:Array<DisplayObject>=[];
   while(todo.length>0) {
-   if(++visited>12000) return "unknown";
+   if(++visited>24000) return "stage-limit";
    var node=todo.pop();
    if(node==null || !node.visible || node.alpha<=0) continue;
    var parent:DisplayObjectContainer=untyped __as__(node,DisplayObjectContainer);
@@ -38,12 +42,21 @@ import flash.system.ApplicationDomain;
    var text:String=field==null ? "" : field.text;
    if(text.length>100) continue;
    text=untyped text.split(" ").join("");
-   if(beast && !battle && text.indexOf("剩余攻击次数")>=0) {
-    for(i in 0...3) if(text.indexOf(i+"/2")>=0) {
-     if(left!=-1 && (left!=i || hud!=node)) return "unknown";
+   if(beast && !battle) {
+    if(text.indexOf("剩余攻击次数")==0) {
+     if(hud!=null) return "hud-multiple";
      hud=node;
-     left=i;
+     var suffix=text.substr("剩余攻击次数".length);
+     if(suffix.charAt(0)=="：" || suffix.charAt(0)==":") suffix=suffix.substr(1);
+     for(i in 0...3) if(suffix==i+"/2") left=i;
     }
+    if(text=="0/2" || text=="1/2" || text=="2/2") digits.push(field);
+    if(text.indexOf("副本剩余时间")==0) timers.push(node);
+    if(text=="万蛇" || text=="蛞蝓" || text=="蛤蟆吉" || text=="蛤蟆文太" || text=="巨蛇") titles.push(node);
+    // Keep only interactive candidates. The HUD landmarks below determine which one is the portrait.
+    var item:flash.display.InteractiveObject=untyped __as__(node,flash.display.InteractiveObject);
+    if(item!=null && item.mouseEnabled && (node.hasEventListener("click") || node.hasEventListener("mouseDown")))
+     clickable.push(node);
    }
    if(battle && text.indexOf("撤退")>=0 && text.length>2 &&
       (text.indexOf("是否")>=0 || text.indexOf("确定")>=0 || text.indexOf("确认")>=0 || text.indexOf("？")>=0)) {
@@ -119,14 +132,66 @@ import flash.system.ApplicationDomain;
   } else if(battle) {
    view="fight";
    target=retreat;
-  } else if(beast && left>=0) {
+  } else if(beast) {
+   if(hud==null) return "no-label";
+   var row=hud.getBounds(stage);
+   var unit=row.height;
+   if(unit<=0 || row.y<0 || row.y>stage.stageHeight*.4) return "no-label";
+   // Some HUD skins put the red fraction in a separate text field on the same row.
+   if(left<0) {
+    for(digit in digits) {
+     var number=digit.getBounds(stage);
+     if(number.x<row.x || number.x>row.x+row.width+unit*2 ||
+        Math.abs(number.y+number.height/2-row.y-unit/2)>unit*.6) continue;
+     if(left>=0) return "hud-multiple";
+     var value:String=untyped digit.text.split(" ").join("");
+     left=value.charCodeAt(0)-48;
+    }
+   }
+   if(left<0) return "no-count";
    var owner=hud.parent;
    while(owner!=null && owner!=stage) {
     var ownerType:String=untyped __global__["flash.utils.getQualifiedClassName"](owner);
     if(ownerType.toLowerCase().indexOf("guildbeast")>=0) break;
     owner=owner.parent;
    }
-   if(owner==null || owner==stage) return "unknown";
+   if(owner==null || owner==stage || enter==null) {
+    // Match the visible countdown and beast name in the same header. No fallback screen coordinates.
+    var clock=false;
+    for(timer in timers) {
+     var time=timer.getBounds(stage);
+     if(Math.abs(time.x-row.x)<unit*1.5 && time.y<row.y && row.y-time.y<unit*3) clock=true;
+    }
+    if(!clock) return "no-timer";
+    if(left==0) return "map0";
+    var title:DisplayObject=null;
+    for(label in titles) {
+     var name=label.getBounds(stage);
+     if(name.x>=row.x || row.x-name.x>unit*14 || name.y>row.y || row.y-name.y>unit*5) continue;
+     if(title!=null) return "hud-multiple";
+     title=label;
+    }
+    if(title==null) return "no-title";
+    var caption=title.getBounds(stage);
+    var portrait:DisplayObject=null;
+    for(candidate in clickable) {
+     if(untyped __in__("enabled",candidate) && untyped candidate.enabled==false) continue;
+     var rect=candidate.getBounds(stage);
+     if(rect.width<unit*1.8 || rect.width>unit*7 || rect.height<rect.width*.7 || rect.height>rect.width*1.4) continue;
+     var cx=rect.x+rect.width/2,cy=rect.y+rect.height/2;
+     if(cx>=caption.x+caption.width/2 || cx<caption.x-unit*7 ||
+        Math.abs(cy-row.y)>unit*1.6 || rect.x+rect.width>caption.x+caption.width/2+unit*.25) continue;
+     if(portrait!=null) {
+      var prior=portrait.getBounds(stage);
+      if(Math.abs(prior.x+prior.width/2-cx)>unit*.3 || Math.abs(prior.y+prior.height/2-cy)>unit*.3)
+       return "hud-multiple";
+      if(prior.width<=rect.width) continue;
+     }
+     portrait=candidate;
+    }
+    if(portrait==null || (enter!=null && portrait!=enter)) return "no-portrait";
+    enter=portrait;
+   }
    if(left==0) return "map0";
    view="map"+left;
    target=enter;
@@ -139,7 +204,7 @@ import flash.system.ApplicationDomain;
   var hits=stage.getObjectsUnderPoint(point);
   var top:DisplayObject=hits.pop();
   while(top!=null && top!=target) top=top.parent;
-  if(top!=target) return "unknown";
+  if(top!=target) return "covered";
   return view+":"+point.x+":"+point.y+":"+stage.stageWidth+":"+stage.stageHeight;
  }
  static function run(kind:String,action:String):String {
@@ -196,6 +261,6 @@ import flash.system.ApplicationDomain;
    var cmd:Dynamic=untyped __new__(entry);
    cmd.call();
    return "sent";
-  } catch(e:Dynamic) { return "unknown"; }
+  } catch(e:Dynamic) { return action=="controls" ? "control-error" : "unknown"; }
  }
 }
