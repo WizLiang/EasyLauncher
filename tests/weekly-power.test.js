@@ -207,3 +207,44 @@ test('40 background roles use at most one sampler, with clean stop, hot toggle a
   id=30;power.sync();last();
   assert.deepEqual(events,[7,-7,30,-30,30,-30,30,-30]);
 });
+
+test('prefixed UIN passes the same role check, mismatches and invalid prefixes fail',async()=>{
+ const f=fixture();
+ for(const prefix of ['o','O00']){
+  f.raw=prefix+'12345678:410000';
+  assert.equal(await readWeeklyPower(f.controller),410000);
+ }
+ for(const raw of ['o87654321:410000','oo12345678:410000']){
+  f.raw=raw;
+  assert.equal(await readWeeklyPower(f.controller),null);
+ }
+});
+test('timeout discards late results, logs once per failure streak and keeps polling',async()=>{
+ const f=fixture(),logs=[],saved=[];
+ let poll,release;
+ f.controller.log=m=>logs.push(m);
+ f.afterSample=()=>new Promise(resolve=>{release=resolve;});
+ const stop=startPowerMonitor({controller:f.controller,eligible:()=>true,timeoutMs:10,
+  schedule:fn=>{poll=fn;},save:v=>saved.push(v)});
+ await poll();
+ release();
+ f.afterSample=()=>{throw Error('sensitive');};
+ await poll();
+ assert.equal(logs.length,1);
+ assert.match(logs[0],/读取失败/);
+ f.afterSample=null;
+ await poll();
+ assert.deepEqual(saved,[350000]);
+ stop();
+});
+test('write errors are reported without exception details and sampling recovers',async()=>{
+ const f=fixture(),logs=[];
+ let poll,count=0;
+ f.controller.log=m=>logs.push(m);
+ const stop=startPowerMonitor({controller:f.controller,eligible:()=>true,
+  schedule:fn=>{poll=fn;},save:async()=>{if(++count!==3)throw Error('sensitive');}});
+ for(let i=0;i<4;i++)await poll();
+ stop();
+ assert.equal(logs.length,2);
+ for(const log of logs){assert.match(log,/保存失败/);assert.doesNotMatch(log,/sensitive/);}
+});

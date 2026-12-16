@@ -13,34 +13,52 @@ function sampleMovie() {
   url.hash = '';
   const raw = movies[0].easyCombatPower('weekly', '');
   if (typeof raw !== 'string' || raw.length > 32) return null;
-  const match = /^([0-9]+):([0-9]+)$/.exec(raw);
+  const match = /^([oO]?[0-9]+):([0-9]+)$/.exec(raw);
   return match ? { uin:match[1], url:url.href, power:Number(match[2]) } : null;
 }
 
 const expression = '(' + sampleMovie.toString() + ')()';
-async function readWeeklyPower(controller) {
+async function readWeeklyPower(controller, timeoutMs = 5000) {
   const { readyContexts, api } = controller;
   if (readyContexts.size !== 1) return null;
   const [contextId] = readyContexts;
-  const response = await api.sendCommand('Runtime.evaluate', {contextId, expression, returnByValue:true});
+  let timeout, response;
+  try {
+    response = await Promise.race([
+      api.sendCommand('Runtime.evaluate', {contextId, expression, returnByValue:true}),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(Error('timeout')), timeoutMs); })
+    ]);
+  } finally { clearTimeout(timeout); }
+  if (response?.exceptionDetails) throw Error('Flash evaluation failed');
   const sample = response?.result?.value;
-  if (response?.exceptionDetails || !valid(sample?.power) ||
+  if (!valid(sample?.power) ||
       controller.readyContexts.size !== 1 || !controller.readyContexts.has(contextId) ||
       !controller.combatPowerKey(sample.uin, sample.url)) return null;
   return sample.power;
 }
 
-function startPowerMonitor({ controller, eligible, save, schedule = setTimeout, now = Date.now }) {
+function startPowerMonitor({ controller, eligible, save, schedule = setTimeout, now = Date.now, timeoutMs = 5000 }) {
   let stopped = false, timer;
+  const reported = new Set();
   async function poll() {
     if (stopped) return;
+    let phase = '读取';
     try {
       if (!eligible()) return;
       const week = weekStart(now());
-      const value = await readWeeklyPower(controller);
-      if (!stopped && value !== null && eligible() && weekStart(now()) === week) save(value, week);
+      const value = await readWeeklyPower(controller, timeoutMs);
+      reported.delete(phase);
+      if (!stopped && value !== null && eligible() && weekStart(now()) === week) {
+        phase = '保存';
+        await save(value, week);
+        reported.delete(phase);
+      }
     } catch (_) {
-      // A detached frame or failed write must not interfere with login. Retry next tick.
+      // Never log raw renderer or persistence errors, which may contain role data.
+      if (!stopped && !reported.has(phase)) {
+        reported.add(phase);
+        controller.log?.('每周最高战力：' + phase + '失败，将自动重试');
+      }
     } finally {
       if (!stopped) timer = schedule(poll, 1000);
     }
