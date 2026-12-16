@@ -1,4 +1,5 @@
 'use strict';
+if (new URLSearchParams(location.search).get('opaque') === '1') document.documentElement.classList.add('opaque');
 window.trayAPI.onTheme(theme => {
   const root = document.documentElement; root.dataset.theme=theme.mode; root.style.colorScheme=theme.scheme||theme.mode;
   for (const [key,value] of Object.entries({panel:theme.panel||theme.bg1,text:theme.text,line:theme.border,hover:theme.btnHover,accent:theme.accent})) root.style.setProperty('--'+key,value);
