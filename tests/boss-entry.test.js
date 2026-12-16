@@ -75,3 +75,20 @@ test('reserve once before entry, never when closed or when reservation fails',as
   }
  }
 });
+
+test('control lookup rejects covered movies, invalid positions and unrelated fox controls',async()=>{
+ const vm=require('node:vm');
+ let response='fight:600:450:800:600',covered=false;
+ const movie={easyBossActivity:()=>response,getBoundingClientRect:()=>({left:20,top:30,width:800,height:600})};
+ const document={querySelectorAll:()=>[movie],elementFromPoint:()=>covered?{}:movie};
+ const window={document,innerWidth:860,innerHeight:700};
+ window.top=window;
+ const api={sendCommand:async(_,params)=>({result:{value:vm.runInNewContext(params.expression,{document,window})}})};
+ const call=adapter({readyContexts:new Set([1]),api},'fox',()=>{});
+ assert.equal((await call('controls')).x,620);
+ covered=true;
+ assert.equal(await call('controls'),'unknown');
+ covered=false;
+ for(response of ['fight:801:1:800:600','confirm:1:NaN:800:600','map0','map2:1:1:800:600','reward:1:1:800:600','fight:1:1:800:400'])
+  assert.equal(await call('controls'),'unknown');
+});

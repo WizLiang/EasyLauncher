@@ -3,7 +3,33 @@
 function callMovie(kind,action){
  const movies=Array.from(document.querySelectorAll('object,embed')).filter(m=>typeof m.easyBossActivity==='function');
  if(movies.length!==1)return 'missing';
- return movies[0].easyBossActivity(kind,action);
+ const movie=movies[0];
+ const result=movie.easyBossActivity(kind,action);
+ if(action!=='controls')return result;
+ if(result==='map0'&&kind==='beast')return {view:'map0'};
+ if(typeof result!=='string'||result.length>100)return null;
+ const [view,...coords]=result.split(':');
+ if(!/^(fight|confirm|reward|map[12])$/.test(view)||coords.length!==4||
+    (kind==='fox'&&view!=='fight'&&view!=='confirm'))return null;
+ const [sx,sy,sw,sh]=coords.map(Number);
+ if(![sx,sy,sw,sh].every(Number.isFinite)||sx<=0||sy<=0||sx>=sw||sy>=sh)return null;
+ const box=movie.getBoundingClientRect();
+ if(!(box.width>0&&box.height>0)||Math.abs(box.width*sh/(box.height*sw)-1)>.01)return null;
+ let x=box.left+sx*box.width/sw,y=box.top+sy*box.height/sh;
+ let win=window,element=movie;
+ for(let depth=0;depth<8;depth++){
+  if(!(x>=0&&y>=0&&x<win.innerWidth&&y<win.innerHeight)||win.document.elementFromPoint(x,y)!==element)return null;
+  if(win===win.top)return {view,x,y,width:win.innerWidth,height:win.innerHeight};
+  const frame=win.frameElement;
+  if(!frame)return null;
+  const rect=frame.getBoundingClientRect();
+  if(Math.abs(rect.width-frame.offsetWidth)>1||Math.abs(rect.height-frame.offsetHeight)>1)return null;
+  x+=rect.left+frame.clientLeft;
+  y+=rect.top+frame.clientTop;
+  element=frame;
+  win=win.parent;
+ }
+ return null;
 }
 
 function adapter(controller,kind,check){
