@@ -2,7 +2,6 @@
 const catalog=require('../shared/daily-tasks');
 const {randomBytes}=require('crypto');
 const { CUSTOM_COMPLETED: ARENA_CUSTOM_COMPLETED, FIRST_WIN_COMPLETED } = require('./arena');
-const { COMPLETED: ESCORT_COMPLETED, CLOSED: ESCORT_CLOSED } = require('./escort');
 const { COMPLETED: PURSUIT_COMPLETED, ALREADY_HOME: PURSUIT_ALREADY_HOME, CLOSED: PURSUIT_CLOSED } = require('./weekend-pursuit');
 const { CLOSED: TEAM_DUNGEON_CLOSED, ROUNDS_DONE } = require('./team-dungeon');
 const { COMPLETED: RANKED_COMPLETED, CUSTOM_COMPLETED: RANKED_CUSTOM_COMPLETED } = require('./ranked-battle');
@@ -150,6 +149,7 @@ class DailyQueue {
  }
  clearActivity(){this.activity=[];this.revision++;return this.state();}
  start(expectedId,expectedRevision,retry=false){
+  if(this.priority?.owner)throw Error('限时活动正在运行');
   if(this.active || this.stopping)throw Error('队列正在运行或停止');
   this.checkSelection(expectedId,expectedRevision);
   if(!this.items.some(item=>item.enabled))throw Error('请先添加并勾选至少一个任务');
@@ -167,6 +167,16 @@ class DailyQueue {
  day(time=this.clock.now()){return Math.floor((time+8*3600000)/86400000);}
  async next(epoch){
   if(!this.active || epoch!==this.epoch)return;
+  // Keep the index, runItems snapshot and results intact until the activity releases us.
+  if(this.priority?.owner){
+   this.current=null;
+   this.paused=true;
+   this.summary='暂停日常，等待'+this.priority.owner.label;
+   this.add(this.summary);
+   this.schedule(()=>this.next(epoch));
+   return;
+  }
+  if(this.paused){this.paused=false;this.add('限时活动已结束，继续日常');}
   this.current=this.runItems[++this.index];
   if(!this.current){
    if(!this.didRun && (!this.trustAfter || this.retry)){
@@ -214,8 +224,8 @@ class DailyQueue {
   }
   const reason=state.summary || '任务已停止';
   const cleanupFailed=this.roundsRewarded(state) && reason!==ROUNDS_DONE;
-  const success=cleanupFailed || reason===FIRST_WIN_COMPLETED || reason===ARENA_CUSTOM_COMPLETED || reason===ESCORT_COMPLETED || reason===PURSUIT_COMPLETED || reason===PURSUIT_ALREADY_HOME || reason===RANKED_COMPLETED || reason===RANKED_CUSTOM_COMPLETED || reason==='羁绊对决已完成' || reason==='竞技场日常已结束' || reason==='竞技场战令已用完' || reason==='通缉任务已完成，已返回木叶村' || reason==='生存演习已完成' || reason==='忍者测验已完成' || reason===ROUNDS_DONE || reason==='奖励次数已用完' || /^已完成两场封印忍者战斗|^指定地图巡查完成/.test(reason);
-  const skipped=reason===ESCORT_CLOSED || reason===PURSUIT_CLOSED || reason===TEAM_DUNGEON_CLOSED || /^强者降临当前未开放|^体力不足|^所选生存演习难度尚未开放|^所选副本或难度尚未开放/.test(reason);
+  const success=cleanupFailed || reason===FIRST_WIN_COMPLETED || reason===ARENA_CUSTOM_COMPLETED || reason===PURSUIT_COMPLETED || reason===PURSUIT_ALREADY_HOME || reason===RANKED_COMPLETED || reason===RANKED_CUSTOM_COMPLETED || reason==='羁绊对决已完成' || reason==='竞技场日常已结束' || reason==='竞技场战令已用完' || reason==='通缉任务已完成，已返回木叶村' || reason==='生存演习已完成' || reason==='忍者测验已完成' || reason===ROUNDS_DONE || reason==='奖励次数已用完' || /^已完成两场封印忍者战斗|^指定地图巡查完成/.test(reason);
+  const skipped=reason===PURSUIT_CLOSED || reason===TEAM_DUNGEON_CLOSED || /^强者降临当前未开放|^体力不足|^所选生存演习难度尚未开放|^所选副本或难度尚未开放/.test(reason);
   this.results[type]=success?'success':skipped?'skipped':'error';this.add(task.label+'：'+reason,this.results[type],type);
   if(success && this.profile && (type!=='team-dungeon' || this.current.options.rounds>0)){
    try{this.profile.store.markCompleted?.(this.profile.key,this.day(this.roundsRewarded(state)?service.rewardedAt ?? service.finishedAt:service.finishedAt),this.current);}
@@ -263,7 +273,7 @@ class DailyQueue {
   if(!this.active)return Promise.resolve(this.state());
   this.settleBeforeStop();
   if(!this.active)return Promise.resolve(this.state());
-  this.active=false;this.stopping=true;this.epoch++;this.clock.clearTimeout(this.timer);this.timer=null;
+  this.paused=false;this.active=false;this.stopping=true;this.epoch++;this.clock.clearTimeout(this.timer);this.timer=null;
   const current=this.current;this.summary='正在停止';this.revision++;
   const role=this.profile?.key,stopping=this.profile?.store.stoppingRoles;
   if(stopping)stopping.set(role,(stopping.get(role)||0)+1);

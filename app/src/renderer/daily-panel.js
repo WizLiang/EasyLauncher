@@ -452,7 +452,7 @@ window.EasyDailyPanel=(()=>{
     event.preventDefault();const index=state.items.findIndex(item=>item.type===handle.dataset.drag);move(handle.dataset.drag,index+(event.key==='ArrowUp'?-1:1));
    }
    if(event.key==='Tab'){
-    const controls=[...(info || overlay).querySelectorAll('button:not(:disabled),input:not(:disabled),summary')].filter(control=>control.getClientRects().length);
+    const controls=[...(info || overlay).querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),summary')].filter(control=>control.getClientRects().length);
     const first=controls[0],last=controls[controls.length-1];
     if(event.shiftKey && document.activeElement===first){event.preventDefault();last?.focus();}
     else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}

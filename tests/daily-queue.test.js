@@ -71,7 +71,7 @@ test('a stale panel cannot overwrite a plan saved in another window', async () =
   await first.bindProfile(store, 'role');
   await second.bindProfile(store, 'role');
   const stale = second.state();
-  const saved = first.save([{type: 'escort', enabled: true}], false, 'old', first.state().planRevision);
+  const saved = first.save([{type: 'wanted', enabled: true}], false, 'old', first.state().planRevision);
   assert.throws(() => second.save([], true, 'old', stale.planRevision), /执行计划已更新/);
   const latest = second.state();
   assert.deepEqual(latest.items, saved.items);
@@ -190,8 +190,8 @@ test('retry runs only failures without trusteeship or losing previous results',a
   const queue=new DailyQueue({survival:{start(){ran.push('survival');},state:()=>({summary})}},
     {now:()=>1,setTimeout:fn=>work.push(fn),clearTimeout(){}});
   const profile={activeId:'a',configurations:[{id:'a',name:'test',options:{skipDone:true,trustAfter:true},
-    items:['escort','survival','team-dungeon'].map(type=>({type,enabled:true}))}]};
-  await queue.bindProfile({readProfile:()=>profile,hasCompleted:(_,day,item)=>item.type==='escort'},'role');
+    items:['wanted','survival','team-dungeon'].map(type=>({type,enabled:true}))}]};
+  await queue.bindProfile({readProfile:()=>profile,hasCompleted:(_,day,item)=>item.type==='wanted'},'role');
   queue.start();
   while(work.length)await work.shift()();
   const report=queue.state().report;
@@ -208,13 +208,13 @@ test('retry runs only failures without trusteeship or losing previous results',a
 
 test('retry respects newer completion records and shows unavailable history',async()=>{
  const store={historyUnavailable:true,hasCompleted:()=>!store.historyUnavailable,
-  readProfile:()=>({activeId:'a',configurations:[{id:'a',name:'A',items:[{type:'escort',enabled:true}],options:{skipDone:true}}]})};
+  readProfile:()=>({activeId:'a',configurations:[{id:'a',name:'A',items:[{type:'wanted',enabled:true}],options:{skipDone:true}}]})};
  const q=new DailyQueue({},{now:()=>1,setTimeout(){},clearTimeout(){}});
  const profile=store.readProfile();
  store.readProfile=()=>profile;
  await q.bindProfile(store,'a');
  assert.equal(q.report().unavailable,true);
- q.retry=true;q.results.escort='stopped';
+ q.retry=true;q.results.wanted='stopped';
  assert.equal(q.report().retryable,1);
  store.historyUnavailable=false;
  q.start('a',q.planRevision,true);
@@ -224,12 +224,12 @@ test('retry respects newer completion records and shows unavailable history',asy
 });
 
 test('stop between successful retry and next tick preserves settled result',async()=>{
- const q=new DailyQueue({escort:{stop(){}}},{now:()=>1,setTimeout(){},clearTimeout(){}});
- q.items=[{type:'escort',enabled:true}];
+ const q=new DailyQueue({wanted:{stop(){}}},{now:()=>1,setTimeout(){},clearTimeout(){}});
+ q.items=[{type:'wanted',enabled:true}];
  q.active=true;q.retry=true;q.skipDone=false;q.current=q.items[0];
- q.results.escort='success';
+ q.results.wanted='success';
  await q.stop();
- assert.equal(q.results.escort,'success');
+ assert.equal(q.results.wanted,'success');
  assert.equal(q.report().retryable,0);
 });
 

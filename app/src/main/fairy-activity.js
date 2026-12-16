@@ -78,6 +78,7 @@ class FairyActivity {
     this.schedule(5000);
   }
   stop() {
+    this.priority?.finish('仙界','cancelled');
     this.active = false; this.epoch++; this.request = null; this.nextAction = 'query'; this.failures = 0; this.lastPhase = 0;
     if (this.timer !== null) this.clock.clearTimeout(this.timer);
     this.timer = null;
@@ -102,6 +103,9 @@ class FairyActivity {
     if (this.eventKey !== window.key) {
       this.eventKey = window.key; this.request = null; this.nextAction = 'query'; this.failures = 0; this.lastPhase = 0;
       for (const key of this.completed) if (Number(key.split(':')[1]) < now - DAY) this.completed.delete(key);
+    }
+    if(this.priority&&!this.priority.claim('仙界',()=>this.active&&epoch===this.epoch&&this.clock.now()<window.end)){
+      this.schedule(3000);return;
     }
     const progress = this.progressFor(window.key);
     // A queued sign-up must never survive the ten-minute registration deadline.
@@ -204,6 +208,7 @@ class FairyActivity {
   }
   finish(window, reason) {
     this.log('仙界自动参加：' + (window.kind === 'arena' ? '仙界竞技场，' : '仙界战场，') + reason);
+    this.priority?.finish('仙界',reason.includes('已确认进入')?'entered':'idle');
     this.completed.add(window.key); this.request = null; this.nextAction = 'query'; this.lastPhase = 0;
     this.schedule(activityWindow(window.end).start - this.clock.now() + 1500);
   }

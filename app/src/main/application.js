@@ -482,12 +482,20 @@ function start({ app, paths, settings, resource }) {
               try { controller.bindMerchantPreference(qq, zoneId, merchantPotions.get(key), enabled => merchantPotions.set(key, enabled)); }
               catch (_) { log('商人体力药水：读取角色勾选状态失败'); }
             }
+            dailyPlans=dailyPlans || new (require('./daily-plans').DailyPlans)(path.join(paths.root,'daily-plans.json'));
+            const live=()=>roleActive&&!loginContext.revoked&&!loginContext.unverified.size&&
+              loginContext.qq===qq&&loginContext.zone===zoneId&&!guest.isDestroyed()&&!win.isDestroyed()&&
+              activeGuest()===guest.id&&visibleGuests.get(win)===guest.id&&controller.hasAuthenticatedPlayer()&&
+              require('./ninja-awakening').officialGuest(guest);
             activities.bind(controller,qq+':'+zoneId,token=>{
               if(guest.isDestroyed()||activeGuest()!==guest.id||visibleGuests.get(win)!==guest.id)return;
               return runActivity(win,guest.id,{kind:'beast',action:'auto',token},true);
             },notice=>{
               if(!guest.isDestroyed()&&!win.isDestroyed())win.webContents.send('gvg-status',guest.id,notice?.message);
-            },()=>rounds.jobs.has(guest));
+            },()=>rounds.jobs.has(guest),{
+              plans:dailyPlans,ui:require('./priority-scene').sceneUI(controller,guest,live),
+              live:()=>live()&&!rounds.jobs.has(guest)&&!controller.meowQuiz.state().active
+            });
             controller.confirmLogin();
             stopPower?.();
             stopPower = power.bind({
@@ -503,7 +511,6 @@ function start({ app, paths, settings, resource }) {
               }
             });
             controller.dailyProfileReady=(async()=>{
-              dailyPlans=dailyPlans || new (require('./daily-plans').DailyPlans)(path.join(paths.root,'daily-plans.json'));
               return controller.dailyQueue.bindProfile(dailyPlans,dailyPlans.key(qq,zoneId));
             })();
             controller.dailyProfileReady.catch(error=>log('自动日常配置加载失败：'+error.message));
@@ -566,7 +573,7 @@ function start({ app, paths, settings, resource }) {
     win.loadFile(renderer('game.html'));
     return win;
   }
-  async function runActivity(win,id,options,scheduled=false){
+  async function runActivity(win,id,options,scheduled=false,owned=false){
       if(!games.has(win))throw Error('请在游戏窗口操作');
       const guest=[...(guests.get(win)||[])].find(item=>item.id===id&&!item.isDestroyed());
       if(!guest)throw Error('请先选择游戏标签');
@@ -582,10 +589,38 @@ function start({ app, paths, settings, resource }) {
       }
       if(scheduled&&(!activities.canCapture(binding,Date.now())||rounds.jobs.has(guest)))return;
       const service=getRecorder();
-      const valid=()=>recorder===service && !guest.isDestroyed() && !win.isDestroyed() &&
+      const current=()=>recorder===service && !guest.isDestroyed() && !win.isDestroyed() &&
         activeGuest()===id && visibleGuests.get(win)===id && visibilityControllers.get(guest)===controller &&
-        activities.bindings.get(controller)===binding && binding.token===token && controller.hasAuthenticatedPlayer() &&
-        !controller.dailyQueue.active && !controller.dailyQueue.stopping && !controller.trusteeship?.active &&
+        activities.bindings.get(controller)===binding && binding.token===token && controller.hasAuthenticatedPlayer();
+      if(binding.priority&&!owned&&action==='auto'){
+        if(kind==='fox'&&require('./boss-entry').foxDelay(Date.now())===null)
+          throw Error('九尾仅在北京时间周四 20:10–20:59 可启动');
+        const priority=binding.priority;
+        const eligible=()=>current()&&(!scheduled||activities.canCapture(binding,Date.now()));
+        if(priority.owner||!eligible()||service.state(guest).mode!=='idle'){
+          if(scheduled)return;
+          throw Error('请确认角色空闲且没有其他限时活动运行');
+        }
+        if(scheduled){
+          const check=()=>{if(!eligible())throw Error('角色或预约已变化');};
+          const state=await require('./boss-entry').adapter(controller,'beast',check)('state');
+          if(state!=='open'&&!/^inside:[1-9]\d*$/.test(state)){
+            binding.captureStatus='等待通灵兽开放';return;
+          }
+        }
+        return priority.run(kind==='beast'?'组织通灵兽':'九尾',eligible,async alive=>{
+          const completed=await runActivity(win,id,options,scheduled,true);
+          if(!completed)return await priority.ui.read()==='village';
+          // Entry and retreat acknowledgements are not proof that the map was left.
+          for(let n=0;n<1800&&alive()&&current();n++){
+            if(await priority.ui.read()==='village')return true;
+            await priority.sleep();
+          }
+          return false;
+        });
+      }
+      const valid=()=>current() &&
+        (!controller.dailyQueue.active||(owned&&controller.dailyQueue.paused)) && !controller.dailyQueue.stopping && !controller.trusteeship?.active &&
         (!scheduled||!activities.busy(controller,Date.now())) &&
         require('./ninja-awakening').officialGuest(guest);
       if(scheduled){
@@ -612,7 +647,8 @@ function start({ app, paths, settings, resource }) {
         }:undefined;
         const result=await rounds.run({reserve,guest,controller,binding,service,valid,action,kind,notify,retreat:options.retreat===true});
         notify(result);
-      }catch(error){notify(error.message);}
+        return true;
+      }catch(error){notify(error.message);return false;}
       finally{win.removeListener('resize',cancelBattle);}
   }
   function registerIpc() {
@@ -946,6 +982,18 @@ function start({ app, paths, settings, resource }) {
         if(guest.isDestroyed() || queue.profile!==profile || profile.store.interrupted?.get(profile.key)?.day===queue.day() || queue.revision!==revision || !settings.get('dailyTasks') || !controller.hasAuthenticatedPlayer())
           throw Error('角色或队列已变化，请重试');
         requireMeowIdle(controller);
+      }
+      if(queue.priority&&!queue.active&&!queue.stopping){
+        queue.checkSelection(payload?.expectedId,payload?.expectedRevision);
+        const priority=queue.priority;
+        if(priority.owner)throw Error('限时活动正在运行');
+        const scene=await priority.ui.read();
+        if(queue.priority!==priority||!controller.hasAuthenticatedPlayer()||!settings.get('dailyTasks'))
+          throw Error('角色或设置已变化');
+        if(scene==='trust'){
+          const ready=await priority.run('退出托管',()=>settings.get('dailyTasks'),async()=>true,false);
+          if(!ready||queue.priority!==priority||!controller.hasAuthenticatedPlayer())throw Error('未确认退出托管，请重试');
+        }
       }
       return queue.start(payload?.expectedId,payload?.expectedRevision,payload?.retry===true);
     });

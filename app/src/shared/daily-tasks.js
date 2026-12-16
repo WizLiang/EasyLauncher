@@ -19,7 +19,6 @@
   {type:'arena-first-win',label:'竞技场（忍者首胜）',defaults:{lineupMode:'random'},fields:[
    {key:'lineupMode',label:'阵容模式',choices:[{value:'random',label:'三名首胜忍者'},{value:'leader',label:'一名带队忍者 + 两名首胜忍者'}]}
   ],description:'打休闲战斗。默认随机挑选三名首胜忍者，四人随机站位。\n\n选择带队模式时，启动前请在普通竞技场阵容中只留下主角和一名带队忍者。带队忍者始终第一个行动，其他三人随机分配到他之后的空位。\n\n两种模式均在每场开打前和结算后领取可领的竞技场任务奖励。首胜忍者不足时随机补位，胜负都重新抽选，待首胜忍者用完后结束。'},
-  {type:'escort',label:'押镖',defaults:{formation:0,afterFree:'stop'},fields:[formation,{key:'afterFree',label:'免费 SS 用完后',choices:[{value:'stop',label:'结束'},{value:'coins',label:'继续押铜币镖'}]}],description:'优先接取免费 SS 押镖。需要时使用免费刷新，途中被劫时开启游戏自动战斗，结算后继续押送。\n\n免费 SS 用完后可继续押铜币镖，或者返回木叶村结束。组队时由队长启动。'},
   {type:'weekend-pursuit',label:'周末追击任务',defaults:{formation:0},fields:[formation],description:'活动开放期间，自动领取追击任务、寻找并挑战伪化忍者，领取奖励后继续。次数用完后返回木叶村。活动未开放时跳过，战败时停止。请在未组队状态下运行。'},
   {type:'wanted',label:'通缉任务',defaults:{formation:0,soloTeam:false},fields:[formation,{key:'soloTeam',label:'组队模式',choices:[{value:false,label:'单人不组队'},{value:true,label:'单人组队（压级用）'},{value:'group',label:'多人组队'}]}],description:'自动完成今天剩余的通缉任务，完成后返回木叶村。\n\n选择单人模式时，请先退出队伍。「单人组队（压级用）」会创建临时队伍，完成后自动退队。「多人组队」请提前组好队，由队长启动，完成后保留队伍。\n\n战败或异常时停止。'},
   {type:'befall',label:'强者降临',defaults:{formation:0},fields:[formation],description:'使用所选编队挑战当前开放的最高难度：阿修罗级、夜叉级、天级，并领取奖励。\n\n支持单人挑战，也可由队长带已有队伍挑战。普通奖励次数用完后结束；战败、体力不足或异常时停止。'},

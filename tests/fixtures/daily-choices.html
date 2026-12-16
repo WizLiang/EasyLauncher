@@ -11,7 +11,7 @@
     const panel = window.EasyDailyPanel;
     const result = document.getElementById('result');
     const state = {configurationId: 'default', configurations: [{id:'default', name:'测试'}],
-      planRevision: 1, items: ['escort', 'wanted', 'survival', 'team-dungeon'].map(type => ({type, enabled: true,
+      planRevision: 1, items: ['double-arena', 'wanted', 'survival', 'team-dungeon'].map(type => ({type, enabled: true,
         options: window.EasyDailyTasks.normalize(type)})), results: {}, activity: []};
     let saves = 0, timedSaves = 0, deletion;
     async function invoke(channel, action, id, payload) {
@@ -19,6 +19,7 @@
         if(id?.value){
           check(id.token==='mixed'&&!('items' in id.value),'no queue data in activity settings');
           check(id.value.autoWar&&!id.value.autoCross,'save separate gvg toggles');
+          check(id.value.autoEscort&&id.value.escortFormation===2&&id.value.escortAfterFree==='coins','timed escort typed choices');
           timedSaves++;
         }
         const w={start:Date.now()+60000,end:Date.now()+120000};
@@ -52,7 +53,7 @@
       get('[data-expand="' + type + '"]').click();
     }
     try {
-      await open('escort');
+      await open('double-arena');
       for (const selector of ['.daily-config-create','.daily-config-rename','.daily-copy','.daily-info-button','.daily-remove','.daily-drag']) {
         checkAction(selector, true);
       }
@@ -77,12 +78,18 @@
       checkAction(remove, false);
       checkAction(dialogClose, true);
       get(dialogClose).click();
-      check(!get('.activity-toggle')&&get('.daily-plan-count').textContent==='10 项','combined count');
+      check(!get('.activity-toggle')&&get('.daily-plan-count').textContent==='11 项','combined count');
       check(get('.timed-overview').textContent.includes('已开启 1 项'),'separate timed count');
       get('.daily-add-toggle').click();
       check(get('.daily-add-toggle').textContent==='收起','shelf is not a submit action');
       get('[data-library=timed]').click();
       check(get('.daily-shelf-cards').hidden&&get('[data-timed=fox]').textContent.includes('手动启动'),'timed library');
+      get('[data-timed=autoEscort]').click();
+      check(!get('[name=autoEscort]').checked,'escort opt-in');
+      get('[name=autoEscort]').click();
+      get('[name=escortFormation]').value='2';
+      get('[name=escortAfterFree]').value='coins';
+      get('[data-activity=autoEscort]').open=false;
       get('[data-timed=autoWar]').click();
       check(get('[data-activity=autoWar]').open&&!get('[name=autoWar]').checked&&!get('[name=autoCross]').checked,'gvg opt-in');
       get('[name=autoWar]').click();
@@ -98,7 +105,7 @@
       check(timedSaves===1&&saves===0,'activity save isolated from daily queue');
       get('[data-activity=beast]').open=false;
       get('[data-activity=autoWar]').open=false;
-      const formation = () => get('[data-focus="escort-formation"]');
+      const formation = () => get('[data-focus="double-arena-formation"]');
       formation().click();
       const first = get('[data-field="formation"][data-choice="1"]');
       check(first.getBoundingClientRect().height > 0, 'formation options are visible');
@@ -108,16 +115,16 @@
       formation().click();
       get('[data-field="formation"][aria-pressed="true"]').click();
       check(saves === 1 && !get('details[open]'), 'reselecting closes without writing');
-      const after = get('[data-focus="escort-afterFree"]');
+      const after = get('[data-focus="double-arena-rewardGoal"]');
       key(after, 'End');
       check(document.activeElement.dataset.choice === '1', 'End focuses the last choice');
       key(document.activeElement, 'Escape');
       check(!get('details[open]') && document.activeElement === after && saves === 1, 'Escape cancels');
       after.click();
-      get('[data-field="afterFree"][data-choice="1"]').click();
+      get('[data-field="rewardGoal"][data-choice="1"]').click();
       await tick();
-      await open('escort');
-      check(formation().textContent === '编队 1' && get('[data-focus="escort-afterFree"]').textContent === '继续押铜币镖', 'reopen saved choices');
+      await open('double-arena');
+      check(formation().textContent === '编队 1' && get('[data-focus="double-arena-rewardGoal"]').textContent === '胜利宝箱和击杀宝箱', 'reopen saved choices');
       await open('wanted');
       get('[data-focus="wanted-soloTeam"]').click();
       get('[data-field="soloTeam"][data-choice="1"]').click();
@@ -133,7 +140,7 @@
         check(difficulty().textContent === label && state.items.find(item => item.type === type).options.difficulty === 3, 'reopen difficulty for ' + type);
       }
       state.configurations.push({id:'other', name:'第二项'});
-      await open('escort');
+      await open('double-arena');
       checkAction('.daily-config-delete', true);
       get('.daily-config-delete').click();
       const verifiedRevision = state.planRevision;

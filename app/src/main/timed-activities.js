@@ -5,6 +5,8 @@ const {randomBytes}=require('crypto');
 const {atomicWrite}=require('./settings');
 const {activityWindow}=require('./fairy-activity');
 const {Gvg}=require('./gvg');
+const {ActivityPriority}=require('./activity-priority');
+const {escortSettings,legacyEscort,watchEscort,escortWindow}=require('./timed-escort');
 const beijingDate=now=>new Date(now+28800000).toISOString().slice(0,10);
 function validate(value){
  const result={};
@@ -16,7 +18,7 @@ function validate(value){
   if(value[key]!==undefined && typeof value[key]!=='boolean')throw Error('忍战开关无效');
   result[key]=value[key]===true;
  }
- return {...result,...schedule(value)};
+ return {...result,...schedule(value),...escortSettings(value)};
 }
 class Activities{
  constructor(file,legacy){
@@ -31,13 +33,36 @@ class Activities{
   const enabled=!!this.legacy();
   return validate(this.roles[key]??{battlefield:enabled,arena:enabled});
  }
- bind(controller,key,capture,notify,bossBusy){
+ bind(controller,key,capture,notify,bossBusy,environment){
   this.release(controller);
   const binding={key,capture,notify,bossBusy};
   controller.fairyActivity.completed=this.results.get(key)||new Set();
   this.results.set(key,controller.fairyActivity.completed);
   this.bindings.set(controller,binding);
-  try{this.apply(controller,binding,this.read(key));}
+  try{
+   let value=this.read(key);
+   if(environment){
+    const {ui,live,plans}=environment;
+    binding.escortReserved=day=>this.roles[key]?.escortDay===day;
+    binding.recordEscort=day=>{
+     const next={...this.roles,[key]:{...this.roles[key],escortDay:day}};
+     atomicWrite(this.file,JSON.stringify(next));this.roles=next;
+    };
+    binding.priority=new ActivityPriority(controller,ui,live);
+    controller.fairyActivity.priority=binding.priority;
+    if(this.roles[key]?.autoEscort===undefined){
+     let old;
+     try{old=legacyEscort(plans.readProfile(key));}
+     catch{controller.log?.('无法读取原押镖配置，保留限时活动设置');}
+     if(old){
+      value={...value,...old};
+      const next={...this.roles,[key]:{...this.roles[key],...value}};
+      atomicWrite(this.file,JSON.stringify(next));this.roles=next;
+     }
+    }
+   }
+   this.apply(controller,binding,value);
+  }
   catch{controller.fairyActivityEnabled=()=>false;controller.fairyActivity.stop();}
  }
  release(controller){
@@ -45,6 +70,9 @@ class Activities{
   binding?.gvg?.stop();
   binding?.notify?.(null);
   clearTimeout(binding?.captureTimer);
+  clearTimeout(binding?.escortTimer);
+  binding?.priority?.close();
+  controller.fairyActivity.priority=null;
   this.bindings.delete(controller);
   controller.fairyActivityEnabled=()=>false;
   controller.fairyActivity.stop();
@@ -65,6 +93,9 @@ class Activities{
    if(mode&&!this.gvgHistory.has(binding.key))this.gvgHistory.set(binding.key,new Map());
    binding.gvg=mode?new Gvg(controller,mode,undefined,this.gvgHistory.get(binding.key),binding.notify,binding.bossBusy):null;
   }
+  if(binding.gvg)binding.gvg.priority=binding.priority;
+  watchEscort(controller,binding,()=>this.bindings.get(controller)===binding);
+  if(!value.autoEscort)binding.escortStatus='';
   binding.captureStatus='';
   watch(binding,()=>this.bindings.get(controller)===binding);
   if(!previous||previous.battlefield!==value.battlefield||previous.arena!==value.arena){
@@ -94,7 +125,7 @@ class Activities{
   const now=Date.now();
   if(scheduled&&!this.canCapture(binding,now))throw Error('已过预约时间或今天已启动抓捕');
   const key=binding.key;
-  const next={...this.roles,[key]:{...binding.value,captureDate:beijingDate(now)}};
+  const next={...this.roles,[key]:{...binding.value,escortDay:this.roles[key]?.escortDay,captureDate:beijingDate(now)}};
   atomicWrite(this.file,JSON.stringify(next));this.roles=next;
  }
  state(controller,payload){
@@ -105,7 +136,7 @@ class Activities{
   if(payload!==undefined && payload!==null){
    if(payload.token!==binding.token)throw Error('角色或设置已变化，请重新打开活动页');
    value=validate(payload.value);
-   const next={...this.roles,[key]:{...value,captureDate:this.roles[key]?.captureDate}};
+   const next={...this.roles,[key]:{...value,escortDay:this.roles[key]?.escortDay,captureDate:this.roles[key]?.captureDate}};
    atomicWrite(this.file,JSON.stringify(next));this.roles=next;
    for(const [c,b] of this.bindings)if(b.key===key)this.apply(c,b,value);
   }
@@ -114,8 +145,9 @@ class Activities{
    const w=activityWindow(now,kind);
    windows[kind]={start:w.start,end:w.end,finished:controller.fairyActivity.completed.has(w.key)};
   }
+  const escortStatus=binding.escortDay===controller.dailyQueue?.day?.()?binding.escortStatus:'';
   const captureStatus=this.roles[key]?.captureDate===beijingDate(now)?'今日已启动，不再自动重试':binding.captureStatus;
-  return {token:binding.token,value,windows,captureStatus,gvg:binding.gvg?.message||'自动进场未开启'};
+  return {token:binding.token,value,windows,escort:{...escortWindow(now),status:escortStatus},captureStatus,gvg:binding.gvg?.message||'自动进场未开启'};
  }
 }
 module.exports={Activities,validate};

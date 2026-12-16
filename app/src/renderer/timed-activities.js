@@ -1,8 +1,8 @@
 'use strict';
 window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
- const events={battlefield:'仙界战场',arena:'仙界竞技场',autoWar:'忍界大战',autoCross:'跨服忍战',beast:'组织通灵兽',fox:'九尾入侵'};
+ const events={autoEscort:'押镖',battlefield:'仙界战场',arena:'仙界竞技场',autoWar:'忍界大战',autoCross:'跨服忍战',beast:'组织通灵兽',fox:'九尾入侵'};
  const wars=['autoWar','autoCross'];
- const toggles=['battlefield','arena',...wars];
+ const toggles=['battlefield','arena','autoEscort',...wars];
  const days=[1,2,3,4,5,6,0];
  function boss(k){
   const beast=k==='beast';
@@ -23,6 +23,11 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
  const keys=Object.keys(events);
  function row(k){
   const content=k==='fox'||k==='beast'?boss(k):
+   k==='autoEscort'?
+    '<label><span>开放时自动押镖</span><input type="checkbox" name="autoEscort"></label>'+
+    '<label>出战编队<select name="escortFormation">'+Array.from({length:9},(_,i)=>'<option value="'+i+'">'+(i?'编队 '+i:'当前编队')+'</option>').join('')+'</select></label>'+
+    '<label>免费 SS 用完后<select name="escortAfterFree"><option value="stop">结束</option><option value="coins">继续押铜币镖</option></select></label>'+
+    '<small class="activity-hint">每天 11:00–14:00、18:00–21:00 检查。优先免费 SS，可能使用免费刷新。今日已完成则跳过。</small><small data-escort></small>':
    wars.includes(k)?
     '<label><span>有资格时自动进场 · 实验性</span><input type="checkbox" name="'+k+'"></label>'+
     '<small class="activity-hint">每天 19:00–23:00 检查，可能打开组织页面。两项都开时优先跨服。请自行报名和战斗。识别人满就停止本轮，请手动鼓舞（自动鼓舞待开发）。未确认进场最多重试 3 次。</small>'+
@@ -33,7 +38,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
    '<div class="timed-options">'+content+'</div></details>';
  }
  root.innerHTML='<h4 class="task-heading">限时活动 <span>'+keys.length+' 项</span><small>本角色共用 · 北京时间</small></h4>'+
-  '<form><fieldset disabled>'+keys.map(row).join('')+
+  '<form><fieldset disabled><small class="activity-hint">限时活动优先。请保持角色在前台。当前日常结束后暂停队列，可能退出托管、温泉和家园，离开温泉会失去加成。</small>'+keys.map(row).join('')+
   '<div class="timed-save"><p role="status">正在读取角色设置…</p><button type="submit">保存限时设置</button></div></fieldset></form>';
  shelf.innerHTML=keys.map(k=>'<button type="button" class="daily-available" data-timed="'+k+'">'+events[k]+
   '<span>'+(k==='fox'?'手动启动':'设置')+'</span></button>').join('');
@@ -91,6 +96,9 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
    rows[k].classList.toggle('is-enabled',enabled);
    if(enabled)upcoming.push({k,start,remaining,live,finished});
   }
+  const escort=data.escort;
+  display('autoEscort','每天 11:00 / 18:00',escort?.start||now,value.autoEscort,escort?.status||'检查中');
+  rows.autoEscort.querySelector('[data-escort]').textContent=escort?.status||'';
   for(const k of ['arena','battlefield']){
    const w=data.windows[k];
    const finished=w.finished||now>=w.end;
@@ -122,6 +130,8 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
   const value={};
   for(const k of toggles)value[k]=form.elements[k].checked;
   if(save){
+   value.escortFormation=Number(form.elements.escortFormation.value);
+   value.escortAfterFree=form.elements.escortAfterFree.value;
    value.beastCapture=form.elements.beastCapture.checked;
    value.beastMode=form.elements.beastMode.value;
    value.captureDays=reservations.filter(el=>el.checked).map(el=>Number(el.dataset.day));
@@ -144,6 +154,8 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
    form.querySelector('[data-capture]').textContent=next.captureStatus||'';
    if(!data||save){
     dirty.clear();
+    form.elements.escortFormation.value=String(next.value.escortFormation||0);
+    form.elements.escortAfterFree.value=next.value.escortAfterFree||'stop';
     form.elements.beastCapture.checked=!!next.value.beastCapture;
     form.elements.beastMode.value=next.value.beastMode||'auto';
     form.elements.captureTime.value=next.value.captureTime||'18:00';
