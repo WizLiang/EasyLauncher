@@ -1,16 +1,16 @@
 # EasyLauncher
 
+> [!WARNING]
+> **不要扫描他人发来的登录二维码，即使只是临时借号。** 扫码确认后，对方的设备可能保留登录状态，之后无需再次扫码就能进入游戏。
+>
+> 「忘记登录」只清理本机的登录状态。即使你修改了 QQ 密码，EasyLauncher 也无法保证其他设备上的游戏会话立即失效。若已误扫，请尽快通过 QQ 和游戏官方安全渠道处理。
+
 [![最新正式版](https://img.shields.io/github/v/release/WizLiang/EasyLauncher?style=flat-square&label=Release)](https://github.com/WizLiang/EasyLauncher/releases/latest)
 [![CI](https://github.com/WizLiang/EasyLauncher/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/WizLiang/EasyLauncher/actions/workflows/ci.yml)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#三步安装或更新)
 [![Linux Wine](https://img.shields.io/badge/Linux-Wine-1793D1?style=flat-square)](#linux-wine)
 
 《火影忍者 Online》非官方桌面启动器，支持多账号分组、独立角色会话、自动日常和战斗回放。原版由依赖小黑开发，社区从 1.4.1 版起继续维护。
-
-> [!WARNING]
-> **不要扫描他人发来的登录二维码，即使只是临时借号。** 扫码确认后，对方的设备可能保留登录状态，之后无需再次扫码就能进入游戏。
->
-> 「忘记登录」只清理本机的登录状态。即使你修改了 QQ 密码，EasyLauncher 也无法保证其他设备上的游戏会话立即失效。若已误扫，请尽快通过 QQ 和游戏官方安全渠道处理。
 
 **[下载最新正式补丁](https://github.com/WizLiang/EasyLauncher/releases/latest)** · [历史版本与更新记录](https://github.com/WizLiang/EasyLauncher/releases) · [反馈问题](https://github.com/WizLiang/EasyLauncher/issues)
 
