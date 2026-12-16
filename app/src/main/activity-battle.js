@@ -4,7 +4,8 @@ const controlReasons=new Map([
  ['no-retreat','已进入战斗，未识别到撤退按钮'],['no-confirm','已看到撤退提示，未找到确认按钮'],
  ['no-label','未找到剩余攻击次数文字'],['no-count','未读到剩余次数数字'],['no-timer','未找到副本倒计时'],
  ['no-title','未确认通灵兽名称'],['no-portrait','未找到可点击的通灵兽头像'],['hud-multiple','面板上出现多个候选控件'],
- ['stage-limit','活动界面元素过多'],['covered','活动控件被遮挡'],['aspect','游戏画布与显示区域比例不一致'],
+ ['stage-limit','活动界面元素过多'],['covered','游戏内按钮被遮挡或不可点击'],
+ ['page-covered','游戏网页上有遮挡，请关闭浮层'],['outside','按钮不在可见游戏区域内'],['aspect','游戏画布与显示区域比例不一致'],
  ['frame','无法确认游戏内页位置'],['control-error','读取游戏控件失败']
 ]);
 

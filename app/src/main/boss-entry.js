@@ -7,31 +7,42 @@ function callMovie(kind,action){
  const result=movie.easyBossActivity(kind,action);
  if(action!=='controls')return result;
  if(result==='map0'&&kind==='beast')return {view:'map0'};
- if(typeof result!=='string'||result.length>100)return null;
+ if(typeof result!=='string'||result.length>320)return null;
  if(/^(no-label|no-count|no-timer|no-title|no-portrait|no-retreat|no-confirm|covered|hud-multiple|stage-limit|control-error)$/.test(result))
   return {view:'unknown',reason:result};
- const [view,...coords]=result.split(':');
- if(!/^(fight|confirm|reward|map[12])$/.test(view)||coords.length!==4||
+ // Accept the single-point format from an already loaded movie as well.
+ const [header,...points]=result.split(';');
+ const [view,...coords]=header.split(':');
+ if(!/^(fight|confirm|reward|map[12])$/.test(view)||
     (kind==='fox'&&view!=='fight'&&view!=='confirm'))return null;
- const [sx,sy,sw,sh]=coords.map(Number);
- if(![sx,sy,sw,sh].every(Number.isFinite)||sx<=0||sy<=0||sx>=sw||sy>=sh)return null;
+ if(!points.length&&coords.length===4)points.push(coords.splice(0,2).join(':'));
+ if(coords.length!==2||!points.length||points.length>5)return null;
+ const [sw,sh]=coords.map(Number);
+ if(![sw,sh].every(v=>Number.isFinite(v)&&v>0))return null;
  const box=movie.getBoundingClientRect();
  if(!(box.width>0&&box.height>0)||Math.abs(box.width*sh/(box.height*sw)-1)>.01)return {view:'unknown',reason:'aspect'};
- let x=box.left+sx*box.width/sw,y=box.top+sy*box.height/sh;
- let win=window,element=movie;
- for(let depth=0;depth<8;depth++){
-  if(!(x>=0&&y>=0&&x<win.innerWidth&&y<win.innerHeight)||win.document.elementFromPoint(x,y)!==element)return {view:'unknown',reason:'covered'};
-  if(win===win.top)return {view,x,y,width:win.innerWidth,height:win.innerHeight};
-  const frame=win.frameElement;
-  if(!frame)return {view:'unknown',reason:'frame'};
-  const rect=frame.getBoundingClientRect();
-  if(Math.abs(rect.width-frame.offsetWidth)>1||Math.abs(rect.height-frame.offsetHeight)>1)return null;
-  x+=rect.left+frame.clientLeft;
-  y+=rect.top+frame.clientTop;
-  element=frame;
-  win=win.parent;
+ let reason='outside';
+ for(const pair of points){
+  const values=pair.split(':').map(Number);
+  const [sx,sy]=values;
+  if(values.length!==2||!values.every(Number.isFinite)||sx<=0||sy<=0||sx>=sw||sy>=sh)return null;
+  let x=box.left+sx*box.width/sw,y=box.top+sy*box.height/sh;
+  let win=window,element=movie;
+  for(let depth=0;depth<8;depth++){
+   if(!(x>=0&&y>=0&&x<win.innerWidth&&y<win.innerHeight))break;
+   if(win.document.elementFromPoint(x,y)!==element){reason='page-covered';break;}
+   if(win===win.top)return {view,x,y,width:win.innerWidth,height:win.innerHeight};
+   const frame=win.frameElement;
+   if(!frame)return {view:'unknown',reason:'frame'};
+   const rect=frame.getBoundingClientRect();
+   if(Math.abs(rect.width-frame.offsetWidth)>1||Math.abs(rect.height-frame.offsetHeight)>1)return null;
+   x+=rect.left+frame.clientLeft;
+   y+=rect.top+frame.clientTop;
+   element=frame;
+   win=win.parent;
+  }
  }
- return null;
+ return {view:'unknown',reason};
 }
 
 function adapter(controller,kind,check){

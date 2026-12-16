@@ -87,7 +87,7 @@ test('control lookup rejects covered movies, invalid positions and unrelated fox
  const call=adapter({readyContexts:new Set([1]),api},'fox',()=>{});
  assert.equal((await call('controls')).x,620);
  covered=true;
- assert.equal((await call('controls')).reason,'covered');
+ assert.equal((await call('controls')).reason,'page-covered');
  covered=false;
  for(response of ['fight:801:1:800:600','confirm:1:NaN:800:600','map0','map2:1:1:800:600','reward:1:1:800:600'])
   assert.equal(await call('controls'),'unknown');
@@ -95,4 +95,26 @@ test('control lookup rejects covered movies, invalid positions and unrelated fox
  assert.equal((await call('controls')).reason,'aspect');
  response='no-portrait';
  assert.equal((await call('controls')).reason,'no-portrait');
+});
+
+test('only Flash-verified points may clear an overlay, including in an outer frame',async()=>{
+ const vm=require('node:vm');
+ let response='map1:800:600;400:250;360:250;440:250';
+ const movie={easyBossActivity:()=>response,getBoundingClientRect:()=>({left:0,top:0,width:800,height:600})};
+ const document={querySelectorAll:()=>[movie],elementFromPoint:x=>x===400?{}:movie};
+ const frame={clientLeft:0,clientTop:0,offsetWidth:800,offsetHeight:600,
+  getBoundingClientRect:()=>({left:10,top:20,width:800,height:600})};
+ const top={innerWidth:1000,innerHeight:900,document:{elementFromPoint:x=>x===370?{}:frame}};
+ top.top=top;
+ const window={document,innerWidth:800,innerHeight:600,frameElement:frame,parent:top,top};
+ const api={sendCommand:async(_,params)=>({result:{value:vm.runInNewContext(params.expression,{document,window})}})};
+ const call=adapter({readyContexts:new Set([1]),api},'beast',()=>{});
+ const hit=await call('controls');
+ assert.deepEqual([hit.view,hit.x,hit.y],['map1',450,270]);
+ response='map1:800:600;400:250;360:250';
+ assert.equal((await call('controls')).reason,'page-covered');
+ response='covered';
+ assert.equal((await call('controls')).reason,'covered');
+ response='fight:800:600;400:250;NaN:200';
+ assert.equal(await call('controls'),'unknown');
 });

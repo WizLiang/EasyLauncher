@@ -15,7 +15,7 @@ import flash.system.ApplicationDomain;
   return d.hasDefinition(name) ? d.getDefinition(name) : null;
  }
 
- // Only return a verified control centre, never stage text or a callable object.
+ // Only return a verified control points, never stage text or a callable object.
  static function controls(stage:flash.display.Stage,beast:Bool,battle:Bool):String {
   if(stage==null || stage.stageWidth<=0 || stage.stageHeight<=0) return "unknown";
   var todo:Array<DisplayObject>=[stage];
@@ -240,13 +240,40 @@ import flash.system.ApplicationDomain;
   if(target==null) return view=="confirm" ? "no-confirm" : "unknown";
   var box=target.getBounds(stage);
   if(box.width<4 || box.height<4 || box.width>stage.stageWidth*.4 || box.height>stage.stageHeight*.4) return "unknown";
+  // Visual stacking is not mouse targeting. A disabled overlay can pass
+  // through, and mouseChildren=false delegates a child's hit to the container.
   var point=new flash.geom.Point(box.x+box.width/2,box.y+box.height/2);
-  if(point.x<0 || point.y<0 || point.x>=stage.stageWidth || point.y>=stage.stageHeight) return "unknown";
-  var hits=stage.getObjectsUnderPoint(point);
-  var top:DisplayObject=hits.pop();
-  while(top!=null && top!=target) top=top.parent;
-  if(top!=target) return "covered";
-  return view+":"+point.x+":"+point.y+":"+stage.stageWidth+":"+stage.stageHeight;
+  var offsets=[0,0,-1,0,1,0,0,-1,0,1];
+  var points="";
+  for(i in 0...5) {
+   point.x=box.x+box.width*(.5+offsets[i*2]*.23);
+   point.y=box.y+box.height*(.5+offsets[i*2+1]*.23);
+   if(point.x<=0 || point.y<=0 || point.x>=stage.stageWidth || point.y>=stage.stageHeight) continue;
+   var hits=stage.getObjectsUnderPoint(point);
+   while(hits.length>0) {
+    var leaf:DisplayObject=hits.pop();
+    var receiver:flash.display.InteractiveObject=null;
+    var inTarget=false;
+    var cursor:DisplayObject=leaf;
+    while(cursor!=null && cursor!=stage) {
+     var container:DisplayObjectContainer=untyped __as__(cursor,DisplayObjectContainer);
+     if(receiver==null || (container!=null && !container.mouseChildren)) {
+      receiver=untyped __as__(cursor,flash.display.InteractiveObject);
+      inTarget=false;
+     }
+     if(cursor==target) inTarget=true;
+     cursor=cursor.parent;
+    }
+    if(receiver==null || !receiver.mouseEnabled) continue;
+    if(inTarget) {
+     if(points!="") points+=";";
+     points+=point.x+":"+point.y;
+    }
+    break;
+   }
+  }
+  if(points=="") return "covered";
+  return view+":"+stage.stageWidth+":"+stage.stageHeight+";"+points;
  }
  static function run(kind:String,action:String):String {
   if(kind!="beast" && kind!="fox") return "invalid";
