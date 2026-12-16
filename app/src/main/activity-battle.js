@@ -69,6 +69,10 @@ async function autoBattle({kind,read,frame,check,click,notify,sleep,now}){
    if(await observe(view)!==view)throw Error('画面已变化，未点击');
    if(['x','y','width','height'].some(k=>target[k]!==previous[k]))throw Error('活动控件位置已变化，未点击');
   }
+  // frame() crosses the Flash boundary. The fight can finish during its last sample.
+  const current=await read();
+  const battle=view==='fight'||view==='confirm';
+  if(!matches(current,battle)||(battle&&current.type!==type))throw Error('战斗状态变化，未点击');
   const {x,y,width,height}=target;
   if(![x,y,width,height].every(Number.isFinite)||x<=0||y<=0||x>=width||y>=height)throw Error('活动控件位置无效，未点击');
   check();

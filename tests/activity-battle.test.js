@@ -2,18 +2,25 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {autoBattle}=require('../app/src/main/activity-battle');
-function simulation({kind='beast',left=2,freeze,change,stop,modify}={}){
+function simulation({kind='beast',left=2,freeze,change,stop,modify,mutate,delayed=false}={}){
  let time=0,view=kind==='fox'?'fight':'map'+left;
- const clicks=[];
+ const clicks=[],receipts=[];
+ let pending=false;
  let index=0;
  const controls={map1:[313,55],map2:[313,55],fight:[855,612],confirm:[701,523],reward:[441,455]};
  const api={kind,notify(){},now:()=>time,sleep:async ms=>{time+=ms;},
   check(){if(stop&&time>=stop)throw Error('已停止');},
   async read(){
    const fight=['fight','confirm'].includes(view);
-   return {battling:fight,fighting:fight,type:7,scene:change&&time>=change?4:3,contextId:9};
+   const state={battling:fight,fighting:fight,type:7,scene:change&&time>=change?4:3,contextId:9};
+   return mutate?mutate(state,index,view):state;
   },
   frame:async()=>{
+   if(pending){
+    pending=false;
+    receipts.push([left,clicks.length]);
+    return {view:'reward',x:441,y:455,width:950,height:700};
+   }
    const [x,y]=controls[view]||[];
    const point={view,x,y,width:950,height:700};
    return modify?modify(point,++index):point;
@@ -24,15 +31,16 @@ function simulation({kind='beast',left=2,freeze,change,stop,modify}={}){
    if(view.startsWith('map'))view='fight';
    else if(view==='fight')view='confirm';
    else if(view==='confirm')view='reward';
-   else if(view==='reward')view='map'+(--left);
+   else if(view==='reward'){view='map'+(--left);pending=delayed;}
   }};
- return {clicks,run:()=>autoBattle(api)};
+ return {clicks,receipts,run:()=>autoBattle(api)};
 }
 test('beast uses only remaining attempts after verifying each receipt and reduced count',async()=>{
  for(const left of [0,1,2]){
-  const f=simulation({left});
+  const f=simulation({left,delayed:true});
   await f.run();
   assert.equal(f.clicks.length,left*4);
+  assert.deepEqual(f.receipts,Array.from({length:left},(_,i)=>[left-i-1,4*(i+1)]));
   for(let i=0;i<left;i++){
    const attempt=f.clicks.slice(4*i,4*i+4);
    assert.deepEqual(attempt.map(([x,y])=>[x,y]),[[313,55],[855,612],[701,523],[441,455]]);
@@ -95,8 +103,14 @@ test('third consecutive loss stops, and a scene change during a retry stops imme
  }
 });
 test('two misses immediately before a click recheck the original control without repeating input',async()=>{
- const f=simulation({left:1,modify:(p,i)=>[4,5].includes(i)?null:p});
+ const samples=[];
+ const f=simulation({left:1,modify(p,i){
+  if(p.view==='map1')samples.push(i);
+  return [4,5].includes(i)?null:{...p,x:p.x+7};
+ }});
  await f.run();
+ assert.deepEqual(samples,[1,2,3,4,5,6]);
+ assert.deepEqual(f.clicks[0].slice(0,2),[320,55]);
  assert.equal(f.clicks.length,4);
 });
 
@@ -117,4 +131,14 @@ test('fox dialog blocks retreat during final checks, with no second attempt or r
  }});
  await assert.rejects(f.run(),/九尾撤退按钮上有游戏弹窗/);
  assert.deepEqual(f.clicks,[]);
+});
+test('state changes during the final control sample cancel the click',async()=>{
+ for(const delta of [{scene:4},{contextId:8},{type:9},{fighting:false},{battling:false}]){
+  let frames=0;
+  const f=simulation({kind:'fox',modify(p){frames++;return p;},
+   mutate(s){return frames===17?{...s,...delta}:s;}});
+  await assert.rejects(f.run(),/变化/);
+  assert.equal(frames,17);
+  assert.deepEqual(f.clicks,[]);
+ }
 });

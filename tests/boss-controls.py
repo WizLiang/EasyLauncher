@@ -1,0 +1,172 @@
+"""Run the production controls() body against an in-memory Flash display tree.
+Requires Haxe 4.3.3. Only the Flash platform types and intrinsics are substituted.
+"""
+from pathlib import Path
+import tempfile
+import subprocess
+import re
+s=Path(__file__).resolve().parents[1].joinpath('scripts/activity/EasyBoss.hx').read_text(encoding='utf-8')
+s=s[s.index(' static function controls'):s.index(' static function run')]
+s=re.sub(r'untyped __global__\["flash.utils.getQualifiedClassName"\]\((\w+)\)',r'\1.cls',s)
+s=re.sub(r'untyped __as__\((\w+),[\w.]+\)',r'\1',s)
+s=s.replace('untyped __in__("enabled",candidate)','true').replace('untyped __in__("enabled",button)','true').replace('new flash.geom.Point(box.x+box.width/2,box.y+box.height/2)','{x:box.x+box.width/2,y:box.y+box.height/2}')
+s=re.sub(r'flash.display.Stage|flash.display.InteractiveObject|DisplayObjectContainer|DisplayObject|TextField','Item',s)
+source=('''
+class Item {
+ public var parent:Item;
+ public var name="";
+ public var cls="";
+ public var text="";
+ public var alpha:Float=1;
+ public var visible=true;
+ public var enabled=true;
+ public var mouseEnabled=true;
+ public var mouseChildren=true;
+ public var overlay:Item;
+ public var centerOnly=false;
+ public var stageWidth=1200;
+ public var stageHeight=800;
+ public var width=300;
+ public var children:Array<Item>=[];
+ public var numChildren=0;
+ public var top:Item;
+ public function new(name="",cls="",text=""){this.name=name;this.cls=cls;this.text=text;}
+ public function add(node:Item){children.push(node);numChildren++;node.parent=this;return node;}
+ public function getChildAt(i:Int) return children[i];
+ public function hasEventListener(s:String) return name!="";
+ public function contains(o:Item):Bool return o==this || (o.parent!=null && contains(o.parent));
+ public var box={width:40,height:30,x:100,y:100};
+ public function getBounds(s:Item) return box;
+ public function place(x:Int,y:Int,w:Int,h:Int){box={x:x,y:y,width:w,height:h}; return this;}
+ public function getObjectsUnderPoint(p:Dynamic) return overlay==null || (centerOnly && p.x!=120) ? [top] : [top,overlay];
+}
+class Smoke {
+'''+s+'''
+ static function main(){
+  var stage=new Item();
+  function verify(expected:String,battle=false,beast=true) {
+   var got=controls(stage,beast,battle);
+   if(got.indexOf(";")>0){
+    var pieces=got.split(";");
+    var head=pieces[0].split(":");
+    got=head[0]+":"+pieces[1]+":"+head[1]+":"+head[2];
+   }
+   if(got!=expected) throw expected+" != "+got;
+  }
+  var hud=stage.add(new Item("","guildBeast::Hud"));
+  var label=hud.add(new Item("","","剩余攻击次数：2/2"));
+  stage.top=hud.add(new Item("headBtn"));
+  verify("map2:120:115:1200:800");
+  var hidden=stage.add(new Item("","guildBeast::Hud"));
+  hidden.add(new Item("","","剩余攻击次数：1/2"));
+  hidden.add(new Item("headBtn"));
+  hidden.visible=false;
+  verify("map2:120:115:1200:800");
+  hidden.visible=true;
+  hidden.alpha=0;
+  verify("map2:120:115:1200:800");
+  var portrait=stage.top;
+  stage.top=portrait.add(new Item());
+  verify("map2:120:115:1200:800");
+  stage.top=portrait;
+  var decoration=stage.add(new Item());
+  stage.overlay=decoration;
+  decoration.mouseEnabled=false;
+  verify("map2:120:115:1200:800");
+  decoration.mouseEnabled=true;
+  verify("covered");
+  stage.centerOnly=true;
+  verify("covered");
+  stage.centerOnly=false;
+  decoration.mouseChildren=false;
+  stage.overlay=decoration.add(new Item());
+  verify("covered");
+  decoration.mouseEnabled=false;
+  verify("map2:120:115:1200:800");
+  decoration.cls="ui::ConfirmDialog";
+  verify("portrait-dialog");
+  decoration.cls="";
+  stage.overlay=null;
+  hud.mouseChildren=false;
+  verify("covered");
+  hud.mouseChildren=true;
+  stage.top.enabled=false;
+  verify("no-timer");
+  stage.top.enabled=true;
+  stage.top=label;
+  verify("covered");
+  label.text="剩余攻击次数：0/2";
+  verify("map0");
+  stage=new Item();
+  var fight=stage.add(new Item("","battle::HUD"));
+  stage.top=fight.add(new Item("btnRetreat"));
+  verify("fight:120:115:1200:800",true,false);
+  stage.overlay=stage.add(new Item());
+  verify("covered",true,false);
+  verify("covered",true,true);
+  stage.overlay.cls="ui::ConfirmDialog";
+  verify("retreat-dialog",true,false);
+  stage.overlay=null;
+  var prompt=stage.add(new Item());
+  prompt.add(new Item("","","是否撤退？"));
+  stage.top=prompt.add(new Item("btnOk"));
+  verify("confirm:120:115:1200:800",true);
+  verify("confirm:120:115:1200:800",true,false);
+  stage.overlay=stage.add(new Item());
+  verify("covered",true,false);
+  stage.overlay=null;
+  prompt.add(new Item("btnConfirm"));
+  verify("unknown",true);
+  stage=new Item();
+  var reward=stage.add(new Item("","guildBeast::RewardPanel"));
+  stage.top=reward.add(new Item("okBtn"));
+  verify("reward:120:115:1200:800");
+  stage=new Item();
+  stage.stageWidth=1440;
+  stage.stageHeight=810;
+  hud=stage.add(new Item());
+  var caption=hud.add(new Item("","","万蛇")).place(755,23,36,22);
+  hud.add(new Item("","","副本剩余时间：")).place(880,45,110,22);
+  label=hud.add(new Item("","","剩余攻击次数：")).place(880,73,110,22);
+  var digit=hud.add(new Item("","","2/2")).place(993,73,35,22);
+  stage.top=hud.add(new Item("instance991")).place(642,24,80,80);
+  hud.add(new Item("other")).place(805,46,74,74);
+  verify("map2:682:64:1440:810");
+  digit.text="1/2";
+  verify("map1:682:64:1440:810");
+  digit.text="0/2";
+  verify("map0");
+  digit.visible=false;
+  verify("no-count");
+  label.text="剩余攻击次数：2/2";
+  verify("map2:682:64:1440:810");
+  stage.top.visible=false;
+  verify("no-portrait");
+  stage.top.visible=true;
+  hud.add(new Item("other2")).place(610,25,70,70);
+  verify("hud-multiple");
+  stage=new Item();
+  stage.stageWidth=1440;
+  stage.stageHeight=810;
+  fight=stage.add(new Item("","battle::HUD"));
+  var vertical=fight.add(new Item("instance98","","撤\\r\\n退")).place(1300,744,60,52);
+  stage.top=vertical;
+  verify("fight:1330:770:1440:810",true);
+  vertical.text="";
+  verify("no-retreat",true);
+  fight.add(new Item("","","手位:关")).place(1300,660,56,20);
+  fight.add(new Item("","","血量:关")).place(1300,690,56,20);
+  verify("fight:1330:770:1440:810",true,false);
+  vertical.enabled=false;
+  verify("no-retreat",true);
+  vertical.enabled=true;
+  fight.add(new Item("other")).place(1300,744,60,52);
+  verify("hud-multiple",true);
+  trace("control smoke passed");
+ }
+}
+''')
+
+with tempfile.TemporaryDirectory() as work:
+    Path(work, 'Smoke.hx').write_text(source, encoding='utf-8')
+    subprocess.run(['haxe', '-main', 'Smoke', '--interp'], cwd=work, check=True)

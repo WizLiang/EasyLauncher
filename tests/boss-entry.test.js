@@ -118,3 +118,13 @@ test('only Flash-verified points may clear an overlay, including in an outer fra
  response='fight:800:600;400:250;NaN:200';
  assert.equal(await call('controls'),'unknown');
 });
+
+test('Haxe controls handles display trees, split counts, overlays and retreat',t=>{
+ const {spawnSync,execFileSync}=require('node:child_process');
+ const python=process.platform==='win32'?'python':'python3';
+ if(spawnSync('haxe',['--version']).error?.code==='ENOENT'||spawnSync(python,['--version']).error?.code==='ENOENT'){
+  t.skip('Requires Haxe and Python 3 to run the display tree harness');
+  return;
+ }
+ execFileSync(python,[require.resolve('./boss-controls.py')],{stdio:'pipe'});
+});

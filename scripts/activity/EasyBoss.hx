@@ -242,28 +242,12 @@ import flash.system.ApplicationDomain;
   if(box.width<4 || box.height<4 || box.width>stage.stageWidth*.4 || box.height>stage.stageHeight*.4) return "unknown";
   var point=new flash.geom.Point(box.x+box.width/2,box.y+box.height/2);
   var foxRetreat=!beast && battle && view=="fight";
-  if(view=="map1" || view=="map2" || foxRetreat) {
-   // Portrait and fox retreat artwork may be siblings of the click handler.
-   // Use the live button bounds, rejecting explicit dialogs in front of it.
-   if(point.x<=0 || point.y<=0 || point.x>=stage.stageWidth || point.y>=stage.stageHeight) return "unknown";
-   var layers=stage.getObjectsUnderPoint(point);
-   while(layers.length>0) {
-    var layer:DisplayObject=layers.pop();
-    while(layer!=null && layer!=stage && layer!=target) {
-     var layerType:String=untyped __global__["flash.utils.getQualifiedClassName"](layer);
-     var tag=layerType.toLowerCase()+" "+(layer.name==null ? "" : layer.name.toLowerCase());
-     if(tag.indexOf("dialog")>=0 || tag.indexOf("modal")>=0 || tag.indexOf("alert")>=0 ||
-        tag.indexOf("messagebox")>=0 || tag.indexOf("popupwindow")>=0) return foxRetreat ? "retreat-dialog" : "portrait-dialog";
-     layer=layer.parent;
-    }
-    if(layer==target) break;
-   }
-   return view+":"+stage.stageWidth+":"+stage.stageHeight+";"+point.x+":"+point.y;
-  }
-  // Confirmation, reward and beast retreat keep strict mouse hit testing.
+  // Portrait and fox artwork use only the verified center. Ignore passive
+  // decoration, but never click through a different interactive receiver.
+  var centerOnly=view=="map1" || view=="map2" || foxRetreat;
   var offsets=[0,0,-1,0,1,0,0,-1,0,1];
   var points="";
-  for(i in 0...5) {
+  for(i in 0...(centerOnly ? 1 : 5)) {
    point.x=box.x+box.width*(.5+offsets[i*2]*.23);
    point.y=box.y+box.height*(.5+offsets[i*2+1]*.23);
    if(point.x<=0 || point.y<=0 || point.x>=stage.stageWidth || point.y>=stage.stageHeight) continue;
@@ -272,8 +256,17 @@ import flash.system.ApplicationDomain;
     var leaf:DisplayObject=hits.pop();
     var receiver:flash.display.InteractiveObject=null;
     var inTarget=false;
+    var hidden=false;
+    var modal=false;
     var cursor:DisplayObject=leaf;
     while(cursor!=null && cursor!=stage) {
+     if(!cursor.visible || cursor.alpha<=0){hidden=true;break;}
+     if(centerOnly && !inTarget && cursor!=target) {
+      var layerType:String=untyped __global__["flash.utils.getQualifiedClassName"](cursor);
+      var tag=layerType.toLowerCase()+" "+(cursor.name==null ? "" : cursor.name.toLowerCase());
+      if(tag.indexOf("dialog")>=0 || tag.indexOf("modal")>=0 || tag.indexOf("alert")>=0 ||
+         tag.indexOf("messagebox")>=0 || tag.indexOf("popupwindow")>=0) modal=true;
+     }
      var container:DisplayObjectContainer=untyped __as__(cursor,DisplayObjectContainer);
      if(receiver==null || (container!=null && !container.mouseChildren)) {
       receiver=untyped __as__(cursor,flash.display.InteractiveObject);
@@ -282,6 +275,8 @@ import flash.system.ApplicationDomain;
      if(cursor==target) inTarget=true;
      cursor=cursor.parent;
     }
+    if(hidden) continue;
+    if(modal && !inTarget) return foxRetreat ? "retreat-dialog" : "portrait-dialog";
     if(receiver==null || !receiver.mouseEnabled) continue;
     if(inTarget) {
      if(points!="") points+=";";
