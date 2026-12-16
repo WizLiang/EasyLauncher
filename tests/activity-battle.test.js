@@ -108,3 +108,13 @@ test('a dialog appearing before the portrait click stops entry; an unresponsive 
  await assert.rejects(stalled.run(),/开战/);
  assert.equal(stalled.clicks.length,1);
 });
+
+test('fox dialog blocks retreat during final checks, with no second attempt or reward click',async()=>{
+ let held=false;
+ const f=simulation({kind:'fox',modify:(point,i)=>{
+  if(i>=16)held=true;
+  return held?{view:'unknown',reason:'retreat-dialog'}:point;
+ }});
+ await assert.rejects(f.run(),/九尾撤退按钮上有游戏弹窗/);
+ assert.deepEqual(f.clicks,[]);
+});

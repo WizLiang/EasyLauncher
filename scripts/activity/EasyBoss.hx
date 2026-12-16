@@ -240,11 +240,10 @@ import flash.system.ApplicationDomain;
   if(target==null) return view=="confirm" ? "no-confirm" : "unknown";
   var box=target.getBounds(stage);
   if(box.width<4 || box.height<4 || box.width>stage.stageWidth*.4 || box.height>stage.stageHeight*.4) return "unknown";
-  // Visual stacking is not mouse targeting. A disabled overlay can pass
-  // through, and mouseChildren=false delegates a child's hit to the container.
   var point=new flash.geom.Point(box.x+box.width/2,box.y+box.height/2);
-  if(view=="map1" || view=="map2") {
-   // The portrait artwork, level badge and click handler can be siblings.
+  var foxRetreat=!beast && battle && view=="fight";
+  if(view=="map1" || view=="map2" || foxRetreat) {
+   // Portrait and fox retreat artwork may be siblings of the click handler.
    // Use the live button bounds, rejecting explicit dialogs in front of it.
    if(point.x<=0 || point.y<=0 || point.x>=stage.stageWidth || point.y>=stage.stageHeight) return "unknown";
    var layers=stage.getObjectsUnderPoint(point);
@@ -254,13 +253,14 @@ import flash.system.ApplicationDomain;
      var layerType:String=untyped __global__["flash.utils.getQualifiedClassName"](layer);
      var tag=layerType.toLowerCase()+" "+(layer.name==null ? "" : layer.name.toLowerCase());
      if(tag.indexOf("dialog")>=0 || tag.indexOf("modal")>=0 || tag.indexOf("alert")>=0 ||
-        tag.indexOf("messagebox")>=0 || tag.indexOf("popupwindow")>=0) return "portrait-dialog";
+        tag.indexOf("messagebox")>=0 || tag.indexOf("popupwindow")>=0) return foxRetreat ? "retreat-dialog" : "portrait-dialog";
      layer=layer.parent;
     }
     if(layer==target) break;
    }
    return view+":"+stage.stageWidth+":"+stage.stageHeight+";"+point.x+":"+point.y;
   }
+  // Confirmation, reward and beast retreat keep strict mouse hit testing.
   var offsets=[0,0,-1,0,1,0,0,-1,0,1];
   var points="";
   for(i in 0...5) {

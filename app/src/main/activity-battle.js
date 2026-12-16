@@ -1,6 +1,7 @@
 'use strict';
 
 const controlReasons=new Map([
+ ['retreat-dialog','九尾撤退按钮上有游戏弹窗，请手动核对战斗状态'],
  ['portrait-dialog','通灵兽头像上有游戏弹窗，请关闭后重试'],
  ['no-retreat','已进入战斗，未识别到撤退按钮'],['no-confirm','已看到撤退提示，未找到确认按钮'],
  ['no-label','未找到剩余攻击次数文字'],['no-count','未读到剩余次数数字'],['no-timer','未找到副本倒计时'],

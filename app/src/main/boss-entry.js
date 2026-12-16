@@ -8,7 +8,7 @@ function callMovie(kind,action){
  if(action!=='controls')return result;
  if(result==='map0'&&kind==='beast')return {view:'map0'};
  if(typeof result!=='string'||result.length>320)return null;
- if(/^(no-label|no-count|no-timer|no-title|no-portrait|portrait-dialog|no-retreat|no-confirm|covered|hud-multiple|stage-limit|control-error)$/.test(result))
+ if(/^(no-label|no-count|no-timer|no-title|no-portrait|portrait-dialog|retreat-dialog|no-retreat|no-confirm|covered|hud-multiple|stage-limit|control-error)$/.test(result))
   return {view:'unknown',reason:result};
  // Accept the single-point format from an already loaded movie as well.
  const [header,...points]=result.split(';');
