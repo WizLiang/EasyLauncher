@@ -491,7 +491,7 @@ function start({ app, paths, settings, resource }) {
             controller.confirmLogin();
             stopPower?.();
             stopPower = power.bind({
-              guest,
+              guest, controller,
               eligible: () => roleActive && !loginContext.revoked && !loginContext.unverified.size &&
                 loginContext.qq === qq && loginContext.zone === zoneId && settings.get('recordWeeklyPower') &&
                 !guest.isDestroyed() && !win.isDestroyed() && activeGuest() === guest.id &&

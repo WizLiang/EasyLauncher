@@ -50,6 +50,17 @@ package {
         }
 
         private static function run(action:String, data:String = ""):String {
+            // Weekly peaks also need the initial value and unchanged values after
+            // Monday rollover. Do not start, reset or probe the session ledger here.
+            if (action == "weekly") {
+                try {
+                    var self:Object = player();
+                    if (!self || self.isBattling) return "";
+                    var power:Number = amount(read(self, "battlePower"));
+                    if (!isFinite(power) || power <= 0 || power != Math.floor(power)) return "";
+                    return String(self.uin) + ":" + String(power);
+                } catch (error:Error) { return ""; }
+            }
             if (action == "watch") return start();
             if (action == "stop") { stop(); return "ok"; }
             if (action == "reset") { resetLedger(); return "ok"; }
