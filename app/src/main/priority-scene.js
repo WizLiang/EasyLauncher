@@ -26,7 +26,8 @@ function clickScene(guest,eligible){
  return async(state,valid,reserve)=>{
   if(!eligible()||!valid())return false;
   const zoom=guest.getZoomFactor();
-  const {width,height}=await guest.executeJavaScript('({width:innerWidth,height:innerHeight})');
+  const viewport=()=>guest.executeJavaScript('({width:innerWidth,height:innerHeight})');
+  const {width,height}=await viewport();
   if(!(zoom>0&&width>=720&&height>=405&&Math.abs(width/height-16/9)<.01))return false;
   const image=await guest.capturePage();
   const size=image.getSize();
@@ -34,7 +35,8 @@ function clickScene(guest,eligible){
   const frame=image.resize({width:1440,height:810,quality:'best'});
   const point=target(state,frame.toBitmap({scaleFactor:1}));
   if(!point||!eligible()||!valid()||zoom!==guest.getZoomFactor()||!await reserve())return false;
-  if(!eligible()||!valid()||zoom!==guest.getZoomFactor())return false;
+  const current=await viewport();
+  if(current.width!==width||current.height!==height||!eligible()||!valid()||zoom!==guest.getZoomFactor())return false;
   const x=Math.round(point[0]*width*zoom/1440),y=Math.round(point[1]*height*zoom/810);
   for(const type of ['mouseDown','mouseUp'])guest.sendInputEvent({type,x,y,button:'left',clickCount:1});
   return true;

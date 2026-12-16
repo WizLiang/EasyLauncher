@@ -37,6 +37,8 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
    (k==='fox'?' · 未经测试':'')+'</strong><span data-timing></span><small data-state></small></summary>'+
    '<div class="timed-options">'+content+'</div></details>';
  }
+ // Only the fixed activity catalog and numeric indices are used in this template.
+ // Keep all role settings and runtime messages in .value and .textContent below.
  root.innerHTML='<h4 class="task-heading">限时活动 <span>'+keys.length+' 项</span><small>本角色共用 · 北京时间</small></h4>'+
   '<form><fieldset disabled><small class="activity-hint">限时活动优先。请保持角色在前台。当前日常结束后暂停队列，可能退出托管、温泉和家园，离开温泉会失去加成。</small>'+keys.map(row).join('')+
   '<div class="timed-save"><p role="status">正在读取角色设置…</p><button type="submit">保存限时设置</button></div></fieldset></form>';

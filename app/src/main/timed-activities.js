@@ -49,6 +49,7 @@ class Activities{
      atomicWrite(this.file,JSON.stringify(next));this.roles=next;
     };
     binding.priority=new ActivityPriority(controller,ui,live);
+    binding.priority.foreground=environment.foreground||live;
     controller.fairyActivity.priority=binding.priority;
     if(this.roles[key]?.autoEscort===undefined){
      let old;

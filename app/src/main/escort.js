@@ -15,9 +15,9 @@ const AVAILABLE = 0, RECEIVED = 1, REWARDABLE = 2, FAILED = 4;
 function flashCall(action, payload, token) {
   for (const movie of document.querySelectorAll('object,embed')) {
     if (typeof movie.easyEscort !== 'function') continue;
-    try { return JSON.parse(movie.easyEscort(action, JSON.stringify(payload), token)); } catch (_) {}
+    try { return JSON.parse(movie.easyEscort(action, JSON.stringify(payload), token)); } catch (_) { return { status: 'unknown' }; }
   }
-  return { status: 'unsupported' };
+  return { status: 'unsupported', notDispatched: true };
 }
 
 class Escort extends NinjaQuiz {
@@ -36,12 +36,13 @@ class Escort extends NinjaQuiz {
       const result = await this.api.sendCommand('Runtime.evaluate', { contextId, returnByValue: true,
         expression: '(' + flashCall.toString() + ')(' + [action, payload, this.token].map(JSON.stringify).join(',') + ')' });
       const value = result.result?.value;
-      if (value && value.status !== 'unsupported') {
+      if (result.exceptionDetails || !value) return { status: 'unknown' };
+      if (value.notDispatched !== true) {
         this.contextId = contextId;
         return value;
       }
     }
-    return { status: 'unsupported' };
+    return { status: 'unsupported', notDispatched: true };
   }
 
   async start(options = { formation: 0, afterFree: 'stop' }) {
@@ -64,7 +65,12 @@ class Escort extends NinjaQuiz {
     try {
       const result = await this.call('start');
       if (!this.active || epoch !== this.epoch) return this.state();
-      if (!['ok', 'pending'].includes(result.status)) throw Error(result.message || '押镖任务不可用，请刷新游戏');
+      if (!['ok', 'pending'].includes(result.status)) {
+        const error = Error(result.message || '押镖任务不可用，请刷新游戏');
+        // No Flash callback handled the request. Transport failures remain ambiguous.
+        error.notDispatched = result.notDispatched === true;
+        throw error;
+      }
       this.schedule();
       return this.state();
     } catch (error) {

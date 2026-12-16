@@ -44,9 +44,21 @@ async function runEscort(c,b,valid,now=Date.now){
   // Reserve before dispatch so another tab or a restart cannot repeat a possibly accepted run.
   b.recordEscort(day);
   b.priority.owner.escortStarted=true;
-  await c.escort.start(item.options);
+  try{await c.escort.start(item.options);}
+  catch(error){
+   if(error?.notDispatched===true&&alive()&&current()){
+    b.recordEscort(null);
+    b.escortStatus='押镖模块未就绪，稍后重试';
+    return true;
+   }
+   throw error;
+  }
   while(c.escort.active||c.escort.stopCount){
-   if(!alive()||q.profile!==profile)return false;
+   if(!alive()||!b.priority.live()||q.profile!==profile){
+    b.priority.stopEscort();
+    b.escortStatus='角色已切换，已停止自动押镖';
+    return false;
+   }
    await b.priority.sleep();
   }
   if(!alive()||q.profile!==profile)return false;

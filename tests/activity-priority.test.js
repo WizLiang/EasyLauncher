@@ -88,8 +88,10 @@ test('only confirm our own exit prompts and restore hosting after a verified ret
  ui.click=async name=>{log.push(name);return true;};
  await priority.run('押镖',()=>true,async()=>true);
  assert.deepEqual(log,['trust','stop','spring','leave','home','exit','restore']);
+ log.length=0;
  ui.read=async()=>'exit';
  assert.equal(await priority.run('押镖',()=>true,()=>assert.fail()),false);
+ assert.deepEqual(log,[]);
 });
 test('closed permits a later retry, success skips evening, unknown result blocks repetition',async()=>{
  for(const reason of [COMPLETED,'领取结果未知']){
@@ -115,12 +117,14 @@ test('polling ownership releases only after an admitted player returns to the vi
  const wait=[];
  priority.sleep=()=>new Promise(resolve=>wait.push(resolve));
  const tick=()=>new Promise(resolve=>setImmediate(resolve));
- assert.equal(priority.claim('忍战',()=>true),false);
+ let open=true;
+ assert.equal(priority.claim('忍战',()=>open),false);
  await tick();
  assert.equal(priority.claim('忍战',()=>true),true);
  assert.equal(priority.claim('仙界',()=>true),false);
  ui.read=async()=>'busy';
  priority.finish('忍战','entered');
+ open=false;
  wait.shift()();
  await tick();
  assert.equal(priority.owner.label,'忍战');
@@ -137,4 +141,97 @@ test('a stale eligibility check does not interrupt the next daily task',async()=
  await priority.run('押镖',()=>open,()=>assert.fail());
  while(tasks.length)await tasks.shift()();
  assert.deepEqual(log,['wanted','survival']);
+});
+test('manual battle cancellation stops paused and pending daily work even in the village',async()=>{
+ for(const label of ['组织通灵兽','九尾']){
+  const {q,priority,tasks,log}=fixture();
+  q.start();
+  const result=await priority.run(label,()=>true,async alive=>{
+   assert.equal(q.paused,true);
+   priority.cancelBattle();
+   assert.equal(alive(),false);
+   return true;
+  });
+  assert.equal(result,false);
+  while(tasks.length)await tasks.shift()();
+  assert.equal(q.active,false);
+  assert.deepEqual(log,[]);
+ }
+});
+test('losing foreground stops a live escort without clearing its daily reservation',async()=>{
+ const {q,c,priority}=fixture();
+ let reserved,foreground=true,stops=0;
+ priority.live=()=>foreground;
+ q.profile={key:'a',store:{hasCompleted:()=>false}};
+ const b={priority,key:'a',value:escortSettings({autoEscort:true}),escortReserved:d=>reserved===d,recordEscort:d=>{reserved=d;}};
+ c.escort={start(){this.active=true;foreground=false;},stop(){stops++;this.active=false;}};
+ await runEscort(c,b,()=>true,()=>hour(12));
+ assert.equal(stops,1);
+ assert.equal(reserved,q.day());
+ foreground=true;
+ await runEscort(c,b,()=>true,()=>hour(18));
+ assert.equal(stops,1);
+});
+test('failure to load legacy daily preferences does not break activity binding',t=>{
+ const a=new Activities('',()=>false),c={dailyQueue:new DailyQueue({}),fairyActivity:{stop(){}},
+  updateFairyActivity(){},hasAuthenticatedPlayer:()=>true};
+ a.bind(c,'role',null,null,null,{plans:{readProfile(){throw Error('invalid daily plan');}},ui:{},live:()=>true});
+ t.after(()=>a.release(c));
+ assert.equal(a.state(c).value.autoEscort,false);
+ assert.ok(a.state(c).token);
+});
+test('priority always releases its owner if stopping the queue fails',async()=>{
+ const {q,priority}=fixture();
+ q.start();
+ q.stop=async()=>{throw Error('cleanup');};
+ await assert.rejects(priority.run('押镖',()=>true,async()=>false),/cleanup/);
+ assert.equal(priority.owner,null);
+});
+test('foreground loss while waiting for the boundary prevents daily resumption',async()=>{
+ const {q,priority,tasks,log}=fixture();
+ q.start();
+ priority.sleep=async()=>{await tasks.shift()();priority.foreground=()=>false;};
+ await priority.run('押镖',()=>true,()=>assert.fail());
+ assert.equal(q.active,false);
+ assert.deepEqual(log,[]);
+});
+test('a queued trust handoff yields before starting trusteeship again',async()=>{
+ const {q,priority,log,tasks}=fixture();
+ const trust=q.services.trusteeship={active:true,state(){return {active:this.active,summary:'已进入游戏托管'};},
+  async stop(){this.active=false;log.push('stop');},async start(){log.push('trust');}};
+ q.active=true;q.trustAfter=true;q.didRun=true;q.runItems=[];q.index=0;
+ q.schedule(()=>q.waitForTrust(q.epoch));
+ await priority.run('仙界',()=>true,async()=>{assert.equal(trust.active,false);log.push('event');return true;});
+ while(tasks.length)await tasks.shift()();
+ assert.deepEqual(log,['stop','event','trust']);
+});
+test('only a definite non-dispatch releases the escort reservation',async()=>{
+ for(const notDispatched of [true,false]){
+  const {q,c,priority}=fixture();
+  let day;
+  q.profile={key:'a',store:{hasCompleted:()=>false}};
+  const b={priority,key:'a',value:escortSettings({autoEscort:true}),escortReserved:d=>day===d,recordEscort:d=>{day=d;}};
+  c.escort={start(){throw Object.assign(Error('start'),{notDispatched});}};
+  const task=runEscort(c,b,()=>true,()=>hour(12));
+  if(notDispatched)await task;
+  else await assert.rejects(task,/start/);
+  assert.equal(day,notDispatched?null:q.day());
+ }
+});
+test('viewport changing during scene confirmation prevents input',async()=>{
+ const {sceneUI,target}=require('../app/src/main/priority-scene');
+ const data=Buffer.alloc(1440*810*4);
+ function fill(x,y,w,h,colour){
+  for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)data.writeUInt32LE(colour,4*(1440*j+i));
+ }
+ fill(20,467,79,34,0x0066ff);fill(117,467,81,34,0x0066ff);fill(126,474,30,10,0xffffff);
+ assert.deepEqual(target('trust',data),[159,486]);
+ const size={width:1440,height:810};
+ let checks=0;
+ const guest={getZoomFactor:()=>1,executeJavaScript:async()=>++checks===1?{width:720,height:405}:size,
+  capturePage:async()=>({getSize:()=>size,isEmpty:()=>false,resize:()=>({toBitmap:()=>data})}),
+  sendInputEvent:()=>assert.fail('stale coordinates')};
+ const ui=sceneUI({readyContexts:new Set([1]),api:{sendCommand:async()=>({result:{value:'trust'}})}},guest,()=>true);
+ assert.equal(await ui.click('trust',()=>true),false);
+ assert.equal(checks,2);
 });

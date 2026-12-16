@@ -207,7 +207,10 @@ class DailyQueue {
   }catch(e){if(this.active && epoch===this.epoch){this.results[type]='error';this.active=false;this.summary=task.label+'启动失败';this.add(this.summary+'：'+e.message,'error',type);}}
  }
  waitForTrust(epoch){
-  if(!this.active || epoch!==this.epoch)return;const s=this.services.trusteeship.state();
+  if(!this.active || epoch!==this.epoch)return;
+  // Yield the final handoff too. next() will retry trustAfter when the owner releases.
+  if(this.priority?.owner)return this.next(epoch);
+  const s=this.services.trusteeship.state();
   if(s.active || s.stopping){this.schedule(()=>this.waitForTrust(epoch));return;}
   this.active=false;const ok=s.summary==='已进入游戏托管';this.summary=ok?'队列已完成，已进入游戏托管':'任务已结束，进入游戏托管失败';this.add(s.summary,ok?'success':'error');
  }
