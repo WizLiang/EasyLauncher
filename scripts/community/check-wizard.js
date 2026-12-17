@@ -12,6 +12,9 @@ function fail(error) {
 }
 
 record('Starting packaged application');
+// Hosted Windows runners have no dedicated graphics device.
+app.disableHardwareAcceleration();
+app.on('child-process-gone', (_, details) => record(details.type + ' ' + details.reason));
 process.on('uncaughtException', fail);
 process.on('unhandledRejection', fail);
 dialog.showErrorBox = (title, text) => fail(title + ' ' + text);
@@ -19,6 +22,9 @@ setTimeout(() => fail('Timed out waiting for the import wizard'), 40000).unref()
 app.once('browser-window-created', (_, win) => {
   record('Window created');
   const contents = win.webContents;
+  for (const event of ['did-start-loading','did-navigate','dom-ready','unresponsive']) {
+    contents.once(event, () => record(event));
+  }
   contents.on('did-fail-load', (_, code, message) => fail(code + ' ' + message));
   contents.on('render-process-gone', (_, details) => fail(details.reason));
   contents.once('did-finish-load', async () => {
