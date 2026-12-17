@@ -82,6 +82,13 @@ npm run release:prepare -- /path/to/EasyLauncher-1.4.1-x64.zip /path/to/previous
 - 维护者的 PR 同时启用 Codex 代码与安全审查，两项范围均在 Codex 仓库设置中选「团队 PR」。
 - 外部 PR 由维护者先看变更和检查结果，需要时再评论 `@codex review` 或 `@codex security review`。维护者确认问题解决后合并。
 
+### 文档维护
+
+- README 作为项目主页，只保留主要功能、下载入口、简明安装步骤及必要声明。
+- 操作步骤、常见问题、功能限制与实测状态更新到[用户手册](user-guide.md)，安装兼容与回退维护在[社区版说明](community.md)。
+- 版本变更与修复写入 `docs/releases/v版本号.md`；不要把完整更新说明重复放进 README。
+- 新功能建议优先创建 Issue；[开发计划](roadmap.md)仅维护重点事项及跟踪链接。
+
 ### 限时活动适配器
 
 使用 Haxe 4.3.3 运行 `python3 scripts/activity/build.py`，将自编写的 `scripts/activity/EasyBoss.hx` 和生成的 `app/src/main/boss-adapter.json` 一起提交。常规增量构建直接使用已提交的适配器，无需安装 Haxe。
