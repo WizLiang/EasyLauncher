@@ -1,5 +1,9 @@
 EasyLauncher Community · 预览版
 
+请从本仓库的 GitHub 发布页核对整个 ZIP 的 SHA-256 后再解压运行。
+Windows 可在下载目录用 PowerShell 执行 Get-FileHash -Algorithm SHA256 -Path .\EasyLauncher-Community-*.zip
+如果无法核对来源或校验失败，请停止操作。
+
 首次使用
 1. 将便携包完整解压到独立可写目录。请勿覆盖已有安装。
 2. 双击 EasyLauncher.exe，在向导中选择自己已有的安装目录或原版安装包。
@@ -13,7 +17,7 @@ EasyLauncher Community · 预览版
 
 就地升级和回退
 请先退出启动器和托盘，并在本机另行备份安装目录及 data。支持从 v1.4.7 正式补丁或兼容社区版升级。
-将 Update ZIP 内的 CommunityUpdate 文件夹解压到 EasyLauncher.exe 旁，双击其中的 Update.cmd。
+如已有 CommunityUpdate 文件夹，请先移到其他位置。将核对过的 Update ZIP 内的 CommunityUpdate 文件夹解压到 EasyLauncher.exe 旁，双击其中的 Update.cmd。
 如需回退，关闭启动器后运行同一目录中的 Rollback.cmd。仅回退应用程序，不回滚账号或设置。
 请保留 resources/community-backups 以及原有的 app.asar.before-pr6。不要混用 1.4.1 累积补丁。
 

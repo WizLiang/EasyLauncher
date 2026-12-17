@@ -12,12 +12,22 @@ if ($LASTEXITCODE) { throw 'Packaging failed' }
 Expand-Archive -LiteralPath (Get-ChildItem $output -Filter '*-Portable.zip').FullName -DestinationPath $install
 Expand-Archive -LiteralPath (Get-ChildItem $output -Filter '*-Update.zip').FullName -DestinationPath $install
 $exe = Join-Path $install 'EasyLauncher.exe'
-$env:ELECTRON_RUN_AS_NODE = '1'
+Push-Location -LiteralPath $install
 try {
-    & $exe (Join-Path $install 'CommunityUpdate/update.js') | Out-Host
+    # Exercise the entry point shipped to users, including the preflight.
+    $module = Join-Path $install 'CommunityUpdate/lib/runtime-files.js'
+    $original = [System.IO.File]::ReadAllBytes($module)
+    Add-Content -LiteralPath $module -Value ' '
+    $message = cmd.exe /d /c 'CommunityUpdate\Update.cmd < NUL'
+    if ($LASTEXITCODE -eq 0 -or -not ($message -match 'failed verification') -or
+        (Test-Path -LiteralPath 'CommunityUpdate/update-result.txt')) {
+        throw 'Incomplete update files were not rejected before running the updater'
+    }
+    [System.IO.File]::WriteAllBytes($module, $original)
+    cmd.exe /d /c 'CommunityUpdate\Update.cmd < NUL' | Out-Host
     if ($LASTEXITCODE) { throw 'Code-only update failed' }
 } finally {
-    Remove-Item Env:ELECTRON_RUN_AS_NODE
+    Pop-Location
 }
 
 # First launch the unmodified installation exactly as a user would.

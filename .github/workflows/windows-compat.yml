@@ -41,6 +41,8 @@ jobs:
 
   community:
     name: Windows Community packaging and first launch
+    # Only run the packaged desktop application from a branch in this repository.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: windows-2022
     timeout-minutes: 12
     steps:

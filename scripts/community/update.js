@@ -11,6 +11,13 @@ const {manifest,readVerified} = require(shared + 'runtime-files');
 const {importPlan,commitFiles,inspectRuntime} = require(shared + 'runtime-install');
 const {legacyHash} = require(shared + 'runtime-versions');
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const versionPattern = /^(\d{1,8})\.(\d{1,8})\.(\d{1,8})(?:-(alpha|beta|rc)\.(\d{1,8}))?$/;
+
+function versionOrder(version) {
+  const [,major,minor,patch,stage,number] = versionPattern.exec(version);
+  return [Number(major), Number(minor), Number(patch),
+    ['alpha','beta','rc','stable'].indexOf(stage || 'stable'), Number(number || 0)];
+}
 
 function read(file, max = 40*1024*1024) {
   const info = fs.lstatSync(file);
@@ -27,7 +34,7 @@ function identify(bytes) {
   const pos = start + Number(meta.offset);
   const pkg = JSON.parse(bytes.toString('utf8',pos,pos+meta.size));
   if (pkg.name !== 'easylauncher' || pkg.communityLayout !== 1 || pkg.main !== 'main.js' ||
-      !/^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$/.test(pkg.version)) {
+      typeof pkg.version !== 'string' || !versionPattern.test(pkg.version)) {
     throw Error('仅支持 v1.4.7 正式补丁或兼容社区版，其他版本请在新目录解压便携包');
   }
   return pkg.version;
@@ -61,6 +68,19 @@ function externalize(resources, current) {
 function update(root, bundle, rollback = false) {
   const resources = path.join(root,'resources');
   if (!fs.lstatSync(resources).isDirectory()) throw Error('安装目录异常');
+  // Both entry points must acquire the same exclusive directory before
+  // reading the current application or its backups. Never break a live lock.
+  const lock = path.join(resources,'.community-updating');
+  try { fs.mkdirSync(lock); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw Error('已有更新或回退正在运行。若上次操作异常中断，请完全退出启动器和更新工具，删除 resources/.community-updating 空目录后重试。');
+  }
+  try { return install(resources,bundle,rollback); }
+  finally { fs.rmdirSync(lock); }
+}
+
+function install(resources, bundle, rollback) {
   const target = path.join(resources,'app.asar');
   const current = read(target);
   const installed = identify(current);
@@ -85,6 +105,11 @@ function update(root, bundle, rollback = false) {
   const version = identify(next);
   if (version === '1.4.7') throw Error('请使用回退功能恢复旧版');
   if (to === from) return '当前已是该版本，无需重复安装。';
+  const incoming = versionOrder(version), active = versionOrder(installed);
+  const change = incoming.findIndex((part,i) => part !== active[i]);
+  if (change >= 0 && incoming[change] < active[change]) {
+    throw Error('升级包早于已安装版本，请下载新版本或使用 Rollback.cmd 回退。');
+  }
 
   // Write a content-addressed recovery point before changing the application.
   // If interrupted before the final rename, the old application remains intact.

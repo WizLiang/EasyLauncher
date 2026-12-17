@@ -33,6 +33,7 @@ function fixture(t) {
   for (const key of keep) fs.writeFileSync(path.join(root,key),'preserve');
   return {root,bundle,backup,target,prior,next,verify:()=>{
     for (const key of keep) assert.equal(fs.readFileSync(path.join(root,key),'utf8'),'preserve');
+    assert.ok(!fs.existsSync(path.join(resources,'.community-updating')));
     assert.ok(!fs.readdirSync(resources).some(name=>name.includes('.new-')));
   }};
 }
@@ -48,6 +49,46 @@ test('code update is idempotent, reversible and keeps the runtime, original back
   assert.deepEqual(fs.readFileSync(target),prior);
   update(root,bundle);
   assert.deepEqual(fs.readFileSync(target),next);
+  verify();
+});
+
+test('update and rollback use one lock before reading or writing installed files',t => {
+  const {root,bundle,backup,target,prior,verify} = fixture(t);
+  const lock = path.join(root,'resources/.community-updating');
+  fs.mkdirSync(lock);
+  for (const rollback of [true,false]) {
+    assert.throws(()=>update(root,bundle,rollback),/已有更新/);
+    assert.deepEqual(fs.readFileSync(target),prior);
+    assert.ok(!fs.existsSync(backup));
+  }
+  fs.rmdirSync(lock);
+  update(root,bundle);
+  update(root,bundle,true);
+  verify();
+});
+
+test('older updates cannot silently downgrade an installation and failed swaps can be retried', t => {
+  const {root,bundle,target,prior,next,verify} = fixture(t);
+  const rename = fs.renameSync;
+  const interruption = t.mock.method(fs,'renameSync',(from,to)=>{
+    if (to === target) throw Error('interrupted');
+    return rename(from,to);
+  });
+  assert.throws(()=>update(root,bundle),/interrupted/);
+  assert.deepEqual(fs.readFileSync(target),prior);
+  verify();
+  interruption.mock.restore();
+  update(root,bundle);
+  assert.deepEqual(fs.readFileSync(target),next);
+  for (const [installed,older] of [['1.5.0-alpha.10','1.5.0-alpha.2'],['1.5.0','1.5.0-rc.3'],
+    ['1.5.0-beta.1','1.5.0-alpha.5'],['1.10.0','1.9.9']]) {
+    const active = archive(installed), stale = archive(older);
+    fs.writeFileSync(target,active);
+    fs.writeFileSync(path.join(bundle,'application.bin'),stale);
+    fs.writeFileSync(path.join(bundle,'application.sha256'),hash(stale));
+    assert.throws(()=>update(root,bundle),/早于已安装/);
+    assert.deepEqual(fs.readFileSync(target),active);
+  }
   verify();
 });
 

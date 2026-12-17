@@ -20,7 +20,30 @@ def digest(path):
 
 
 def command(path, lines):
-    path.write_bytes(('\r\n'.join(['@echo off', 'setlocal', 'chcp 65001 >nul', *lines]) + '\r\n').encode())
+    path.write_bytes(('\r\n'.join(['@echo off', 'setlocal DisableDelayedExpansion', 'chcp 65001 >nul', *lines]) + '\r\n').encode())
+
+
+def verify_update_files(update, rollback):
+    """Check all files the tool will load, before requiring any of its JS.
+
+    The user checks the outer ZIP against the separately published digest
+    before extraction. This second check guards the extracted files.
+    """
+    names = ['update.js', *('lib/' + name for name in UPDATE_LIB)]
+    if not rollback:
+        names.extend(['application.bin', 'application.sha256'])
+    records = [[name, (update / name).stat().st_size, digest(update / name)] for name in names]
+    entries = json.dumps(records, separators=(',', ':')).replace('"', "'")
+    check = (
+        "process.noAsar=true;"
+        "const fs=require('fs'),crypto=require('crypto');"
+        "if(!fs.lstatSync('lib').isDirectory())process.exit(1);"
+        f"for(const [file,size,sha] of {entries}){{"
+        "const info=fs.lstatSync(file);"
+        "if(!info.isFile()||info.size!==size)process.exit(1);"
+        "if(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')!==sha)process.exit(1);}"
+    )
+    return '"..\\EasyLauncher.exe" -e "' + check + '" >nul 2>&1'
 
 
 def create_update(folder, app):
@@ -34,7 +57,7 @@ def create_update(folder, app):
         shutil.copyfile(ROOT / 'app/src/main' / name, lib / name)
     for action, args in [('Update', ''), ('Rollback', ' --rollback')]:
         command(update / (action + '.cmd'), [
-            'cd /d "%~dp0"',
+            'cd /d "%~dp0" || exit /b 1',
             'if not exist "..\\EasyLauncher.exe" (',
             '  echo Please extract CommunityUpdate beside EasyLauncher.exe.',
             '  pause',
@@ -47,6 +70,13 @@ def create_update(folder, app):
             '  exit /b 1',
             ')',
             'set "ELECTRON_RUN_AS_NODE=1"',
+            'set "NODE_OPTIONS="',
+            verify_update_files(update, action == 'Rollback'),
+            'if not "%ERRORLEVEL%"=="0" (',
+            '  echo Update files failed verification. Re-extract the original verified ZIP.',
+            '  pause',
+            '  exit /b 1',
+            ')',
             '"..\\EasyLauncher.exe" "%~dp0update.js"' + args + ' >"%~dp0update-result.txt" 2>&1',
             'set "RESULT=%ERRORLEVEL%"',
             'type "%~dp0update-result.txt"',
