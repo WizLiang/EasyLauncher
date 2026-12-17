@@ -1,14 +1,16 @@
-EasyLauncher Community · 预览版
+EasyLauncher Community · Windows x64
 
 请从本仓库的 GitHub 发布页核对整个 ZIP 的 SHA-256 后再解压运行。
 Windows 可在下载目录用 PowerShell 执行 Get-FileHash -Algorithm SHA256 -Path .\EasyLauncher-Community-*.zip
 如果无法核对来源或校验失败，请停止操作。
 
 首次使用
-1. 将便携包完整解压到独立可写目录。请勿覆盖已有安装。
-2. 双击 EasyLauncher.exe，在向导中选择自己已有的安装目录或原版安装包。
+1. 将 Portable.zip 完整解压到独立可写目录。请勿覆盖已有安装。
+2. 双击 EasyLauncher.exe。如果从未安装过旧版，点「选择本地文件」，选原版 Windows x64 1.4.1 ZIP，无需先安装或解压它。已有兼容安装时也可以点「选择安装目录」。
 3. 导入完成后程序自动重启一次。新目录不会导入其他版本的账号、设置或登录状态。
 4. 如需补齐可选组件，请完全退出后运行 Import.cmd。
+
+便携包不含 Flash、游戏素材和原版辅助程序。没有可用的来源时无法完成首次导入。请勿使用他人的 data 目录、Update 包或 GitHub 的 Source code 压缩包充当导入源。
 
 兼容来源
 支持原版 Windows x64 1.4.1 ZIP、原版 1.4.1 或正式补丁 1.4.6、1.4.7 的安装目录和社区版外置资源目录。

@@ -73,3 +73,18 @@ test('release dialog shows plain text from newer stable releases only', () => {
   assert.equal(releaseDetails('v1.4.4', '1.4.3').notes, '');
   assert.equal(releaseDetails(JSON.stringify({...data, body:'x'.repeat(3000)}), '1.4.3').notes.length, 2000);
 });
+
+test('the 1.5.0 notice points old clients to the new update entry before the installation section', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const {releaseDetails} = require('../app/src/main/update-check');
+  const body = fs.readFileSync(path.join(__dirname,'../docs/releases/v1.5.0.md'),'utf8');
+  const payload = JSON.stringify({tag_name:'v1.5.0', body, draft:false, prerelease:false});
+  for (const version of ['1.4.6','1.4.7','1.5.0-alpha.1']) {
+    const {latest,notes} = releaseDetails(payload, version);
+    assert.equal(latest, '1.5.0');
+    assert.ok(notes.split('\n')[0].includes('CommunityUpdate\\Update.cmd'));
+    assert.ok(!notes.includes('## 安装'));
+  }
+  assert.equal(releaseDetails(payload,'1.5.0'), null);
+});
