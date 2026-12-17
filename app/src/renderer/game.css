@@ -367,8 +367,9 @@
     #reentry-bar #reentry-now:hover { background:#00578f; }
     #reentry-bar #reentry-later:hover { background:var(--btnHover); border-color:var(--btnBorder); }
     #reentry-bar button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+    .login-safety-region { flex:none; }
     #login-safety-bar:not([hidden]) {
-      display:flex; flex:none; align-items:center; justify-content:center;
+      display:flex; align-items:center; justify-content:center;
       gap:8px; padding:4px 12px; font-size:13px; line-height:20px;
       color:var(--text); background:rgba(232,154,22,.12); border-bottom:1px solid var(--border);
     }
