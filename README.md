@@ -29,7 +29,9 @@
 
 **发布页只提供累积补丁，不含 1.4.1 底包。** 更新前请彻底退出启动器（包括托盘），备份整个 `data` 文件夹。从 v1.4.5 之前的版本升级时，首次进入角色可能需要重新扫码，无需删除账号卡。
 
-**维护与署名**　仓库维护者日常使用 Linux + Wine，社区贡献者会在有空时继续处理 Issue 和 PR。欢迎交流和借鉴。若在其他版本或项目中使用了社区的实现，请注明来源 [WizLiang/EasyLauncher](https://github.com/WizLiang/EasyLauncher)，并尽量附上对应的 PR 或提交链接，方便读者找到原贡献者。
+**维护说明**　仓库维护者日常使用 Linux + Wine，社区贡献者会在有空时继续处理 Issue 和 PR。
+
+**贡献署名**　欢迎交流和借鉴。若在其他版本或项目中使用本社区的实现，请注明来源 [WizLiang/EasyLauncher](https://github.com/WizLiang/EasyLauncher)，并附上对应的 PR 或提交链接，方便读者找到原贡献者。
 
 
 <img src="docs/launcher.png" alt="EasyLauncher 首页展开辅助功能，可设置变速方式、快捷键和自动日常" width="320">
