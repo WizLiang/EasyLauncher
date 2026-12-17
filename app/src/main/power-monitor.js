@@ -1,47 +1,73 @@
 'use strict';
-const { readHud } = require('./power-hud');
-const { weekStart } = require('../shared/weekly-power');
+const { weekStart, valid } = require('../shared/weekly-power');
 
-async function capturePower(guest) {
-  const image = await guest.capturePage({ x:0, y:0, width:340, height:90 });
-  if (image.isEmpty()) return null;
-  const {width,height} = image.getSize();
-  if (width !== 340 || height !== 90) return null;
-  return readHud({ width, height, data:image.toBitmap({ scaleFactor:1 }) });
+// Runs in the authenticated game frame, including inside the QQ hall.
+// Return only the identity and zone needed by the existing #71 role check.
+function sampleMovie() {
+  const movies = [...document.querySelectorAll('object,embed')].filter(m => typeof m.easyCombatPower === 'function');
+  if (movies.length !== 1) return null;
+  const url = new URL(location.href);
+  const zone = url.searchParams.get('sServerID') || url.searchParams.get('zone_id');
+  if (!/^\d{1,8}$/.test(zone || '')) return null;
+  url.search = '?sServerID=' + zone;
+  url.hash = '';
+  const raw = movies[0].easyCombatPower('weekly', '');
+  if (typeof raw !== 'string' || raw.length > 32) return null;
+  const match = /^([oO]?[0-9]+):([0-9]+)$/.exec(raw);
+  return match ? { uin:match[1], url:url.href, power:Number(match[2]) } : null;
 }
 
-// One monitor per authenticated role. A reset invalidates even a pending capture.
-function startPowerMonitor({ guest, eligible, save, capture = capturePower, schedule = setTimeout }) {
-  let stopped = false, timer, candidate = null, hits = 0, week;
+const expression = '(' + sampleMovie.toString() + ')()';
+async function readWeeklyPower(controller, timeoutMs = 5000) {
+  const { readyContexts, api } = controller;
+  if (readyContexts.size !== 1) return null;
+  const [contextId] = readyContexts;
+  let timeout, response;
+  try {
+    response = await Promise.race([
+      api.sendCommand('Runtime.evaluate', {contextId, expression, returnByValue:true}),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(Error('timeout')), timeoutMs); })
+    ]);
+  } finally { clearTimeout(timeout); }
+  if (response?.exceptionDetails) throw Error('Flash evaluation failed');
+  const sample = response?.result?.value;
+  if (!valid(sample?.power) ||
+      controller.readyContexts.size !== 1 || !controller.readyContexts.has(contextId) ||
+      !controller.combatPowerKey(sample.uin, sample.url)) return null;
+  return sample.power;
+}
+
+function startPowerMonitor({ controller, eligible, save, schedule = setTimeout, now = Date.now, timeoutMs = 5000 }) {
+  let stopped = false, timer;
+  const reported = new Set();
   async function poll() {
     if (stopped) return;
+    let phase = '读取';
     try {
-      const start = weekStart();
-      const value = eligible() ? await capture(guest) : null;
-      if (stopped) return;
-      if (!value || !eligible() || weekStart() !== start) {
-        candidate = null; hits = 0;
-      } else {
-        hits = value === candidate && week === start ? hits + 1 : 1;
-        candidate = value;
-        week = start;
-        if (hits === 3) {
-          save(value, week);
-          hits = 0;
-        }
+      if (!eligible()) return;
+      const week = weekStart(now());
+      const value = await readWeeklyPower(controller, timeoutMs);
+      reported.delete(phase);
+      if (!stopped && value !== null && eligible() && weekStart(now()) === week) {
+        phase = '保存';
+        await save(value, week);
+        reported.delete(phase);
       }
     } catch (_) {
-      // A detached view or a failed write must never interfere with login.
-      candidate = null; hits = 0;
+      // Never log raw renderer or persistence errors, which may contain role data.
+      if (!stopped && !reported.has(phase)) {
+        reported.add(phase);
+        controller.log?.('每周最高战力：' + phase + '失败，将自动重试');
+      }
     } finally {
-      if (!stopped) timer = schedule(poll, hits ? 1600 : 15000);
+      if (!stopped) timer = schedule(poll, 1000);
     }
   }
-  timer = schedule(poll, 5000);
+  timer = schedule(poll, 1000);
   return () => { stopped = true; clearTimeout(timer); };
 }
-// Keep only the foreground sampler alive. Cancelling also discards pending
-// captures, so three readings must belong to one continuous foreground visit.
+
+// Keep one sampler across all tabs. A role reset invalidates pending reads.
 function foregroundPower(activeId, start = startPowerMonitor) {
   const roles = new Map();
   let current, stop;
@@ -64,4 +90,4 @@ function foregroundPower(activeId, start = startPowerMonitor) {
   }
   return { bind, sync };
 }
-module.exports = { startPowerMonitor, capturePower, foregroundPower };
+module.exports = { startPowerMonitor, readWeeklyPower, foregroundPower };

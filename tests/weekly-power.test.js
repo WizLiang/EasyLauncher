@@ -3,8 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const power = require('../app/src/shared/weekly-power');
 const { Accounts } = require('../app/src/main/accounts');
-const { readHud } = require('../app/src/main/power-hud');
-const { startPowerMonitor, capturePower } = require('../app/src/main/power-monitor');
+const { startPowerMonitor, readWeeklyPower } = require('../app/src/main/power-monitor');
 
 test('compare weekly peaks across a Beijing Monday, including New Year and gaps', () => {
   const before = Date.parse('2027-01-03T15:59:59.999Z');
@@ -67,64 +66,126 @@ test('cards display peaks only for bound roles with samples', () => {
   assert.doesNotMatch(cards.html([{...sampled,zoneId:''}]),/data-power-id/);
 });
 
-function hud(text, scale = 1) {
-  const width = 340, height = 90, data = Buffer.alloc(width*height*4);
-  function paint(x,y,w,h,green = 0) {
-    for(let i=Math.round(x*scale);i<Math.round((x+w)*scale);i++) {
-      for(let j=Math.round(y*scale);j<Math.round((y+h)*scale);j++) {
-        const pos = (j*width+i)*4;
-        data[pos+2] = 220; data[pos+1] = green;
-      }
-    }
-  }
-  paint(96,56,47,10);
-  paint(305,60,16,14,100);
-  const codes = ['abcdef','', 'abged','abgcd','fgbc','afgcd','afgecd','abc','abcdefg','abcdfg'];
-  const strokes = {a:[3,0,13,3],b:[12,2,5,5],c:[10,8,5,5],d:[1,11,13,3],
-    e:[0,8,5,4],f:[1,2,5,5],g:[2,6,13,3]};
-  [...text].forEach((ch,index) => {
-    const x = 150+21*index;
-    if(ch==='1') paint(x+7,58,5,13);
-    for(const stroke of codes[ch] || '') {
-      const [left,top,w,h] = strokes[stroke];
-      paint(x+left,58+top,w,h);
-    }
-  });
-  return {width,height,data};
+function fixture() {
+  const vm = require('node:vm');
+  const { characterKey } = require('../app/src/main/combat-power-log');
+  const state = {
+    href:'https://game.huoying.qq.com/main.html?zone_id=17&extra=ignored#ignored',
+    raw:'12345678:350000', actions:[], reads:0
+  };
+  const movie = {easyCombatPower(action) { state.actions.push(action); return state.raw; }};
+  state.movies = [movie];
+  state.controller = {
+    readyContexts:new Set([5]),
+    combatPowerKey(uin,url) {
+      state.url=url;
+      return characterKey(uin,url)==='12345678-17区' ? '12345678-17区' : '';
+    },
+    api:{ async sendCommand(method,options) {
+      state.reads++;
+      assert.equal(method,'Runtime.evaluate');
+      assert.equal(options.contextId,5);
+      const value=vm.runInNewContext(options.expression,{
+        URL, location:{href:state.href}, document:{querySelectorAll:()=>state.movies}
+      });
+      await state.afterSample?.();
+      return {result:{value}};
+    }}
+  };
+  return state;
 }
 
-test('reads only a complete number between the HUD markers', async () => {
-  for (const digits of ['123456','789010','998353','1234567','5678']) {
-    assert.equal(readHud(hud(digits)),Number(digits), digits);
-  }
-  assert.equal(readHud(hud('123 56')),null);
-  assert.equal(readHud(hud('998353',.8)),null);
-  const frame = hud('998353');
-  const guest = {capturePage:async rect => {
-    assert.deepEqual(rect,{x:0,y:0,width:340,height:90});
-    return {getSize:()=>frame,toBitmap:()=>frame.data,isEmpty:()=>false};
-  }};
-  assert.equal(await capturePower(guest),998353);
-  frame.data.fill(0);
-  assert.equal(readHud(frame),null);
+test('weekly samples reuse the Flash bridge without starting the gain watcher or reading pixels',async()=>{
+  const f=fixture();
+  assert.equal(await readWeeklyPower(f.controller),350000);
+  assert.deepEqual(f.actions,['weekly']);
+  assert.equal(f.url,'https://game.huoying.qq.com/main.html?sServerID=17');
+  f.raw='12345678:425000';
+  assert.equal(await readWeeklyPower(f.controller),425000);
+  f.movies.push(f.movies[0]);
+  assert.equal(await readWeeklyPower(f.controller),null);
+  f.movies=[];
+  assert.equal(await readWeeklyPower(f.controller),null);
 });
 
-test('three matching foreground samples required and pending capture cannot follow a role reset', async () => {
-  let poll, active = true, read = 123456;
-  const saved = [];
-  const stop = startPowerMonitor({schedule:fn => { poll=fn; }, eligible:()=>active, capture:()=>read,
-    save:value=>saved.push(value)});
-  await poll(); await poll(); active=false; await poll(); active=true;
-  await poll(); read=234567; await poll(); await poll();
-  assert.deepEqual(saved,[]);
+test('ignore missing, invalid, ambiguous or mismatched Flash readings',async()=>{
+  const f=fixture();
+  for(const raw of ['',null,'unknown','12345678:0','12345678:1.2','12345678:1e5','12345678:10000000',
+    '12345678:400000:1','87654321:500000']){
+    f.raw=raw;
+    assert.equal(await readWeeklyPower(f.controller),null);
+  }
+  f.raw='12345678:350000';
+  for(const href of ['https://game.huoying.qq.com/main.html?sServerID=18',
+    'https://example.org/main.html?sServerID=17','https://game.huoying.qq.com/main.html']){
+    f.href=href;
+    assert.equal(await readWeeklyPower(f.controller),null);
+  }
+  f.href='https://game.huoying.qq.com/main.html?sServerID=17';
+  f.controller.readyContexts.add(6);
+  assert.equal(await readWeeklyPower(f.controller),null);
+  f.controller.readyContexts.delete(6);
+  f.afterSample=()=>{f.controller.readyContexts=new Set([6]);};
+  assert.equal(await readWeeklyPower(f.controller),null);
+});
+
+test('first sample is eligible immediately; discard in-flight reads at week, focus and role boundaries',async()=>{
+  const f=fixture(),saved=[];
+  let poll,active=true,now=Date.parse('2027-01-03T15:59:59.999Z');
+  const stop=startPowerMonitor({controller:f.controller,now:()=>now,eligible:()=>active,
+    schedule:fn=>{poll=fn;},save:(value,week)=>saved.push([value,week])});
   await poll();
-  assert.deepEqual(saved,[234567]);
-  await poll(); await poll();
-  let resolve;
-  read = new Promise(done => {resolve=done;});
-  const pending = poll();
-  stop(); resolve(234567); await pending;
-  assert.deepEqual(saved,[234567]);
+  assert.deepEqual(saved,[[350000,'2026-12-28']]);
+  f.afterSample=()=>{now++;};
+  await poll();
+  f.afterSample=null;
+  await poll();
+  assert.deepEqual(saved,[[350000,'2026-12-28'],[350000,'2027-01-04']]);
+  f.afterSample=()=>{active=false;};
+  await poll();
+  await poll();
+  assert.equal(f.reads,4);
+  active=true;
+  f.afterSample=stop;
+  await poll();
+  await poll();
+  assert.equal(f.reads,5);
+  assert.equal(saved.length,2);
+});
+
+test('unavailable Flash, transient failures and missing battle samples never erase a saved peak',async()=>{
+  const f=fixture();
+  let poll,fail=true,peak=null;
+  const stop=startPowerMonitor({controller:f.controller,eligible:()=>true,schedule:fn=>{poll=fn;},
+    save:value=>{
+      if(fail){fail=false;throw Error('disk full');}
+      peak=power.record(peak,value);
+    }});
+  await poll();
+  assert.equal(peak,null);
+  await poll();
+  assert.equal(peak.peak,350000);
+  f.afterSample=()=>{throw Error('frame detached');};
+  await poll();
+  f.afterSample=null;
+  f.raw='';
+  await poll();
+  f.raw='12345678:320000';
+  await poll();
+  assert.equal(peak.peak,350000);
+  f.raw='12345678:500000';
+  await poll();
+  assert.equal(peak.peak,500000);
+  stop();
+});
+
+test('the packaged #71 bridge matches the checked-in weekly reader',()=>{
+  const source=require('node:fs').readFileSync(require.resolve('../scripts/combat-power/EasyCombatPower.as'),'utf8');
+  const built=require('../app/src/main/combat-power-bridge.json');
+  const hash=text=>require('node:crypto').createHash('sha256').update(text).digest('hex');
+  assert.ok([hash(source),hash(source.replace(/\r?\n/g,'\r\n'))].includes(built.source));
+  const bytes=Buffer.from(built.abc,'base64');
+  for(const name of ['easyCombatPower','weekly','battlePower','isBattling'])assert.ok(bytes.includes(name));
 });
 
 test('40 background roles use at most one sampler, with clean stop, hot toggle and role replacement',()=>{
@@ -145,4 +206,45 @@ test('40 background roles use at most one sampler, with clean stop, hot toggle a
   id=null;power.sync();
   id=30;power.sync();last();
   assert.deepEqual(events,[7,-7,30,-30,30,-30,30,-30]);
+});
+
+test('prefixed UIN passes the same role check, mismatches and invalid prefixes fail',async()=>{
+ const f=fixture();
+ for(const prefix of ['o','O00']){
+  f.raw=prefix+'12345678:410000';
+  assert.equal(await readWeeklyPower(f.controller),410000);
+ }
+ for(const raw of ['o87654321:410000','oo12345678:410000']){
+  f.raw=raw;
+  assert.equal(await readWeeklyPower(f.controller),null);
+ }
+});
+test('timeout discards late results, logs once per failure streak and keeps polling',async()=>{
+ const f=fixture(),logs=[],saved=[];
+ let poll,release;
+ f.controller.log=m=>logs.push(m);
+ f.afterSample=()=>new Promise(resolve=>{release=resolve;});
+ const stop=startPowerMonitor({controller:f.controller,eligible:()=>true,timeoutMs:10,
+  schedule:fn=>{poll=fn;},save:v=>saved.push(v)});
+ await poll();
+ release();
+ f.afterSample=()=>{throw Error('sensitive');};
+ await poll();
+ assert.equal(logs.length,1);
+ assert.match(logs[0],/读取失败/);
+ f.afterSample=null;
+ await poll();
+ assert.deepEqual(saved,[350000]);
+ stop();
+});
+test('write errors are reported without exception details and sampling recovers',async()=>{
+ const f=fixture(),logs=[];
+ let poll,count=0;
+ f.controller.log=m=>logs.push(m);
+ const stop=startPowerMonitor({controller:f.controller,eligible:()=>true,
+  schedule:fn=>{poll=fn;},save:async()=>{if(++count!==3)throw Error('sensitive');}});
+ for(let i=0;i<4;i++)await poll();
+ stop();
+ assert.equal(logs.length,2);
+ for(const log of logs){assert.match(log,/保存失败/);assert.doesNotMatch(log,/sensitive/);}
 });

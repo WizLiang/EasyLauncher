@@ -1294,7 +1294,7 @@
     function showWeeklyPower(card) {
       const sample = window.EasyWeeklyPower.current(card?.weeklyPower);
       if (!sample) return;
-      const message = (card.zoneName || card.zoneId + '区') + ' · 自动识别记录\n' +
+      const message = (card.zoneName || card.zoneId + '区') + ' · 每周战力记录\n' +
         '本周最高 ' + (sample.peak || '未记录') + '，上周最高 ' + (sample.previous || '未记录') +
         '\n清除这两周的记录？开启自动记录时会继续采样。';
       if (window.confirm(message)) {

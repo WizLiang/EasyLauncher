@@ -1,85 +1,82 @@
 'use strict';
 
-// Normalized 16:9 game viewport, excluding the toolbar. Require positive
-// screen evidence even when the activity model supplies an attempt count.
-function recognize({width,height,data},remaining){
- if(width!==1440||height!==810||data.length!==width*height*4)return 'unknown';
- function count(x,y,w,h,test){
-  let n=0;
-  for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++){
-   const k=4*(width*j+i);
-   if(test(data[k+2],data[k+1],data[k]))n++;
-  }
-  return n;
- }
- const gold=(r,g,b)=>r>150&&g>110&&b<r-42;
- const red=(r,g,b)=>r>135&&g<85&&b<85;
- const white=(r,g,b)=>Math.min(r,g,b)>185&&Math.max(r,g,b)-Math.min(r,g,b)<35;
- const blue=(r,g,b)=>b>100&&b>r+55&&g>60;
- const ink=(r,g,b)=>Math.abs(r-28)<10&&Math.abs(g-37)<10&&Math.abs(b-51)<10;
- if(count(704,295,233,69,ink)>9500&&count(707,295,231,69,white)>1300&&
-    count(870,492,99,34,blue)>1350&&count(965,272,36,36,red)>155)return 'reward';
- if(count(500,724,437,70,blue)>5500&&count(1295,745,69,55,blue)>330&&count(1339,746,24,51,white)>175){
-  const panel=count(1138,639,194,51,ink);
-  if(panel>8200&&count(1151,646,181,43,white)>900&&count(1170,697,52,25,blue)>560&&
-     count(1261,697,54,25,blue)>530)return 'confirm';
-  return panel<1000?'fight':'unknown';
- }
- if(count(882,46,110,49,gold)<1100||count(999,42,127,30,red)<350)return 'unknown';
- if([0,1,2].includes(remaining))return 'map'+remaining;
- if(count(1002,77,20,16,red)!==41)return 'unknown';
- const digit=count(993,78,9,14,red);
- if(digit===32&&count(994,82,2,6,red)>=10)return 'map0';
- if(digit===28&&count(997,81,1,8,red)===8)return 'map1';
- if(digit===21&&count(994,82,2,6,red)<=2)return 'map2';
- return 'unknown';
-}
-const targets={enter:[682,64],fight:[1329,770],confirm:[1197,709],reward:[917,510]};
+const controlReasons=new Map([
+ ['retreat-dialog','九尾撤退按钮上有游戏弹窗，请手动核对战斗状态'],
+ ['portrait-dialog','通灵兽头像上有游戏弹窗，请关闭后重试'],
+ ['no-retreat','已进入战斗，未识别到撤退按钮'],['no-confirm','已看到撤退提示，未找到确认按钮'],
+ ['no-label','未找到剩余攻击次数文字'],['no-count','未读到剩余次数数字'],['no-timer','未找到副本倒计时'],
+ ['no-title','未确认通灵兽名称'],['no-portrait','未找到可点击的通灵兽头像'],['hud-multiple','面板上出现多个候选控件'],
+ ['stage-limit','活动界面元素过多'],['covered','游戏内按钮被遮挡或不可点击'],
+ ['page-covered','游戏网页上有遮挡，请关闭浮层'],['outside','按钮不在可见游戏区域内'],['aspect','游戏画布与显示区域比例不一致'],
+ ['frame','无法确认游戏内页位置'],['control-error','读取游戏控件失败']
+]);
+
 async function autoBattle({kind,read,frame,check,click,notify,sleep,now}){
  if(!['beast','fox'].includes(kind))throw Error('活动无效');
  const initial=await read();
  const beast=kind==='beast';
  const matches=(s,battle)=>s.contextId===initial.contextId&&s.scene===initial.scene&&
   s.battling===battle&&s.fighting===battle;
- let type;
- async function observe(){
-  check();
-  const s=await read();
-  if(s.contextId!==initial.contextId||s.scene!==initial.scene)throw Error('活动地图已变化，已停止');
-  if(s.fighting&&type!==undefined&&type!==s.type)throw Error('战斗类型已变化，已停止');
-  const view=await frame();
-  check();
-  const battle=view==='fight'||view==='confirm';
-  if(!matches(s,battle))return 'unknown';
-  if(battle){
-   if(!Number.isInteger(s.type)||s.type<=0) return 'unknown';
-   type=s.type;
+ let type,target;
+ function failed(fallback){
+  throw Error((controlReasons.get(target?.reason)||fallback)+'，已重试 2 次，已停止');
+ }
+ // Retry observations only. Every new sample must still belong to this battle.
+ async function observe(required){
+  for(let attempt=0;attempt<=2;attempt++){
+   if(attempt)await sleep(400);
+   check();
+   const s=await read();
+   if(s.contextId!==initial.contextId||s.scene!==initial.scene)throw Error('活动地图已变化，已停止');
+   if(s.fighting&&type!==undefined&&type!==s.type)throw Error('战斗类型已变化，已停止');
+   if(required&&!matches(s,required==='fight'||required==='confirm'))throw Error('战斗状态变化，未点击');
+   target=await frame();
+   check();
+   const view=target?.view||'unknown';
+   if(required&&view==='unknown')continue;
+   if(required&&view!==required)throw Error('画面已变化，未点击');
+   const battle=view==='fight'||view==='confirm';
+   if(!matches(s,battle))return 'unknown';
+   if(battle){
+    if(!Number.isInteger(s.type)||s.type<=0)return 'unknown';
+    type=s.type;
+   }
+   return view;
   }
-  return view;
+  failed('无法重新确认活动控件');
  }
  async function waitFor(expected,ms,hold=180){
   const end=now()+ms;
-  let previous,since,started=false;
-  while(now()<end){
-   const view=await observe();
-   if(expected.includes('fight')){
-    if(view==='fight')started=true;
-    else if(started)throw Error('战斗中断或画面变化，已停止');
-   }
+  let previous,since,started=false,retries=0;
+  for(;;){
+   const view=await observe(started?'fight':null);
+   if(expected.includes('fight')&&view==='fight')started=true;
    if(view!==previous){previous=view;since=now();}
    if(expected.includes(view)&&now()-since>=hold)return view;
-   await sleep(220);
+   // Give a late first sighting its full stability interval, including the 3s battle hold.
+   if(now()>=end&&!expected.includes(view)){
+    if(retries===2)break;
+    retries++;
+    await sleep(400);
+   }else await sleep(220);
   }
-  const stage={fight:'开战',confirm:'撤退提示',reward:'通灵兽奖励'};
-  throw Error('无法确认'+(stage[expected[0]]||'剩余攻击次数')+'，已停止，请核对游戏画面');
+  const stage={fight:'开战或撤退按钮',confirm:'撤退提示',reward:'通灵兽奖励'};
+  failed('无法确认'+(stage[expected[0]]||'剩余攻击次数'));
  }
- async function press(view,button){
-  if(await observe()!==view)throw Error('画面已变化，未点击');
+ async function press(view){
+  const previous=target;
+  for(let i=0;i<2;i++){
+   if(await observe(view)!==view)throw Error('画面已变化，未点击');
+   if(['x','y','width','height'].some(k=>target[k]!==previous[k]))throw Error('活动控件位置已变化，未点击');
+  }
+  // frame() crosses the Flash boundary. The fight can finish during its last sample.
   const current=await read();
-  check();
   const battle=view==='fight'||view==='confirm';
-  if(!matches(current,battle)||(battle&&type!==current.type))throw Error('战斗状态变化，未点击');
-  click(...targets[button]);
+  if(!matches(current,battle)||(battle&&current.type!==type))throw Error('战斗状态变化，未点击');
+  const {x,y,width,height}=target;
+  if(![x,y,width,height].every(Number.isFinite)||x<=0||y<=0||x>=width||y>=height)throw Error('活动控件位置无效，未点击');
+  check();
+  click(x,y,width,height);
  }
  let left=1;
  if(beast){
@@ -90,26 +87,20 @@ async function autoBattle({kind,read,frame,check,click,notify,sleep,now}){
  while(left>0){
   if(beast){
    notify('通灵兽剩余 '+left+' 次，准备点击头像');
-   await press('map'+left,'enter');
+   await press('map'+left);
+   notify('已点击通灵兽头像，等待开战');
   }else notify('等待九尾原生自动战斗，请保持当前活动在前台');
   await waitFor(['fight'],45000,3000);
   notify('已检测到持续战斗 3 秒，正在核对撤退提示');
-  await press('fight','fight');
+  await press('fight');
   await waitFor(['confirm'],5500);
-  await press('confirm','confirm');
+  await press('confirm');
   if(!beast)return '已点击撤退确认，请在游戏内核对九尾奖励';
   await waitFor(['reward'],16000);
-  await press('reward','reward');
+  await press('reward');
   left--;
   await waitFor(['map'+left],9000);
  }
  return '已确认通灵兽奖励，剩余攻击次数为 0';
 }
-async function capture(guest,remaining){
- const image=await guest.capturePage();
- const size=image.getSize();
- if(image.isEmpty()||size.width<720||size.height<405||Math.abs(size.width/size.height-16/9)>.01)return 'unknown';
- const normalized=size.width===1440&&size.height===810?image:image.resize({width:1440,height:810,quality:'best'});
- return recognize({width:1440,height:810,data:normalized.toBitmap({scaleFactor:1})},remaining);
-}
-module.exports={autoBattle,capture,recognize};
+module.exports={autoBattle};

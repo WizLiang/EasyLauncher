@@ -50,6 +50,17 @@ package {
         }
 
         private static function run(action:String, data:String = ""):String {
+            // Weekly peaks also need the initial value and unchanged values after
+            // Monday rollover. Do not start, reset or probe the session ledger here.
+            if (action == "weekly") {
+                try {
+                    var self:Object = player();
+                    if (!self || self.isBattling) return "";
+                    var power:Number = reading(self, true);
+                    if (!isFinite(power) || power <= 0 || power != Math.floor(power)) return "";
+                    return String(self.uin) + ":" + String(power);
+                } catch (error:Error) { return ""; }
+            }
             if (action == "watch") return start();
             if (action == "stop") { stop(); return "ok"; }
             if (action == "reset") { resetLedger(); return "ok"; }
@@ -150,18 +161,21 @@ package {
                 ',"day":' + day + ',"time":"' + clock() + '"}');
         }
 
-        private static function reading(self:Object):Number {
-            if (powerField) {
+        private static function reading(self:Object, weekly:Boolean = false):Number {
+            if (!weekly && powerField) {
                 var cached:Number = amount(read(self, powerField));
                 if (!isNaN(cached) && cached > 0) return cached;
             }
             for each (var name:String in FIELDS) {
                 var value:Number = amount(read(self, name));
-                if (!isNaN(value) && value > 0) { powerField = name; return value; }
+                if (isFinite(value) && value > 0) {
+                    if (!weekly) powerField = name;
+                    return value;
+                }
             }
             // A wrong guess is reported once with every numeric member so the field can
             // be corrected instead of silently showing a wrong total.
-            if (!probed) { probed = true; probe(self); }
+            if (!weekly && !probed) { probed = true; probe(self); }
             return NaN;
         }
 

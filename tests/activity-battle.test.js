@@ -1,35 +1,49 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {autoBattle,recognize}=require('../app/src/main/activity-battle');
-function simulation({kind='beast',left=2,freeze,change,stop}={}){
+const {autoBattle}=require('../app/src/main/activity-battle');
+function simulation({kind='beast',left=2,freeze,change,stop,modify,mutate,delayed=false}={}){
  let time=0,view=kind==='fox'?'fight':'map'+left;
- const clicks=[];
+ const clicks=[],receipts=[];
+ let pending=false;
+ let index=0;
+ const controls={map1:[313,55],map2:[313,55],fight:[855,612],confirm:[701,523],reward:[441,455]};
  const api={kind,notify(){},now:()=>time,sleep:async ms=>{time+=ms;},
   check(){if(stop&&time>=stop)throw Error('已停止');},
   async read(){
    const fight=['fight','confirm'].includes(view);
-   return {battling:fight,fighting:fight,type:7,scene:change&&time>=change?4:3,contextId:9};
+   const state={battling:fight,fighting:fight,type:7,scene:change&&time>=change?4:3,contextId:9};
+   return mutate?mutate(state,index,view):state;
   },
-  frame:async()=>view,
+  frame:async()=>{
+   if(pending){
+    pending=false;
+    receipts.push([left,clicks.length]);
+    return {view:'reward',x:441,y:455,width:950,height:700};
+   }
+   const [x,y]=controls[view]||[];
+   const point={view,x,y,width:950,height:700};
+   return modify?modify(point,++index):point;
+  },
   click(x,y){
    clicks.push([x,y,time]);
    if(view===freeze)return;
    if(view.startsWith('map'))view='fight';
    else if(view==='fight')view='confirm';
    else if(view==='confirm')view='reward';
-   else if(view==='reward')view='map'+(--left);
+   else if(view==='reward'){view='map'+(--left);pending=delayed;}
   }};
- return {clicks,run:()=>autoBattle(api)};
+ return {clicks,receipts,run:()=>autoBattle(api)};
 }
 test('beast uses only remaining attempts after verifying each receipt and reduced count',async()=>{
  for(const left of [0,1,2]){
-  const f=simulation({left});
+  const f=simulation({left,delayed:true});
   await f.run();
   assert.equal(f.clicks.length,left*4);
+  assert.deepEqual(f.receipts,Array.from({length:left},(_,i)=>[left-i-1,4*(i+1)]));
   for(let i=0;i<left;i++){
    const attempt=f.clicks.slice(4*i,4*i+4);
-   assert.deepEqual(attempt.map(([x,y])=>[x,y]),[[682,64],[1329,770],[1197,709],[917,510]]);
+   assert.deepEqual(attempt.map(([x,y])=>[x,y]),[[313,55],[855,612],[701,523],[441,455]]);
    assert.ok(attempt[1][2]-attempt[0][2]>=3000);
   }
  }
@@ -44,10 +58,87 @@ test('timeout, missing confirmation, stale reward, scene change or cancellation 
 test('native fox only retreats and confirms once after 3s, never clicks a reward or boss',async()=>{
  const f=simulation({kind:'fox'});
  await f.run();
- assert.deepEqual(f.clicks.map(a=>a.slice(0,2)),[[1329,770],[1197,709]]);
+ assert.deepEqual(f.clicks.map(a=>a.slice(0,2)),[[855,612],[701,523]]);
  assert.ok(f.clicks[0][2]>=3000);
 });
-test('unknown images never authorize an action or indicate an activity',async()=>{
- const blank={width:1440,height:810,data:Buffer.alloc(1440*810*4)};
- assert.equal(recognize(blank),'unknown');
+test('unknown, hidden, moved or out-of-bounds controls never authorize an input',async()=>{
+ for(const modify of [()=>null,p=>({...p,x:NaN}),p=>({...p,y:p.height}),
+  (p,i)=>i>=4?null:p,(p,i)=>i===4?{...p,x:p.x+9}:p,(p,i)=>i===3?{...p,width:800}:p]){
+  const f=simulation({modify});
+  await assert.rejects(f.run());
+  assert.deepEqual(f.clicks,[]);
+ }
+});
+
+test('missing portrait and missing attempts give distinct diagnostics without clicking',async()=>{
+ for(const [reason,message] of [['no-portrait',/头像/],['no-count',/次数数字/],['frame',/内页位置/],['covered',/遮挡/]]){
+  const f=simulation({modify:()=>({view:'unknown',reason})});
+  await assert.rejects(f.run(),message);
+  assert.deepEqual(f.clicks,[]);
+ }
+});
+
+test('both activities survive two missed retreat samples and never double-click',async()=>{
+ for(const kind of ['fox','beast']){
+  let samples=0;
+  const f=simulation({kind,left:1,modify(p){
+   if(p.view==='fight'&&[2,3].includes(++samples))return {view:'unknown',reason:'no-retreat'};
+   return p;
+  }});
+  await f.run();
+  assert.equal(f.clicks.length,kind==='fox'?2:4);
+  assert.equal(f.clicks.filter(([x])=>x===855).length,1);
+  assert.ok(f.clicks.find(([x])=>x===855)[2]>=3000);
+ }
+});
+test('third consecutive loss stops, and a scene change during a retry stops immediately',async()=>{
+ for(const change of [undefined,500]){
+  let samples=0;
+  const f=simulation({kind:'fox',change,modify(p){
+   return ++samples===1?p:{view:'unknown',reason:'no-retreat'};
+  }});
+  await assert.rejects(f.run(),change?/地图已变化/:/撤退按钮.*重试 2 次/);
+  assert.equal(samples,change?2:4);
+  assert.deepEqual(f.clicks,[]);
+ }
+});
+test('two misses immediately before a click recheck the original control without repeating input',async()=>{
+ const samples=[];
+ const f=simulation({left:1,modify(p,i){
+  if(p.view==='map1')samples.push(i);
+  return [4,5].includes(i)?null:{...p,x:p.x+7};
+ }});
+ await f.run();
+ assert.deepEqual(samples,[1,2,3,4,5,6]);
+ assert.deepEqual(f.clicks[0].slice(0,2),[320,55]);
+ assert.equal(f.clicks.length,4);
+});
+
+test('a dialog appearing before the portrait click stops entry; an unresponsive portrait is never clicked twice',async()=>{
+ const blocked=simulation({left:1,modify:(point,i)=>i>=3?{view:'unknown',reason:'portrait-dialog'}:point});
+ await assert.rejects(blocked.run(),/游戏弹窗/);
+ assert.deepEqual(blocked.clicks,[]);
+ const stalled=simulation({left:1,freeze:'map1'});
+ await assert.rejects(stalled.run(),/开战/);
+ assert.equal(stalled.clicks.length,1);
+});
+
+test('fox dialog blocks retreat during final checks, with no second attempt or reward click',async()=>{
+ let held=false;
+ const f=simulation({kind:'fox',modify:(point,i)=>{
+  if(i>=16)held=true;
+  return held?{view:'unknown',reason:'retreat-dialog'}:point;
+ }});
+ await assert.rejects(f.run(),/九尾撤退按钮上有游戏弹窗/);
+ assert.deepEqual(f.clicks,[]);
+});
+test('state changes during the final control sample cancel the click',async()=>{
+ for(const delta of [{scene:4},{contextId:8},{type:9},{fighting:false},{battling:false}]){
+  let frames=0;
+  const f=simulation({kind:'fox',modify(p){frames++;return p;},
+   mutate(s){return frames===17?{...s,...delta}:s;}});
+  await assert.rejects(f.run(),/变化/);
+  assert.equal(frames,17);
+  assert.deepEqual(f.clicks,[]);
+ }
 });

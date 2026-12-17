@@ -38,7 +38,7 @@
     return prefix + (delta === 0 ? ' · 持平' : ' · +' + delta);
   }
 
-  const api = { weekStart, current, record, label };
+  const api = { weekStart, valid, current, record, label };
   if (typeof module !== 'undefined') module.exports = api;
   else window.EasyWeeklyPower = api;
 })();
