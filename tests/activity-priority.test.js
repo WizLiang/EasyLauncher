@@ -51,6 +51,18 @@ function fixture(){
  const priority=new ActivityPriority(c,ui,()=>true,async()=>{if(tasks.length)await tasks.shift()();});
  return {q,log,tasks,c,priority,ui};
 }
+test('busy transport permits only a verified in-map fox job, with a fresh eligibility check',async()=>{
+ for(const [label,inside,switchRole,expected] of [
+  ['九尾',true,false,true],['九尾',false,false,false],['九尾',true,true,false],['组织通灵兽',true,false,false]
+ ]){
+  const {priority,ui}=fixture();
+  let active=true,ran=false;
+  ui.read=async()=>'busy';
+  ui.insideFox=async()=>{if(switchRole)active=false;return inside;};
+  await priority.run(label,()=>active,async()=>{ran=true;return false;});
+  assert.equal(ran,expected);
+ }
+});
 test('a pending activity pauses only at next(), retains the cursor and resumes once',async()=>{
  const {q,log,tasks,priority}=fixture();
  q.start();

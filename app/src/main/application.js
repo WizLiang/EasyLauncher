@@ -660,9 +660,12 @@ function start({ app, paths, settings, resource }) {
           if(!valid())throw Error('角色或配置已变化');
           activities.reserveCapture(binding,scheduled);
         }:undefined;
-        const result=await rounds.run({reserve,guest,controller,binding,service,valid,action,kind,notify,retreat:options.retreat===true});
+        // A skipped entry must not hold the activity queue for a 30-minute map exit.
+        let entered=false;
+        const result=await rounds.run({reserve,guest,controller,binding,service,valid,action,kind,notify,
+          retreat:options.retreat===true,onEntered:()=>{entered=true;}});
         notify(result);
-        return true;
+        return action!=='auto'||entered;
       }catch(error){notify(error.message);return false;}
       finally{win.removeListener('resize',cancelBattle);}
   }

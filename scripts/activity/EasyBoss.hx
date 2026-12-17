@@ -15,13 +15,14 @@ import flash.system.ApplicationDomain;
   return d.hasDefinition(name) ? d.getDefinition(name) : null;
  }
 
- // Only return a verified control points, never stage text or a callable object.
+ // Only return verified control points, never stage text or a callable object.
  static function controls(stage:flash.display.Stage,beast:Bool,battle:Bool):String {
   if(stage==null || stage.stageWidth<=0 || stage.stageHeight<=0) return "unknown";
   var todo:Array<DisplayObject>=[stage];
   var visited=0;
   var left=-1;
   var hud:DisplayObject=null;
+  var autoLabel:DisplayObject=null;
   var digits:Array<TextField>=[];
   var titles:Array<DisplayObject>=[];
   var timers:Array<DisplayObject>=[];
@@ -55,6 +56,19 @@ import flash.system.ApplicationDomain;
     if(text=="0/2" || text=="1/2" || text=="2/2") digits.push(field);
     if(text.indexOf("副本剩余时间")==0) timers.push(node);
     if(text=="万蛇" || text=="蛞蝓" || text=="蛤蟆吉" || text=="蛤蟆文太" || text=="巨蛇") titles.push(node);
+   }
+   if(!beast && !battle && field!=null) {
+    text=untyped text.split("　").join("").split("：").join(":");
+    if(text=="自动战斗") {
+     if(autoLabel!=null) return "hud-multiple";
+     autoLabel=node;
+    }
+    if(text=="剩余次数" || text.indexOf("剩余次数:")==0) {
+     if(hud!=null) return "hud-multiple";
+     hud=node;
+     for(i in 0...3) if(text=="剩余次数:"+i) left=i;
+    }
+    if(text=="0" || text=="1" || text=="2") digits.push(field);
    }
    if(battle && field!=null) {
     text=untyped text.split("\r").join("").split("\n").join("").split("　").join("");
@@ -236,6 +250,46 @@ import flash.system.ApplicationDomain;
    if(left==0) return "map0";
    view="map"+left;
    target=enter;
+  } else {
+   if(hud==null) return "no-fox-count";
+   var row=hud.getBounds(stage);
+   var unit=row.height;
+   if(unit<=0 || row.y<0 || row.y>stage.stageHeight*.6) return "no-fox-count";
+   if(left<0) {
+    for(digit in digits) {
+     var number=digit.getBounds(stage);
+     if(number.x<row.x || number.x>row.x+row.width+unit*2 ||
+        Math.abs(number.y+number.height/2-row.y-unit/2)>unit*.6) continue;
+     if(left>=0) return "hud-multiple";
+     var value:String=untyped digit.text.split(" ").join("");
+     left=value.charCodeAt(0)-48;
+    }
+   }
+   if(left<0) return "no-fox-count";
+   if(left==0) return "fox0";
+   if(autoLabel==null) return "no-auto";
+   var label=autoLabel.getBounds(stage);
+   if(label.x>=row.x || row.x-label.x>unit*10 ||
+      Math.abs(label.y+label.height/2-row.y-unit/2)>unit*.65) return "no-auto";
+   // Some skins include the caption in the checkbox, others use a separate square.
+   // Match only an enabled switch in the same HUD row. Never guess a frame number.
+   for(candidate in clickable) {
+    if(untyped __in__("enabled",candidate) && untyped candidate.enabled==false) continue;
+    var rect=candidate.getBounds(stage);
+    var center=rect.y+rect.height/2;
+    if(rect.width<unit*.5 || rect.width>unit*8 || rect.height<unit*.5 || rect.height>unit*3 ||
+       Math.abs(center-label.y-label.height/2)>unit*.65 ||
+       rect.x>=label.x || label.x-rect.x>unit*3 || rect.x+rect.width>row.x+unit*.5) continue;
+    var section=candidate.parent;
+    while(section!=null && section!=stage && !(section.contains(autoLabel) && section.contains(hud))) section=section.parent;
+    if(section==null || section==stage) continue;
+    var selection=checked(candidate);
+    if(selection<0) continue;
+    if(target!=null) return "hud-multiple";
+    target=candidate;
+    view=(selection==1 ? "foxOn" : "foxOff")+left;
+   }
+   if(target==null) return "auto-unknown";
   }
   if(target==null) return view=="confirm" ? "no-confirm" : "unknown";
   var box=target.getBounds(stage);
@@ -244,11 +298,13 @@ import flash.system.ApplicationDomain;
   var foxRetreat=!beast && battle && view=="fight";
   // Portrait and fox artwork use only the verified center. Ignore passive
   // decoration, but never click through a different interactive receiver.
-  var centerOnly=view=="map1" || view=="map2" || foxRetreat;
+  var foxToggle=!beast && !battle;
+  var centerOnly=view=="map1" || view=="map2" || foxRetreat || foxToggle;
   var offsets=[0,0,-1,0,1,0,0,-1,0,1];
   var points="";
   for(i in 0...(centerOnly ? 1 : 5)) {
    point.x=box.x+box.width*(.5+offsets[i*2]*.23);
+   if(foxToggle) point.x=box.x+Math.min(box.width,box.height)/2;
    point.y=box.y+box.height*(.5+offsets[i*2+1]*.23);
    if(point.x<=0 || point.y<=0 || point.x>=stage.stageWidth || point.y>=stage.stageHeight) continue;
    var hits=stage.getObjectsUnderPoint(point);
@@ -276,7 +332,7 @@ import flash.system.ApplicationDomain;
      cursor=cursor.parent;
     }
     if(hidden) continue;
-    if(modal && !inTarget) return foxRetreat ? "retreat-dialog" : "portrait-dialog";
+    if(modal && !inTarget) return foxToggle ? "auto-dialog" : foxRetreat ? "retreat-dialog" : "portrait-dialog";
     if(receiver==null || !receiver.mouseEnabled) continue;
     if(inTarget) {
      if(points!="") points+=";";
@@ -287,6 +343,21 @@ import flash.system.ApplicationDomain;
   }
   if(points=="") return "covered";
   return view+":"+stage.stageWidth+":"+stage.stageHeight+";"+points;
+ }
+ static function checked(button:DisplayObject):Int {
+  var found=-1;
+  for(key in ["selected","checked","isSelected","isChecked"]) {
+   if(!untyped __in__(key,button)) continue;
+   var value:Dynamic=untyped button[key];
+   if(untyped __typeof__(value)!="boolean") continue;
+   var state=value ? 1 : 0;
+   if(found>=0 && found!=state) return -1;
+   found=state;
+  }
+  return found;
+ }
+ static function foxScene(name:String):Bool {
+  return name=="九尾入侵" || name=="九尾入侵的木叶";
  }
  static function run(kind:String,action:String):String {
   if(kind!="beast" && kind!="fox") return "invalid";
@@ -302,13 +373,9 @@ import flash.system.ApplicationDomain;
    var name:String=scenes.getSceneInfo(id).name;
    var beast=kind=="beast";
    var inside=beast ? (name.indexOf("抓捕")>=0 && (name.indexOf("万蛇")>=0 || name.indexOf("蛞蝓")>=0 ||
-    name.indexOf("蛤蟆")>=0 || name.indexOf("巨蛇")>=0 || name.indexOf("通灵兽")>=0)) : name=="九尾入侵";
-   if(inside && !beast) {
-    var wb=lookup("worldBoss.model.WBModel");
-    if(wb==null) return "missing";
-    var phase:Int=wb.getInstance().state;
-    if(phase!=1 && phase!=2) return "closed";
-   }
+    name.indexOf("蛤蟆")>=0 || name.indexOf("巨蛇")>=0 || name.indexOf("通灵兽")>=0)) : foxScene(name);
+   // The official map can already be loaded during preparation while WBModel is stale.
+   // Entry from outside still requires an open event. Actions inside verify the HUD.
    if(inside) {
     if(action=="controls") {
      var layer=lookup("com.tencent.morefun.naruto.plugin.ui.layer.LayerManager");

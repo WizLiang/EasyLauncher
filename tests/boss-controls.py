@@ -9,6 +9,7 @@ s=Path(__file__).resolve().parents[1].joinpath('scripts/activity/EasyBoss.hx').r
 s=s[s.index(' static function controls'):s.index(' static function run')]
 s=re.sub(r'untyped __global__\["flash.utils.getQualifiedClassName"\]\((\w+)\)',r'\1.cls',s)
 s=re.sub(r'untyped __as__\((\w+),[\w.]+\)',r'\1',s)
+s=s.replace('untyped __in__(key,button)','Reflect.hasField(button,key)').replace('untyped button[key]','Reflect.field(button,key)').replace('untyped __typeof__(value)!="boolean"','!Std.isOfType(value,Bool)')
 s=s.replace('untyped __in__("enabled",candidate)','true').replace('untyped __in__("enabled",button)','true').replace('new flash.geom.Point(box.x+box.width/2,box.y+box.height/2)','{x:box.x+box.width/2,y:box.y+box.height/2}')
 s=re.sub(r'flash.display.Stage|flash.display.InteractiveObject|DisplayObjectContainer|DisplayObject|TextField','Item',s)
 source=('''
@@ -20,6 +21,10 @@ class Item {
  public var alpha:Float=1;
  public var visible=true;
  public var enabled=true;
+ public var selected:Dynamic=null;
+ public var checked:Dynamic=null;
+ public var isSelected:Dynamic=null;
+ public var isChecked:Dynamic=null;
  public var mouseEnabled=true;
  public var mouseChildren=true;
  public var overlay:Item;
@@ -162,6 +167,49 @@ class Smoke {
   vertical.enabled=true;
   fight.add(new Item("other")).place(1300,744,60,52);
   verify("hud-multiple",true);
+  if(!foxScene("九尾入侵") || !foxScene("九尾入侵的木叶") || foxScene("木叶村") || foxScene("九尾入侵预告")) throw "fox map";
+  for(density in [1,2]) {
+   stage=new Item();
+   stage.stageWidth=1200*density;
+   stage.stageHeight=800*density;
+   hud=stage.add(new Item("","worldBoss::Hud"));
+   var auto=hud.add(new Item("","","自动战斗")).place(568*density,220*density,55*density,18*density);
+   label=hud.add(new Item("","","剩余次数：")).place(636*density,220*density,62*density,18*density);
+   digit=hud.add(new Item("","","2")).place(704*density,220*density,14*density,18*density);
+   var cb=hud.add(new Item("instance82","ui::CheckBox")).place(540*density,218*density,20*density,20*density);
+   stage.top=cb;
+   var at=":"+(550*density)+":"+(228*density)+":"+stage.stageWidth+":"+stage.stageHeight;
+   verify("auto-unknown",false,false);
+   cb.selected=false;
+   verify("foxOff2"+at,false,false);
+   cb.selected=true;
+   digit.text="1";
+   verify("foxOn1"+at,false,false);
+   cb.checked=false;
+   verify("auto-unknown",false,false);
+   cb.selected=null;
+   cb.place(540*density,218*density,83*density,20*density);
+   verify("foxOff1"+at,false,false);
+   cb.enabled=false;
+   verify("auto-unknown",false,false);
+   cb.enabled=true;
+   stage.overlay=stage.add(new Item("","ui::ConfirmDialog"));
+   verify("auto-dialog",false,false);
+   stage.overlay.cls="";
+   verify("covered",false,false);
+   stage.overlay=null;
+   digit.text="0";
+   verify("fox0",false,false);
+   digit.visible=false;
+   verify("no-fox-count",false,false);
+   label.text="剩余次数: 1";
+   verify("foxOff1"+at,false,false);
+   auto.visible=false;
+   verify("no-auto",false,false);
+   auto.visible=true;
+   hud.add(new Item("dup")).place(541*density,217*density,20*density,20*density).isChecked=true;
+   verify("hud-multiple",false,false);
+  }
   trace("control smoke passed");
  }
 }

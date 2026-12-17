@@ -7,7 +7,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
  function boss(k){
   const beast=k==='beast';
   const hint=beast?'自动检查是否开放，未开放就跳过。进场后按剩余次数开战，每次战斗 3 秒后撤退并确认奖励。':
-   '进场后请开启游戏自带的自动战斗。默认只进场，不会撤退。';
+   '默认只进场。勾选下方选项后，助手会尝试开启游戏自动战斗，撤退一次后尝试关回原先关闭的开关。';
   return '<small class="activity-hint">'+hint+'</small>'+
    (beast?'<label><span>自动抓捕组织通灵兽</span><input type="checkbox" name="beastCapture"></label>'+
     '<div data-schedule hidden><div class="activity-days">'+
@@ -17,7 +17,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
      '<label><input type="checkbox" data-day="'+d+'">周'+'一二三四五六日'[i]+'</label>').join('')+
     '</div><label><span>预约时间（北京时间）</span><input type="text" name="captureTime" maxlength="5" value="18:00"></label></div>'+
     '<small data-policy></small><small data-capture></small></div>':
-    '<label>本次开战 3 秒后撤退一次<input type="checkbox" name="retreat"></label>')+
+    '<label>本次自动战斗，开战 3 秒后撤退一次<input type="checkbox" name="retreat"></label>')+
    '<button type="button" class="activity-auto" data-kind="'+k+'" data-round="auto">'+(beast?'检查并抓捕':'进入九尾')+'</button>';
  }
  const keys=Object.keys(events);
@@ -34,7 +34,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
     '<small data-gvg></small>':
    '<label><span>到点自动报名并尝试进场</span><input type="checkbox" name="'+k+'"></label>';
   return '<details class="timed-row" data-activity="'+k+'"><summary><strong>'+events[k]+
-   (k==='fox'?' · 未经测试':'')+'</strong><span data-timing></span><small data-state></small></summary>'+
+   (k==='fox'?' · 待实服验证':'')+'</strong><span data-timing></span><small data-state></small></summary>'+
    '<div class="timed-options">'+content+'</div></details>';
  }
  // Only the fixed activity catalog and numeric indices are used in this template.
@@ -55,7 +55,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
  const form=root.querySelector('form'),fields=form.querySelector('fieldset'),status=form.querySelector('p[role=status]');
  let data,closed=false,interval,inFlight;
  form.elements.retreat.onchange=()=>{
-  form.querySelector('[data-kind=fox]').textContent=form.elements.retreat.checked?'进场并等待撤退':'进入九尾';
+  form.querySelector('[data-kind=fox]').textContent=form.elements.retreat.checked?'进场并自动战斗一次':'进入九尾';
  };
  const reservations=[...form.querySelectorAll('[data-day]')];
  function showSchedule(){
@@ -176,7 +176,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
    const {kind,round:action}=button.dataset;
    const retreat=kind==='fox'&&form.elements.retreat.checked;
    const message=kind==='beast'?'活动开放时会进场并用完剩余攻击次数（最多两次），每次战斗 3 秒后撤退并确认奖励。':
-    retreat?'九尾未经实测。进场后请开启游戏自动战斗。检测到战斗持续 3 秒将撤退一次，可能影响奖励。':'九尾未经实测。本次仅进场，不会撤退。';
+    retreat?'九尾自动流程待实服验证。将尝试开启游戏自动战斗，战斗持续 3 秒后撤退一次。撤退算战败，可能影响奖励。游戏可能继续消耗次数，停止后请核对开关。':'本次仅进场，不会更改自动战斗或撤退。';
    if(!window.confirm(message+'切换标签可停止。未保存的设置会丢失。确定继续？'))return;
    const token=data.token;
    window.EasyDailyPanel.close();

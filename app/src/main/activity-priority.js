@@ -31,6 +31,9 @@ class ActivityPriority {
    const scene=await this.ui.read();
    if(!valid())break;
    if(scene==='ready'||scene==='village')return true;
+   // Transport can be disabled inside the event map. Only the matching
+   // manually started fox job can resume there, after a separate map read.
+   if(scene==='busy'&&owner.label==='九尾'&&await this.ui.insideFox?.(valid))return valid();
    if(['trust','spring','home','exit','leave','stop'].includes(scene)&&!clicked.has(scene)){
     const before={exit:'home',leave:'spring',stop:'trust'}[scene];
     if(before&&!clicked.has(before))return false;

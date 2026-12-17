@@ -29,8 +29,35 @@ test('closed, busy, already inside or missing bridge never dispatch entry',async
   assert.ok(!s.calls.includes('enter'));
  }
  const fox=simulate(['closed'],'fox');
- assert.match((await fox.run()).message,/尚未开放/);
- assert.deepEqual(fox.calls,['state','query','state']);
+ assert.match((await fox.run()).message,/未确认九尾开放/);
+ assert.equal(fox.calls.filter(k=>k==='query').length,1);
+ assert.ok(!fox.calls.includes('enter'));
+});
+test('fox waits through preparation for a real open state or manual entry, with bounded queries',async()=>{
+ for(const way of ['manual','late','closed']){
+  let elapsed=0,queries=0,entered=0;
+  const notices=[];
+  const result=await enterBoss({kind:'fox',preparation:600000,now:()=>elapsed,
+   sleep:async ms=>{elapsed+=ms;},notify:message=>notices.push(message),call:async action=>{
+    if(action==='query'){queries++;return 'closed';}
+    if(action==='enter'){entered++;return 'sent';}
+    if(way==='closed'||elapsed<570000)return 'closed';
+    if(way==='late'&&!entered)return 'open';
+    return 'inside:83';
+   }});
+  assert.equal(entered,way==='late'?1:0);
+  assert.ok(queries<=2&&notices[0].includes('手动进场'));
+  assert.ok(elapsed>=570000&&elapsed<620000);
+  if(way==='closed')assert.match(result.message,/未确认九尾/);
+  else assert.equal(result.scene,83);
+ }
+ const slow=simulate(['missing','closed','moving','inside:78'],'fox');
+ assert.equal((await slow.run()).scene,78);
+ assert.ok(!slow.calls.includes('enter'));
+ const sent=simulate(['open','closed'],'fox');
+ assert.match((await sent.run()).message,/不会重复进场/);
+ assert.equal(sent.calls.filter(c=>c==='enter').length,1);
+ assert.equal(sent.calls.includes('query'),false);
 });
 test('Beijing Thursday: allow entry at 20:10 and wait until 20:20',()=>{
  const at=t=>foxDelay(Date.parse('2026-12-17T'+t+'Z'));
@@ -86,10 +113,19 @@ test('control lookup rejects covered movies, invalid positions and unrelated fox
  const api={sendCommand:async(_,params)=>({result:{value:vm.runInNewContext(params.expression,{document,window})}})};
  const call=adapter({readyContexts:new Set([1]),api},'fox',()=>{});
  assert.equal((await call('controls')).x,620);
+ response='foxOff2:1600:1200;700:310';
+ const toggle=await call('controls');
+ assert.deepEqual([toggle.view,toggle.x,toggle.y],['foxOff2',370,185]);
+ const beast=adapter({readyContexts:new Set([1]),api},'beast',()=>{});
+ assert.equal(await beast('controls'),'unknown');
+ response='fox0';
+ assert.equal((await call('controls')).view,'fox0');
+ assert.equal(await beast('controls'),'unknown');
+ response='foxOn1:1600:1200;700:310';
  covered=true;
  assert.equal((await call('controls')).reason,'page-covered');
  covered=false;
- for(response of ['fight:801:1:800:600','confirm:1:NaN:800:600','map0','map2:1:1:800:600','reward:1:1:800:600'])
+ for(response of ['foxOff0:1:1:800:600','foxOn3:1:1:800:600','fight:801:1:800:600','confirm:1:NaN:800:600','map0','map2:1:1:800:600','reward:1:1:800:600'])
   assert.equal(await call('controls'),'unknown');
  response='fight:1:1:800:400';
  assert.equal((await call('controls')).reason,'aspect');

@@ -20,9 +20,15 @@ with tempfile.TemporaryDirectory() as work:
 start = data.index(b'\xbf\x14')
 length = int.from_bytes(data[start+2:start+6], 'little')
 abc = data[data.index(b'\0', start+10)+1:start+6+length]
-pair = re.compile(rb'\x02(\x05\x01.\x04\x00\x00)(\x08\x01.\x04\x00\x01)\x09', re.S)
-abc, swapped = pair.subn(lambda m: bytes([2])+m[2]+m[1]+bytes([9]), abc)
-if swapped != 1 or abc[:4] != b'\x10\x00\x2e\x00':
+# Adding a static helper shifts both script initializer indices and the body count.
+# Check their relative positions and the two class traits before swapping.
+pair = re.compile(rb'\x02([\x01-\x7f]\x01.\x04\x00\x00)([\x01-\x7f]\x01.\x04\x00\x01)([\x01-\x7f])', re.S)
+matches = list(pair.finditer(abc))
+if len(matches) != 1 or abc[:4] != b'\x10\x00\x2e\x00':
     raise ValueError('Unexpected compiler layout. Verify the Haxe version before updating the adapter.')
+m = matches[0]
+if m[1][0]+3 != m[2][0] or m[2][0]+1 != m[3][0]:
+    raise ValueError('Unexpected script initializers or method body count.')
+abc = abc[:m.start(1)] + m[2] + m[1] + abc[m.end(2):]
 output.write_text(json.dumps({'source': hashlib.sha256((ROOT/'EasyBoss.hx').read_bytes()).hexdigest(),
                               'abc': base64.b64encode(abc).decode()}, indent=2)+'\n')

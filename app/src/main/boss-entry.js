@@ -7,14 +7,15 @@ function callMovie(kind,action){
  const result=movie.easyBossActivity(kind,action);
  if(action!=='controls')return result;
  if(result==='map0'&&kind==='beast')return {view:'map0'};
+ if(result==='fox0'&&kind==='fox')return {view:'fox0'};
  if(typeof result!=='string'||result.length>320)return null;
- if(/^(no-label|no-count|no-timer|no-title|no-portrait|portrait-dialog|retreat-dialog|no-retreat|no-confirm|covered|hud-multiple|stage-limit|control-error)$/.test(result))
+ if(/^(no-label|no-count|no-fox-count|no-auto|auto-unknown|auto-dialog|no-timer|no-title|no-portrait|portrait-dialog|retreat-dialog|no-retreat|no-confirm|covered|hud-multiple|stage-limit|control-error)$/.test(result))
   return {view:'unknown',reason:result};
  // Accept the single-point format from an already loaded movie as well.
  const [header,...points]=result.split(';');
  const [view,...coords]=header.split(':');
- if(!/^(fight|confirm|reward|map[12])$/.test(view)||
-    (kind==='fox'&&view!=='fight'&&view!=='confirm'))return null;
+ const allowed=kind==='fox'?/^(fight|confirm|fox(On|Off)[12])$/:/^(fight|confirm|reward|map[12])$/;
+ if(!allowed.test(view))return null;
  if(!points.length&&coords.length===4)points.push(coords.splice(0,2).join(':'));
  if(coords.length!==2||!points.length||points.length>5)return null;
  const [sw,sh]=coords.map(Number);
@@ -70,9 +71,11 @@ function foxDelay(now){
 }
 
 // Reads may be retried while the game is loading. Never retry a dispatched entry.
-async function enterBoss({kind,call,now,sleep,notify,reserve}){
- const limit=now()+18000;
- let sent=false,queried=false;
+async function enterBoss({kind,call,now,sleep,notify,reserve,preparation=0}){
+ const fox=kind==='fox';
+ const opening=now()+(fox?Math.max(0,Math.min(preparation,600000)):0);
+ let limit=opening+18000;
+ let sent=false,queried=false,waiting=false,refreshed=false;
  while(now()<limit){
   const state=await call('state');
   if(/^inside:[1-9]\d*$/.test(state)){
@@ -80,10 +83,23 @@ async function enterBoss({kind,call,now,sleep,notify,reserve}){
    return {scene:Number(state.slice(7))};
   }
   if(state==='busy'&&!sent)return {message:'当前角色忙，已跳过'};
-  if(!sent && state==='closed'){
-   if(kind==='beast')return {message:'组织未开启抓捕，已跳过'};
-   if(!queried){queried=true;await call('query');await sleep(1200);continue;}
-   return {message:'九尾尚未开放，已跳过'};
+  if(!sent && !fox && state==='closed')return {message:'组织未开启抓捕，已跳过'};
+  if(!sent && fox && ['closed','missing','loading','unknown'].includes(state)){
+   // WBModel may lag behind the real event. Let a manual map transition take
+   // over this same job. Only refresh status, never infer permission from time.
+   if(state==='closed'&&(!queried||(!refreshed&&now()>=opening))){
+    queried=true;
+    refreshed=now()>=opening;
+    await call('query');
+    await sleep(1200);
+    continue;
+   }
+   if(!waiting){
+    notify('等待九尾开放状态。也可从游戏入口手动进场，识别到九尾地图后会继续');
+    waiting=true;
+   }
+   await sleep(opening-now()>5000?2000:500);
+   continue;
   }
   if(!sent && state==='open'){
    reserve?.();
@@ -91,9 +107,11 @@ async function enterBoss({kind,call,now,sleep,notify,reserve}){
    const result=await call('enter');
    if(result!=='sent')return {message:'活动状态变化，未确认进场，已停止'};
    sent=true;
+   if(fox)limit=now()+18000;
   }
   await sleep(600);
  }
- return {message:sent?'未确认进入活动地图，已停止，不会重复进场':'未读到活动状态，请打开游戏活动页再试'};
+ return {message:sent?'未确认进入活动地图，已停止，不会重复进场':
+  waiting?'未确认九尾开放或进场，已停止。可在九尾地图内重新启动':'未读到活动状态，请打开游戏活动页再试'};
 }
 module.exports={adapter,enterBoss,foxDelay};

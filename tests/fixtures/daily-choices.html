@@ -177,7 +177,7 @@
       }});
       await tick();
       check(get('.timed-only') && !get('.daily-monitor').getClientRects().length && get('[name=battlefield]').checked,'activities without daily');
-      check(get('.activity-view').textContent.includes('未经测试'),'fox test status');
+      check(get('.activity-view').textContent.includes('待实服验证'),'fox test status');
       window.setInterval=realInterval;
       check(!document.querySelector('[data-round=native],[name=beastCount]'),'no recordings or manual quotas');
       check(get('.activity-view p[role=status]').textContent==='','loading status cleared');
@@ -212,8 +212,11 @@
       fox.click();
       check(!saved.action,'cancel does not start round');
       get('[name=retreat]').click();
-      window.confirm=()=>true;
+      check(fox.textContent.includes('自动战斗一次'),'fox battle requires a one-time opt-in');
+      let warning='';
+      window.confirm=message=>{warning=message;return true;};
       fox.click();
+      check(warning.includes('撤退算战败')&&warning.includes('消耗次数'),'fox warning before dispatch');
       check(saved.id===1&&saved.kind==='fox'&&saved.action==='auto'&&saved.retreat===true&&saved.token==='one','retreat tied to original tab');
       result.textContent = 'passed';
     } catch (error) {
