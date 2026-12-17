@@ -104,7 +104,7 @@ test('a pending official return shows re-entry only for the previous role withou
   const active = {};
   let notify;
   vm.runInNewContext(source.slice(start,end) + '});', {
-    ipcRenderer:{on:(_,callback)=>{notify=callback;}}, tabs:[active], guestIdFor:()=>5, renderReentry:()=>{}
+    ipcRenderer:{on:(_,callback)=>{notify=callback;}}, tabs:[active], guestIdFor:()=>5, renderLoginBars:()=>{}
   });
   notify(null,5,cards[0]);
   notify(null,5,null,false,true);
@@ -126,16 +126,18 @@ function promptFixture() {
   const other = {id:'other', guest:6, _authenticated:true, _identity:cards[1]};
   const tabs = [old,other], removed = [], requests = [], handlers = {}, label = {};
   const bar = {hidden:true,querySelector:()=>label}, now = {}, later = {};
-  const elements = {'reentry-bar':bar,'reentry-now':now,'reentry-later':later};
+  const safety = {hidden:true}, dismiss = {};
+  const elements = {'reentry-bar':bar,'reentry-now':now,'reentry-later':later,
+    'login-safety-bar':safety,'login-safety-close':dismiss};
   let active = old;
-  const render = vm.runInNewContext(source.slice(start,end)+'\nrenderReentry;', {
+  const render = vm.runInNewContext(source.slice(start,end)+'\nrenderLoginBars;', {
     document:{getElementById:id=>elements[id]}, ipcRenderer:{on:(id,fn)=>{handlers[id]=fn;}},
     window:context.window,openSidebar:null,watchGameLoad:()=>{},tabs, accounts:cards, activeTab:()=>active, guestIdFor:t=>t?.guest,
     syncGuestResize:()=>{}, setSidebar:()=>{}, accountTabName:()=> 'role',
     switchTab:id=>{active=tabs.find(t=>t.id===id);},removeTab:id=>removed.push(id),
     addTab:(name,account,mode)=>{requests.push([account.id,mode.reentryGuest]);const tab={id:'new',guest:5};tabs.push(tab);return tab;}
   });
-  return {bar,label,now,later,old,other,tabs,removed,requests,
+  return {bar,label,now,later,safety,dismiss,old,other,tabs,removed,requests,
     select:tab=>{active=tab;render();},offer:()=>handlers['reentry-offer'](null,4,cards[0].id),
     finish:(id=5)=>handlers['reentry-complete'](null,4,id)};
 }
@@ -154,6 +156,83 @@ test('the banner follows the active role and stays dismissed when switching tabs
   assert.ok(f.bar.hidden);
   assert.deepEqual(f.requests,[]);
   assert.deepEqual(f.removed,[]);
+});
+
+test('scan reminder also covers direct login and dismissal only lasts for its tab', () => {
+  const f = promptFixture();
+  f.old._webview = {};
+  f.select(f.old);
+  assert.equal(f.safety.hidden,false);
+  f.dismiss.onclick();
+  assert.ok(f.safety.hidden);
+  f.other._webview = {};
+  f.select(f.other);
+  assert.ok(f.safety.hidden);
+  f.other._authenticated = false;
+  f.select(f.other);
+  assert.equal(f.safety.hidden,false);
+  f.select(f.old);
+  assert.ok(f.safety.hidden);
+  f.select(f.other);
+  assert.equal(f.safety.hidden,false);
+  f.other._authenticated = true;
+  f.select(f.other);
+  assert.ok(f.safety.hidden);
+  f.select(null);
+  f.dismiss.onclick();
+  assert.deepEqual(f.requests,[]);
+  assert.deepEqual(f.removed,[]);
+});
+
+test('scan reminder gives way to re-entry, errors, recovery and revoked logins', () => {
+  const f = promptFixture();
+  f.old._webview = {};
+  f.offer();
+  assert.equal(f.bar.hidden,false);
+  assert.ok(f.safety.hidden);
+  f.later.onclick();
+  assert.equal(f.safety.hidden,false);
+  for (const blocked of [{_loadError:'failed'}, {recovery:{state:{}}}, {_revoked:true}, {_chooseLogin:true}, {_webview:null}]) {
+    f.select({...f.old,...blocked});
+    assert.ok(f.safety.hidden);
+    f.select(f.old);
+    assert.equal(f.safety.hidden,false);
+  }
+  f.select(null);
+  assert.ok(f.safety.hidden);
+});
+
+test('login choice keeps its warning separate from zone text and submits each choice once', () => {
+  const source = fs.readFileSync(require.resolve('../app/src/renderer/game'), 'utf8');
+  const start = source.indexOf('const loginChoice =');
+  const end = source.indexOf('function setGameLoadError', start);
+  const tab = {id:'active',_chooseLogin:true,_account:{zoneName:'<测试区>'}};
+  const calls = [], zone = {};
+  let click;
+  const choice = {addEventListener:(name,fn)=>{if (name === 'click') click = fn;}};
+  const render = vm.runInNewContext(source.slice(start,end)+'\nrenderGameLoadError;', {
+    document:{getElementById:id=>({'login-choice':choice,'login-zone':zone})[id]},
+    tabs:[tab], activeTabId:tab.id, gameLoadError:{}, renderRecovery:()=>{},
+    createWebview:(target,mode)=>calls.push([target.id,mode])
+  });
+  render();
+  assert.equal(choice.hidden,false);
+  assert.equal(zone.hidden,false);
+  assert.match(zone.textContent,/<测试区>/);
+  tab._account = null;
+  render();
+  assert.ok(zone.hidden);
+  assert.equal(zone.textContent,'');
+  click({target:{closest:()=>null}});
+  for (const mode of ['temporary','remember']) {
+    tab._chooseLogin = true;
+    const event = {target:{closest:selector=>selector === 'button' && {dataset:{mode}}}};
+    click(event);
+    click(event);
+    render();
+    assert.ok(choice.hidden);
+  }
+  assert.deepEqual(calls,[['active','temporary'],['active','remember']]);
 });
 
 test('one new tab per offer and only the retired original closes after binding confirmation', () => {

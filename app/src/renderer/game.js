@@ -436,15 +436,26 @@
     const recoveryBar=document.getElementById('recoveryBar');
     const activeTab=()=>tabs.find(tab=>tab.id===activeTabId);
     const reentryBar = document.getElementById('reentry-bar');
-    function renderReentry() {
+    const loginSafetyBar = document.getElementById('login-safety-bar');
+    document.getElementById('login-safety-close').onclick = () => {
+      const tab = activeTab();
+      if (!tab || loginSafetyBar.hidden) return;
+      tab._loginNoticeDismissed = true;
+      renderLoginBars();
+    };
+    function renderLoginBars() {
       const tab = activeTab();
       const card = tab?._reentryCard && accounts.find(item => item.id === tab._reentryCard);
-      const show = card && tab._pendingConfirmation && !tab._authenticated && !tab._revoked &&
-        !tab._loadError && !tab.recovery?.state && tab._lastConfirmed && window.EasyAccountCards.qq(tab._lastConfirmed.qq) === window.EasyAccountCards.qq(card.qq) &&
-        tab._lastConfirmed.zoneId === card.zoneId;
-      if (show) reentryBar.querySelector('span').textContent = '已返回登录页，是否重新进入 ' + card.zoneId + ' 区？';
-      if (reentryBar.hidden === !!show) {
-        reentryBar.hidden = !show;
+      const canPrompt = tab && !tab._authenticated && !tab._revoked && !tab._loadError && !tab.recovery?.state;
+      const showReentry = !!(canPrompt && card && tab._pendingConfirmation && tab._lastConfirmed &&
+        window.EasyAccountCards.qq(tab._lastConfirmed.qq) === window.EasyAccountCards.qq(card.qq) &&
+        tab._lastConfirmed.zoneId === card.zoneId);
+      if (showReentry) reentryBar.querySelector('span').textContent = '已返回登录页，是否重新进入 ' + card.zoneId + ' 区？';
+      // 记住登录时会跳过选择页。扫码提醒与重进提示共用一行，避免重复占用游戏区域。
+      const showSafety = !!(canPrompt && tab._webview && !tab._chooseLogin && !showReentry && !tab._loginNoticeDismissed);
+      if (reentryBar.hidden === showReentry || loginSafetyBar.hidden === showSafety) {
+        reentryBar.hidden = !showReentry;
+        loginSafetyBar.hidden = !showSafety;
         syncGuestResize();
       }
     }
@@ -461,7 +472,7 @@
       }
       if (!existing && tabs.length >= 9) { window.alert('最多允许九个游戏标签页，请先关闭多余标签'); return; }
       tab._reentryCard = null;
-      renderReentry();
+      renderLoginBars();
       if (existing) {
         switchTab(existing.id);
         if (existing._loadError && existing._webview) {
@@ -478,7 +489,7 @@
     document.getElementById('reentry-later').onclick = () => {
       const tab = activeTab();
       if (tab) tab._reentryCard = null;
-      renderReentry();
+      renderLoginBars();
     };
     ipcRenderer.on('reentry-offer', (_event, id, cardId) => {
       const tab = tabs.find(item => guestIdFor(item) === id);
@@ -487,7 +498,7 @@
       tab._reentryCard = cardId;
       if (openSidebar === 'accounts') renderAccountSidebar();
       if (cardId && !accounts.some(item => item.id === cardId)) window.gameAPI.getAccounts();
-      renderReentry();
+      renderLoginBars();
     });
     ipcRenderer.on('reentry-complete', (_event, oldId, newId) => {
       const old = tabs.find(item => guestIdFor(item) === oldId);
@@ -498,7 +509,7 @@
       removeTab(old.id);
     });
     function renderRecovery(){
-      renderReentry();
+      renderLoginBars();
       const state=activeTab()?.recovery?.state;
       recoveryBar.hidden=!state;
       recoveryBar.firstElementChild.textContent=state?.text || '';
@@ -524,7 +535,9 @@
       const tab = tabs.find(t => t.id === activeTabId);
       loginChoice.hidden = !tab?._chooseLogin;
       const zone = tab?._account?.zoneName || (tab?._account?.zoneId ? tab._account.zoneId + ' 区' : '');
-      loginChoice.querySelector('p').textContent = zone ? '请在官方页面登录并选择 ' + zone + '。' : '请选择怎样在本机登录。';
+      const loginZone = document.getElementById('login-zone');
+      loginZone.hidden = !zone;
+      loginZone.textContent = zone ? '请在官方页面登录并选择 ' + zone + '。' : '';
       const message = tab?._loadError;
       gameLoadError.textContent = message || '';
       gameLoadError.hidden = !message;
@@ -683,7 +696,10 @@
 
       tab._webview = webview;
       container.appendChild(webview);
-      if (tab.id === activeTabId) btnRefresh.disabled = false;
+      if (tab.id === activeTabId) {
+        btnRefresh.disabled = false;
+        renderLoginBars();
+      }
     }
 
     // 添加标签
@@ -780,7 +796,7 @@
       const nextTab = tabs.find(t => t.id === tabId);
 
       activeTabId = tabId;
-      renderReentry();
+      renderLoginBars();
       if (!fpsBadge.hidden) showFps(null);
       syncSpeedDisplay();
 
@@ -1334,12 +1350,12 @@
       const account=accounts.find(a=>a.id===accountId);if(!account)return;
       window.gameAPI.showModal(true);
       const modal=document.createElement('div');modal.className='add-account-modal';
-      modal.innerHTML='<div class="add-account-box"><h3>编辑账号</h3>'+
+      modal.innerHTML='<div class="add-account-box account-edit-box"><h3>编辑账号</h3>'+
         '<label class="account-edit-field"><span>QQ 账号</span><input class="modal-qq-input" readonly aria-label="QQ 账号" /></label>'+
         '<label class="account-edit-field"><span>区服</span><input class="modal-zone-display" readonly aria-label="区服" /></label>'+
         '<input class="modal-pwd-input" type="password" placeholder="密码（可选）" aria-label="密码" />'+
         '<input class="modal-winname-input" placeholder="窗口名（可选）" aria-label="窗口名" />'+
-        '<p class="account-edit-hint">同一 QQ 共用密码，修改后同步所有区服；清空并保存会删除该 QQ 已保存的密码。</p>'+
+        '<p class="account-edit-hint">共用电脑请勿保存密码。同一 QQ 各区服共用这份密码。清空后点「保存」可从本机移除。</p>'+
         '<div class="add-account-actions"><button class="btn-cancel" id="modalCancel">取消</button><button class="btn-confirm" id="modalSave">保存</button></div></div>';
       modal.querySelector('.modal-qq-input').value=account.qq;
       modal.querySelector('.modal-zone-display').value=account.zoneName || (account.zoneId?account.zoneId+'区':'未识别区服');
@@ -1606,7 +1622,7 @@
 
       if (target.dataset.clearCredId || target.closest('[data-clear-cred-id]')) {
         const btn = target.dataset.clearCredId ? target : target.closest('[data-clear-cred-id]');
-        if (!window.confirm('忘记此账号卡在本机的登录状态？已打开的标签关闭后将清理浏览器数据，手工保存的密码会保留。')) return;
+        if (!window.confirm('忘记这张账号卡在本机的登录状态？\n如果还有标签使用此登录状态，关闭这些标签后才会清理。\n手动保存的密码会保留，其他设备不受影响。')) return;
         window.gameAPI.clearLoginEnvironment(btn.dataset.clearCredId, btn.dataset.clearZone || '')
           .catch(error => window.alert(error.message || '清理浏览器会话失败'));
         return;
@@ -1633,7 +1649,7 @@
     // IPC 事件监听
     ipcRenderer.on('accounts-update', (event, accountList, groups) => {
       accounts = accountList || [];
-      renderReentry();
+      renderLoginBars();
       accountGroups = groups || [];
       // Pending fill timers hold references to their launch objects. Refresh just
       // the password by QQ, without changing a live tab's identity or target zone.
@@ -1754,7 +1770,7 @@
       if (revoked) tab._lastConfirmed = null;
       else if (identity) tab._lastConfirmed = identity;
       if (identity || revoked) tab._returnCard = tab._reentryCard = null;
-      renderReentry();
+      renderLoginBars();
       if (openSidebar === 'accounts') renderAccountSidebar();
       if (guestId === activeGuestId()) refreshMapPlayers();
       if (!identity) return;
