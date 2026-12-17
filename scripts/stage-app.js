@@ -5,11 +5,15 @@ const path = require('path');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_DIR = path.join(ROOT_DIR, 'app');
+const APP_NOTICES = Object.freeze({
+  'LICENSE': path.join(ROOT_DIR, 'LICENSE'),
+  'LICENSE-SCOPE.md': path.join(APP_DIR, 'LICENSE-SCOPE.md'),
+  'THIRD-PARTY-NOTICES.md': path.join(APP_DIR, 'THIRD-PARTY-NOTICES.md'),
+});
 
 const APP_ENTRIES = [
   'main.js',
   'package.json',
-  'THIRD-PARTY-NOTICES.md',
   'src/main',
   'src/preload',
   'src/renderer',
@@ -56,7 +60,9 @@ function verifyAppDependencies() {
 function stageCleanApp(destDir) {
   const pkg = verifyAppDependencies();
   fs.mkdirSync(destDir, { recursive: true });
-  fs.copyFileSync(path.join(ROOT_DIR, 'LICENSE'), path.join(destDir, 'LICENSE'));
+  for (const [name, source] of Object.entries(APP_NOTICES)) {
+    fs.copyFileSync(source, path.join(destDir, name));
+  }
   for (const rel of APP_ENTRIES) {
     const src = path.join(APP_DIR, rel);
     if (!fs.existsSync(src)) {
@@ -70,6 +76,7 @@ function stageCleanApp(destDir) {
 module.exports = {
   ROOT_DIR,
   APP_DIR,
+  APP_NOTICES,
   APP_ENTRIES,
   copyRecursive,
   readAppMetadata,

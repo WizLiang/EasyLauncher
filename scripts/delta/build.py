@@ -21,6 +21,13 @@ def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT)
 
 
+def legacy_package(commit):
+    package = json.loads(git('show', f'{commit}:app/package.json'))
+    if package.get('communityLayout'):
+        raise ValueError('累积补丁只支持旧版布局。社区版请用 npm run community:build -- <Electron ZIP>，随包附上许可和源码清单')
+    return package
+
+
 def index(archive):
     size = struct.unpack_from('<I', archive, 4)[0] + 8
     length = struct.unpack_from('<I', archive, 12)[0]
@@ -89,6 +96,7 @@ def read_base(base_zip):
 def build(base_zip, output, commit=None):
     if commit is None:
         commit = git('rev-parse', 'HEAD').decode().strip()
+    legacy_package(commit)
     old = read_base(base_zip)
     changed = [p[4:] for p in git('diff', '--name-only', '--no-renames', '-z', BASE, commit, '--', 'app').decode().split('\0') if p]
     asar = ROOT / 'node_modules/@electron/asar/bin/asar.js'

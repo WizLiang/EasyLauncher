@@ -16,6 +16,27 @@ function temp(t) {
   return root;
 }
 
+test('MPL notice identifies the covered files and both package manifests point to its scope', () => {
+  const root = path.resolve(__dirname, '..');
+  const scope = fs.readFileSync(path.join(root, 'app/LICENSE-SCOPE.md'), 'utf8');
+  assert.match(scope, /This Source Code Form is subject to the terms of the Mozilla Public/);
+  const files = scope.split('```text\n')[1].split('\n```')[0].split('\n');
+  assert.deepEqual(files, [...new Set(files)].sort());
+  assert.ok(files.includes('scripts/activity/EasyBoss.hx'));
+  assert.ok(files.includes('app/src/main/boss-entry.js'));
+  assert.ok(!files.includes('app/main.js'));
+  for (const file of files) {
+    assert.match(file, /^(?:app\/src|scripts|tests|\.github\/scripts)\/[\w./-]+$/);
+    assert.ok(!file.split('/').includes('..') && fs.lstatSync(path.join(root, file)).isFile(), file);
+  }
+  for (const dir of [root, path.join(root, 'app')]) {
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    const lock = JSON.parse(fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8'));
+    assert.equal(lock.packages[''].license, pkg.license);
+    assert.equal(pkg.license, 'SEE LICENSE IN ' + (dir === root ? 'app/' : '') + 'LICENSE-SCOPE.md');
+  }
+});
+
 test('inventory contains relative, sized, allowlisted files with separate core and optional groups', () => {
   const suffixes = {};
   for (const [key, record] of Object.entries(manifest)) {

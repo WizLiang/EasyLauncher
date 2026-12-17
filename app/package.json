@@ -4,7 +4,7 @@
   "communityLayout": 1,
   "description": "EasyLauncher desktop game launcher",
   "main": "main.js",
-  "license": "ISC",
+  "license": "SEE LICENSE IN LICENSE-SCOPE.md",
   "homepage": "https://github.com/WizLiang/EasyLauncher",
   "repository": {
     "type": "git",

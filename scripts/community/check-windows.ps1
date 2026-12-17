@@ -14,6 +14,7 @@ Expand-Archive -LiteralPath (Get-ChildItem $output -Filter '*-Update.zip').FullN
 # Keep both notices accessible without extracting app.asar, including for standalone updates.
 $notices = @{
     'LICENSE-EasyLauncher-Community.txt' = 'LICENSE'
+    'LICENSE-SCOPE.md' = 'app/LICENSE-SCOPE.md'
     'THIRD-PARTY-NOTICES.md' = 'app/THIRD-PARTY-NOTICES.md'
 }
 foreach ($folder in @($install, (Join-Path $install 'CommunityUpdate'))) {

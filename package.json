@@ -1,6 +1,7 @@
 {
   "name": "easylauncher-workspace",
   "private": true,
+  "license": "SEE LICENSE IN app/LICENSE-SCOPE.md",
   "description": "Development, testing, and release tooling for EasyLauncher",
   "engines": {
     "node": ">=18.0.0"

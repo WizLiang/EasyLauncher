@@ -9,7 +9,7 @@
 [![CI](https://github.com/WizLiang/EasyLauncher/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/WizLiang/EasyLauncher/actions/workflows/ci.yml)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#三步安装或更新)
 [![Linux Wine](https://img.shields.io/badge/Linux-Wine-1793D1?style=flat-square)](#linux-wine)
-[![社区原创代码采用 ISC](https://img.shields.io/badge/Community%20code-ISC-28694b?style=flat-square)](#致谢与许可)
+[![社区代码 MPL 2.0](https://img.shields.io/badge/Community%20code-MPL%202.0-28694b?style=flat-square)](app/LICENSE-SCOPE.md)
 
 《火影忍者 Online》非官方桌面启动器，支持多账号分组、独立角色会话、自动日常和战斗回放。原版由依赖小黑开发，社区从 1.4.1 版起继续维护。
 
@@ -33,7 +33,7 @@
 
 **维护说明**　原作者依赖小黑回归后，仓库所有者已主动联系过原作者，说明建立本仓库的初衷只是继续维护，并表示可以直接移交仓库或开放管理权，不合适或不需要的功能都可以全部删除；但原作者暂无合作打算，已另行发布 2.x 版本。仓库所有者本人日常使用 Linux + Wine，后续投入偏向自用、更新随缘；社区贡献者会在有空时继续处理 Issue 和 PR。
 
-**贡献署名**　复用采用 [ISC 许可证](LICENSE) 的社区代码时，请在所有副本中保留版权和许可声明。也欢迎附上 [WizLiang/EasyLauncher](https://github.com/WizLiang/EasyLauncher) 及对应的 PR 或提交链接，方便读者找到原贡献者。附链接是署名建议，具体授权范围见[致谢与许可](#致谢与许可)。
+**贡献署名**　复用[清单内的社区代码](app/LICENSE-SCOPE.md)时，请保留版权和许可声明。分发修改版时，请按 [MPL 2.0](LICENSE) 向接收者提供相关文件的对应源码。也欢迎附上 [WizLiang/EasyLauncher](https://github.com/WizLiang/EasyLauncher) 及对应的 PR 或提交链接，方便读者找到原贡献者。
 
 
 <img src="docs/launcher.png" alt="EasyLauncher 首页展开辅助功能，可设置变速方式、快捷键和自动日常" width="320">
@@ -205,7 +205,7 @@ wine EasyLauncher.exe
 
 也欢迎直接[提交 PR](https://github.com/WizLiang/EasyLauncher/pulls) 一起维护，本地构建和测试方法见[开发指南](docs/development.md)：
 
-- **代码授权**　请在 PR 中说明你有权提交的原创代码是否按 [ISC](LICENSE) 许可。引入其他来源的代码时，请注明来源和许可，保留原有声明。
+- **代码授权**　修改[许可清单](app/LICENSE-SCOPE.md)内的文件时，请按 MPL 2.0 提供修改。新文件如需加入清单，请确认你有权按 MPL 2.0 提交。引入其他来源的代码时，请注明来源和许可，保留原有声明。
 - **先过本地检查**：提交前请先跑通 `npm run check`（语法、Lint、单元测试与打包校验），涉及核心业务逻辑的改动请补上对应的回归测试。
 - **关于 AI 自动审查**：仓库目前接了多个 AI 审查工具帮忙挑毛病（后续会精简调整，减少刷屏）。提完 PR 后，建议先把其中**确实有效的 Bug、边界或安全意见改一轮**；AI 意见仅供**选择性参考**，遇到误报或不符合游戏实际机制的建议直接回复说明理由跳过即可，不必照单全收，最终由维护者结合实测决定是否合并。
 - **Flash 桥接与素材规范**：自写的 AS3 桥接请参考 `scripts/gvg/build.js` / `scripts/awakening/build.js` 编成 JSON 放进 `app/src/main/` 随补丁交付；**请勿把游戏解包素材、无明确授权的图片或第三方二进制直接提交进仓库**（自定义素材请改为读取用户本地 `data/` 目录）。
@@ -227,7 +227,7 @@ EasyLauncher 是出于个人兴趣、技术学习及软件维护目的开展的�
 
 ### 致谢与许可
 
-**社区原创代码**　WizLiang 有权授权的社区新增代码及修改，以及其他贡献者明确按 ISC 提供的代码，采用 [ISC 许可证](LICENSE)。允许使用、复制、修改和分发，包括商业使用。所有副本都须保留版权和许可声明，建议直接附上完整的 `LICENSE`。各作者保留自己贡献的版权。
+**社区原创代码**　[清单内的源文件](app/LICENSE-SCOPE.md)采用 [Mozilla Public License 2.0](LICENSE)，允许修改和商用。分发含这些代码的程序时，请告知接收者如何获取相应的 MPL 源码，包括你对受许可文件的改动。独立且不含这些代码的文件可以使用其他许可。各作者保留自己贡献的版权。
 
 **原版与第三方**　[原版 1.4.1 的应用元数据](https://github.com/WizLiang/EasyLauncher/blob/e9d99720deebc376ea4f0f3e3e5c6c84ec5956f8/app/package.json) 写有 ISC，但原包缺少独立的完整许可证，且有[原版使用声明](https://github.com/WizLiang/EasyLauncher/blob/e9d99720deebc376ea4f0f3e3e5c6c84ec5956f8/app/src/main/usage-notice.js)。社区许可仅涵盖上述代码。复用原版代码、其他作者的贡献或第三方组件，须分别核对相应授权。该许可也不涵盖游戏素材、商标或整个发行包。详见[第三方组件说明](app/THIRD-PARTY-NOTICES.md)。
 

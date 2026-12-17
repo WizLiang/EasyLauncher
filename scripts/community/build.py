@@ -120,7 +120,8 @@ def build(electron, output):
                 if not entry.filename.startswith('resources/'):
                     z.extract(entry, portable)
         (portable / 'electron.exe').rename(portable / 'EasyLauncher.exe')
-        subprocess.run(['node', HERE / 'stage.js', resources], cwd=ROOT, check=True)
+        snapshot = work / 'notices'
+        subprocess.run(['node', HERE / 'stage.js', resources, snapshot], cwd=ROOT, check=True)
         for name in ['LICENSE', 'LICENSES.chromium.html', 'resources/icons/EasyLauncher-app.ico',
                      'resources/app.asar']:
             if not (portable / name).is_file():
@@ -132,8 +133,9 @@ def build(electron, output):
         for folder, suffix in [(portable, 'Portable'), (work / 'update', 'Update')]:
             notices = folder if suffix == 'Portable' else folder / 'CommunityUpdate'
             # The portable root LICENSE already belongs to Electron.
-            shutil.copyfile(ROOT / 'LICENSE', notices / 'LICENSE-EasyLauncher-Community.txt')
-            shutil.copyfile(ROOT / 'app/THIRD-PARTY-NOTICES.md', notices / 'THIRD-PARTY-NOTICES.md')
+            shutil.copyfile(snapshot / 'LICENSE', notices / 'LICENSE-EasyLauncher-Community.txt')
+            for file_name in ('LICENSE-SCOPE.md', 'THIRD-PARTY-NOTICES.md'):
+                shutil.copyfile(snapshot / file_name, notices / file_name)
             file = work / f'EasyLauncher-Community-v{version}-{suffix}.zip'
             archive(folder, file)
             artifacts.append(file)

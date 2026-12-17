@@ -11,7 +11,7 @@ import sys
 import tempfile
 import zipfile
 
-from build import ROOT, SOURCE_HASH, build, git, read_base
+from build import ROOT, SOURCE_HASH, build, git, legacy_package, read_base
 
 REPO = 'WizLiang/EasyLauncher'
 
@@ -124,7 +124,7 @@ def main():
     commit = git('rev-parse', 'HEAD').decode().strip()
     if git('status', '--porcelain'):
         raise ValueError('请先提交或暂存到工作区之外，再运行发版检查')
-    version = json.loads(git('show', f'{commit}:app/package.json'))['version']
+    version = legacy_package(commit)['version']
     if not re.fullmatch(r'\d+\.\d+\.\d+', version):
         raise ValueError('需要正式版本号')
     tag = 'v' + version

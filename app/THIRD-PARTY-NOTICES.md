@@ -2,13 +2,11 @@
 
 ## 社区代码许可
 
-[EasyLauncher Community](https://github.com/WizLiang/EasyLauncher) 由 WizLiang 和社区贡献者维护。WizLiang 有权许可的社区原创代码及修改，以及其他作者明确按 ISC 提供的贡献，采用 ISC 许可证。复用这些代码时须在所有副本中保留版权和许可声明。作者保留各自贡献的版权。
-
-源码仓库和应用包 `app.asar` 内的许可全文均为 `LICENSE`。便携包根目录及升级包 `CommunityUpdate` 目录内另附同一份 `LICENSE-EasyLauncher-Community.txt`。便携包根目录的 `LICENSE` 属于 Electron，`LICENSES.chromium.html` 保留 Chromium 的相关声明。
+社区原创代码中明确列入 [源码许可清单](LICENSE-SCOPE.md) 的文件采用 MPL 2.0。清单附有许可声明、对应版本的源码获取方式以及发行文件与源码路径的对照。便携包和升级包均附带许可全文与清单。
 
 ## 原版和其他来源
 
-原版 EasyLauncher 由依赖小黑开发。原版代码、未明确采用 ISC 的贡献、游戏名称与商标、素材和第三方组件均按各自授权处理。社区代码的 ISC 许可不授予整个启动器或上述内容的商业使用权和再分发权。请结合原始文件声明和提交历史核对来源，授权不明的部分请先向权利人确认。
+原版 EasyLauncher 由依赖小黑开发。原版代码、其他作者的独立贡献、游戏名称与商标、素材和第三方组件均按各自授权处理。社区代码的 MPL 2.0 许可不授予整个启动器或上述内容的商业使用权和再分发权。请结合原始文件声明和提交历史核对来源，授权不明的部分请先向权利人确认。
 
 社区版便携包和应用升级包不附带原版 Flash DLL、游戏 SWF、旧 ABC、视频文件或原生辅助程序。下列来源说明保留供核对。导入后，原 src/flash 中的运行资源保存在 resources/swf/，其余组件沿用原路径。
 

@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const asar = require('@electron/asar');
-const { ROOT_DIR, APP_DIR, stageCleanApp } = require('./stage-app');
+const { APP_NOTICES, stageCleanApp } = require('./stage-app');
 
 async function buildVerifiedApp(archivePath) {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'easylauncher-asar-verify-'));
@@ -23,8 +23,7 @@ async function buildVerifiedApp(archivePath) {
     const requiredEntries = [
       '/main.js',
       '/package.json',
-      '/LICENSE',
-      '/THIRD-PARTY-NOTICES.md',
+      ...Object.keys(APP_NOTICES).map(name => '/' + name),
       '/src/main/application.js',
       '/src/main/flash-assets.js',
       '/src/main/runtime-manifest.json',
@@ -53,8 +52,8 @@ async function buildVerifiedApp(archivePath) {
         throw new Error('app.asar 缺少必要条目: ' + expected);
       }
     }
-    for (const [name, root] of [['LICENSE', ROOT_DIR], ['THIRD-PARTY-NOTICES.md', APP_DIR]]) {
-      const source = fs.readFileSync(path.join(root, name));
+    for (const [name, file] of Object.entries(APP_NOTICES)) {
+      const source = fs.readFileSync(file);
       if (!source.length || !asar.extractFile(archivePath, name).equals(source)) {
         throw new Error('app.asar 许可文件缺失或内容不一致 ' + name);
       }
@@ -68,7 +67,8 @@ async function buildVerifiedApp(archivePath) {
     }
 
     const packedPkg = JSON.parse(asar.extractFile(archivePath, 'package.json').toString('utf8'));
-    if (packedPkg.version !== pkg.version || packedPkg.main !== 'main.js') {
+    if (packedPkg.version !== pkg.version || packedPkg.main !== 'main.js' ||
+        packedPkg.license !== 'SEE LICENSE IN LICENSE-SCOPE.md') {
       throw new Error('app.asar 内的 package.json 元数据校验不匹配');
     }
 

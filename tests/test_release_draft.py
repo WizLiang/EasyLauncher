@@ -7,10 +7,19 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts/delta'))
+import build
 import prepare
 
 
 class DraftTests(unittest.TestCase):
+    def test_legacy_delta_does_not_build_an_incomplete_community_package(self):
+        with patch.object(build, 'git', return_value=b'{"communityLayout":1}'), patch.object(build, 'read_base') as read:
+            with self.assertRaisesRegex(ValueError, 'community:build'):
+                build.build('base.zip', self.archive, 'community')
+            read.assert_not_called()
+        with patch.object(build, 'git', return_value=b'{"version":"1.4.7"}'):
+            self.assertEqual(build.legacy_package('previous')['version'], '1.4.7')
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
