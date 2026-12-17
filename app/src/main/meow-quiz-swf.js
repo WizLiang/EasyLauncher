@@ -1,9 +1,7 @@
 'use strict';
-const fs = require('fs');
-const path = require('path');
+const assets = require('./flash-assets');
 const { createHash } = require('crypto');
 const { decodeMovie } = require('./assist-levels-swf');
-const manifest = require('../flash/meow-quiz.json');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 let payload;
 
@@ -17,10 +15,11 @@ function isMeowQuizResource(value) {
 }
 
 function patchMeowQuiz(bytes) {
+  const manifest = assets.read('meow-quiz.json');
   const identity = hash(bytes);
   if (identity !== manifest.original && identity !== manifest.decoded && hash(decodeMovie(bytes)) !== manifest.decoded) return null;
   if (!payload) {
-    const candidate = fs.readFileSync(path.join(__dirname, '../flash/meow-quiz.swf'));
+    const candidate = assets.read('meow-quiz.swf');
     if (hash(candidate) !== manifest.patched) throw new Error('喵问答组件校验失败');
     payload = candidate;
   }

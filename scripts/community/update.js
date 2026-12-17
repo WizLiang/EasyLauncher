@@ -1,0 +1,110 @@
+'use strict';
+// Runs via the installed launcher in Node mode, with the game and tray closed.
+// Never require the installed ASAR or read anything in data/.
+if (require.main === module) process.noAsar = true;
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const shared = require.main === module ? './lib/' : '../../app/src/main/';
+const {asarIndex,readAsar} = require(shared + 'runtime-source');
+const {manifest,readVerified} = require(shared + 'runtime-files');
+const {importPlan,commitFiles,inspectRuntime} = require(shared + 'runtime-install');
+const {legacyHash} = require(shared + 'runtime-versions');
+const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+
+function read(file, max = 40*1024*1024) {
+  const info = fs.lstatSync(file);
+  if (!info.isFile() || info.size > max) throw Error('文件类型或大小异常');
+  return fs.readFileSync(file);
+}
+
+function identify(bytes) {
+  if (hash(bytes) === legacyHash) return '1.4.7';
+  const {files,start} = asarIndex(bytes);
+  const meta = files['package.json'];
+  if (!meta || meta.unpacked || meta.link || !/^\d{1,9}$/.test(meta.offset) ||
+      !Number.isInteger(meta.size) || meta.size < 1 || meta.size > 65536) throw Error('无法识别应用包');
+  const pos = start + Number(meta.offset);
+  const pkg = JSON.parse(bytes.toString('utf8',pos,pos+meta.size));
+  if (pkg.name !== 'easylauncher' || pkg.communityLayout !== 1 || pkg.main !== 'main.js' ||
+      !/^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$/.test(pkg.version)) {
+    throw Error('仅支持 v1.4.7 正式补丁或兼容社区版，其他版本请在新目录解压便携包');
+  }
+  return pkg.version;
+}
+
+function replace(target, bytes) {
+  const temp = target + '.new-' + crypto.randomBytes(8).toString('hex');
+  try {
+    fs.writeFileSync(temp,bytes,{flag:'wx'});
+    if (!read(temp).equals(bytes)) throw Error('写入校验失败，已停止替换');
+    fs.renameSync(temp,target);
+  } finally {
+    if (fs.existsSync(temp)) fs.unlinkSync(temp);
+  }
+}
+
+function externalize(resources, current) {
+  const files = new Map();
+  readAsar(current,files);
+  const keys = Object.keys(manifest).filter(key => key.startsWith('swf/'));
+  const has = key => {
+    try { readVerified(path.join(resources,key),manifest[key]); return true; }
+    catch (_) { return false; }
+  };
+  const plan = importPlan(files,keys,has);
+  commitFiles(resources,plan,() => {
+    if (!keys.every(has)) throw Error('外置组件复检失败');
+  });
+}
+
+function update(root, bundle, rollback = false) {
+  const resources = path.join(root,'resources');
+  if (!fs.lstatSync(resources).isDirectory()) throw Error('安装目录异常');
+  const target = path.join(resources,'app.asar');
+  const current = read(target);
+  const installed = identify(current);
+  const from = hash(current);
+  const backup = path.join(resources,'community-backups');
+  if (fs.existsSync(backup) && !fs.lstatSync(backup).isDirectory()) throw Error('备份目录异常');
+
+  if (rollback) {
+    if (!fs.existsSync(path.join(backup,from + '.previous'))) throw Error('本版本还没有可回退的升级记录');
+    const previous = read(path.join(backup,from + '.previous'),64).toString();
+    if (!/^[0-9a-f]{64}$/.test(previous)) throw Error('回退记录无效');
+    const bytes = read(path.join(backup,previous + '.bak'));
+    if (hash(bytes) !== previous) throw Error('备份损坏，未回退');
+    const version = identify(bytes);
+    replace(target,bytes);
+    return '已回退到 v' + version + '，运行组件和用户数据未改动。';
+  }
+
+  const next = read(path.join(bundle,'application.bin'));
+  const to = hash(next);
+  if (to !== read(path.join(bundle,'application.sha256'),128).toString().trim()) throw Error('升级包校验失败');
+  const version = identify(next);
+  if (version === '1.4.7') throw Error('请使用回退功能恢复旧版');
+  if (to === from) return '当前已是该版本，无需重复安装。';
+
+  // Write a content-addressed recovery point before changing the application.
+  // If interrupted before the final rename, the old application remains intact.
+  if (!fs.existsSync(backup)) fs.mkdirSync(backup);
+  const saved = path.join(backup,from + '.bak');
+  if (!fs.existsSync(saved)) replace(saved,current);
+  if (hash(read(saved)) !== from) throw Error('已有备份无法校验，已停止更新');
+  if (installed === '1.4.7') {
+    externalize(resources,current);
+    for (const choice of ['bundled','system']) {
+      if (inspectRuntime(resources,choice).missing.length) throw Error('原运行组件不完整，请改用独立便携包');
+    }
+  }
+  replace(path.join(backup,to + '.previous'),Buffer.from(from));
+  replace(target,next);
+  return '已更新到 v' + version + '。请保留 CommunityUpdate 文件夹，以便回退。';
+}
+
+if (require.main === module) {
+  try { console.log(update(path.dirname(__dirname),__dirname,process.argv[2] === '--rollback')); }
+  catch (error) { console.error('操作未完成：' + error.message); process.exitCode = 1; }
+}
+module.exports = {update, identify};

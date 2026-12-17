@@ -25,13 +25,13 @@ function byteRange(value, size) {
   return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && end >= start && start < size ? { start, end } : false;
 }
 class VideoCache {
-  constructor({ directory, resources, log = () => {} }) {
+  constructor({ directory, resources, manifest, log = () => {} }) {
     this.directory = path.resolve(directory); this.resources = resources; this.log = log;
     this.minimal = false;
     this.clipPath = '/short/' + crypto.randomBytes(16).toString('hex');
     this.entries = new Map(); this.tokens = new Map(); this.sockets = new Set(); this.enabled = true; this.base = ''; this.server = null;
     this.verified = new Map(); this.revision = 0; this.starting = null;
-    this.manifest = JSON.parse(fs.readFileSync(path.join(resources, 'manifest.json'), 'utf8'));
+    this.manifest = manifest || JSON.parse(fs.readFileSync(path.join(resources, 'manifest.json'), 'utf8'));
     if (!Array.isArray(this.manifest) || this.manifest.length > 100) throw new Error('无效视频清单');
     let total = 0;
     for (const item of this.manifest) {

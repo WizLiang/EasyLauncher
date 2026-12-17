@@ -6,11 +6,11 @@ const path = require('path');
 const asar = require('@electron/asar');
 const { stageCleanApp } = require('./stage-app');
 
-async function main() {
+async function buildVerifiedApp(archivePath) {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'easylauncher-asar-verify-'));
   try {
     const stagedDir = path.join(tempRoot, 'app');
-    const archivePath = path.join(tempRoot, 'app.asar');
+    if (!archivePath) archivePath = path.join(tempRoot, 'app.asar');
     const pkg = stageCleanApp(stagedDir);
 
     await asar.createPackage(stagedDir, archivePath);
@@ -19,12 +19,23 @@ async function main() {
       throw new Error('生成的 app.asar 文件为空');
     }
 
-    const entries = new Set(asar.listPackage(archivePath));
+    const entries = new Set(asar.listPackage(archivePath).map(name => name.replace(/\\/g, '/')));
     const requiredEntries = [
       '/main.js',
       '/package.json',
       '/THIRD-PARTY-NOTICES.md',
       '/src/main/application.js',
+      '/src/main/flash-assets.js',
+      '/src/main/runtime-manifest.json',
+      '/src/main/runtime-versions.js',
+      '/src/main/runtime-files.js',
+      '/src/main/runtime-source.js',
+      '/src/main/runtime-install.js',
+      '/src/main/import-window.js',
+      '/src/preload/import-runtime.js',
+      '/src/renderer/import-runtime.html',
+      '/src/renderer/import-runtime.js',
+      '/src/renderer/import-runtime.css',
       '/src/main/gvg.js',
       '/src/main/gvg-bridge.json',
       '/src/main/awaken-bridge.json',
@@ -42,9 +53,9 @@ async function main() {
       }
     }
 
-    const forbiddenPrefixes = ['/.git', '/tests', '/scripts', '/dist', '/.eslintrc'];
+    const forbiddenPrefixes = ['/.git', '/tests', '/scripts', '/dist', '/.eslintrc', '/src/flash', '/data', '/resources'];
     for (const entry of entries) {
-      if (forbiddenPrefixes.some(prefix => entry === prefix || entry.startsWith(prefix + '/'))) {
+      if (/\.(swf|abc|exe|dll|asar|enc|flv|zip|bak)$/i.test(entry) || forbiddenPrefixes.some(prefix => entry === prefix || entry.startsWith(prefix + '/'))) {
         throw new Error('app.asar 混入了非应用文件: ' + entry);
       }
     }
@@ -56,12 +67,15 @@ async function main() {
 
     const sizeMb = (stat.size / (1024 * 1024)).toFixed(2);
     console.log(`asar 打包校验通过: v${pkg.version}, 共 ${entries.size} 个条目, 包大小 ${sizeMb} MB`);
+    return pkg;
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 }
 
-main().catch(error => {
+module.exports = {buildVerifiedApp};
+
+if (require.main === module) buildVerifiedApp().catch(error => {
   console.error('asar 打包校验失败:', error.message);
   process.exit(1);
 });

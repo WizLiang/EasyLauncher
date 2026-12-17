@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>EasyLauncher Community · 导入运行组件</title>
+  <link rel="stylesheet" href="import-runtime.css">
+</head>
+<body>
+  <main>
+    <header><span class="mark" aria-hidden="true"></span>EasyLauncher <span>Community</span></header>
+    <h1>导入运行组件</h1>
+    <p>选择本机已有的启动器。校验通过后，社区版会自动重启一次。以后更新时，兼容的组件可以继续使用。</p>
+    <div class="sources">
+      <button id="folder"><b>选择安装目录</b><span>原版 1.4.1 或社区版 v1.4.7</span></button>
+      <button id="file"><b>选择本地文件</b><span>1.4.1 ZIP 或旧版 app.asar</span></button>
+    </div>
+    <div id="status" role="status" aria-live="polite"></div>
+    <footer>仅复制已核对的运行组件。不修改原目录，不导入账号或设置。</footer>
+  </main>
+  <script src="import-runtime.js"></script>
+</body>
+</html>

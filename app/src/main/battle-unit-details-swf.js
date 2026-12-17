@@ -1,7 +1,6 @@
 'use strict';
+const assets = require('./flash-assets');
 const zlib = require('zlib');
-const fs = require('fs');
-const path = require('path');
 const { createHash } = require('crypto');
 const { decodeMovie } = require('./assist-levels-swf');
 const { readSwfBody } = require('./core-frame-rate-swf');
@@ -22,7 +21,7 @@ function patchBattleUnitDetails(bytes, details = true) {
   const identity = hash(bytes);
   if (cached?.identity === identity && cached.details === details) return cached.movie;
   const file = details ? 'battle-unit-details.json' : 'battle-effect-cleanup.json';
-  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../flash', file), 'utf8'));
+  const manifest = assets.read(file);
   const movie = decodeMovie(bytes);
   const body = readSwfBody(movie);
   if (!body || hash(body) !== manifest.original) return null;

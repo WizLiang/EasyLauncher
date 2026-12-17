@@ -1,31 +1,11 @@
 'use strict';
+const assets = require('./flash-assets');
 const zlib = require('zlib');
-const fs = require('fs');
-const path = require('path');
 const MAX_MOVIE = 4 * 1024 * 1024;
 // Recognize the entry by its loader contract instead of a weekly file hash.
 const ENTRY_MARKERS = [
   'versionCompleteHandler', 'resource.cfg', 'flash/core/LoginConfig.xml', 'decryptSWF'
 ];
-const bridge = fs.readFileSync(path.join(__dirname, '../flash/visibility.abc'));
-const movementBridge = fs.readFileSync(path.join(__dirname, '../flash/movement-interpolation.abc'));
-const fragmentBridge = fs.readFileSync(path.join(__dirname, '../flash/fragment-details.abc'));
-const skillScrollBridge = fs.readFileSync(path.join(__dirname, '../flash/skill-tooltip-scroll.abc'));
-const sealedBridge = fs.readFileSync(path.join(__dirname, '../flash/sealed-ninja.abc'));
-const replayBridge = fs.readFileSync(path.join(__dirname, '../flash/battle-replay.abc'));
-const escortBridge = fs.readFileSync(path.join(__dirname, '../flash/escort.abc'));
-const wantedBridge = fs.readFileSync(path.join(__dirname, '../flash/wanted.abc'));
-const befallBridge = fs.readFileSync(path.join(__dirname, '../flash/befall.abc'));
-const rankedBridge = fs.readFileSync(path.join(__dirname, '../flash/ranked-battle.abc'));
-const arenaBridge = fs.readFileSync(path.join(__dirname, '../flash/arena.abc'));
-const doubleArenaBridge = fs.readFileSync(path.join(__dirname, '../flash/double-arena.abc'));
-const shopBridge = fs.readFileSync(path.join(__dirname, '../flash/shop.abc'));
-const survivalBridge = fs.readFileSync(path.join(__dirname, '../flash/survival.abc'));
-const quizBridge = fs.readFileSync(path.join(__dirname, '../flash/ninja-quiz.abc'));
-const teamBridge = require('./team-rounds-bridge').fixedRoundBridge(
-  fs.readFileSync(path.join(__dirname, '../flash/team-dungeon.abc')));
-const fairyBridge = fs.readFileSync(path.join(__dirname, '../flash/fairy-activity.abc'));
-const festivalBridge = fs.readFileSync(path.join(__dirname, '../flash/festival-gifts.abc'));
 const awakenBridge = Buffer.from(require('./awaken-bridge.json'), 'base64');
 const breakAttrsBridge = Buffer.from(require('./break-attrs-bridge.json'), 'base64');
 const combatPowerBridge = Buffer.from(require('./combat-power-bridge.json').abc, 'base64');
@@ -51,7 +31,7 @@ function readMovie(movie) {
   if (body.length + 8 !== length) throw new Error('Invalid decompressed SWF length');
   return { body, signature };
 }
-function injectBridge(movie, payload = bridge) {
+function injectBridge(movie, payload = assets.read('visibility.abc')) {
   const { body, signature } = readMovie(movie);
   const rectBytes = Math.ceil((5 + (body[0] >> 3) * 4) / 8);
   let cursor = rectBytes + 4, insertAt = -1, as3 = false, ended = false, hasVisibility = false, hasPriority = false, hasChat = false, hasCombatPower = false, hasAwaken = false, hasBreakAttrs = false;
@@ -82,7 +62,13 @@ function injectBridge(movie, payload = bridge) {
   if (hasVisibility && hasPriority && hasChat && hasCombatPower && hasAwaken && hasBreakAttrs) return movie;
   // Eager ABC executes its fixed callback registration before the original game scripts.
   const abc = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.visibility\0'), payload]));
-  const movement = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.movementInterpolation\0'), movementBridge]));
+  function optionalTag(label, file) {
+    let bytes = assets.optional(file);
+    if (!bytes) return null;
+    if (file === 'team-dungeon.abc') bytes = require('./team-rounds-bridge').fixedRoundBridge(bytes);
+    return tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.' + label + '\0'), bytes]));
+  }
+  const movement = optionalTag('movementInterpolation', 'movement-interpolation.abc');
   // Keep the extra class in its own ABC. Combining independently compiled scripts
   // changes AVM2 scope initialization in legacy Flash and breaks the existing bridge.
   const gvg = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.gvg\0'),
@@ -91,28 +77,28 @@ function injectBridge(movie, payload = bridge) {
     Buffer.from(require('./priority-adapter.json').abc, 'base64')]));
   const boss = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.bossActivity\0'),
     Buffer.from(require('./boss-adapter.json').abc, 'base64')]));
-  const fairy = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.fairy\0'), fairyBridge]));
+  const fairy = optionalTag('fairy', 'fairy-activity.abc');
   const combatPower = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.combatPower\0'), combatPowerBridge]));
   const chatCollapse = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.chatCollapse\0'), chatCollapseBridge]));
-  const festival = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.festivalGifts\0'), festivalBridge]));
-  const fragments = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.fragments\0'), fragmentBridge]));
-  const skillScroll = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.skillTooltipScroll\0'), skillScrollBridge]));
-  const sealed = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.sealedNinja\0'), sealedBridge]));
-  const team = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.teamDungeon\0'), teamBridge]));
-  const quiz = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.ninjaQuiz\0'), quizBridge]));
-  const survival = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.survival\0'), survivalBridge]));
-  const ranked = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.rankedBattle\0'), rankedBridge]));
-  const arena = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.arena\0'), arenaBridge]));
-  const doubleArena = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.doubleArena\0'), doubleArenaBridge]));
-  const shop = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.shop\0'), shopBridge]));
-  const befall = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.befall\0'), befallBridge]));
-  const escort = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.escort\0'), escortBridge]));
-  const wanted = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.wanted\0'), wantedBridge]));
-  const replay = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.battleReplay\0'), replayBridge]));
+  const festival = optionalTag('festivalGifts', 'festival-gifts.abc');
+  const fragments = optionalTag('fragments', 'fragment-details.abc');
+  const skillScroll = optionalTag('skillTooltipScroll', 'skill-tooltip-scroll.abc');
+  const sealed = optionalTag('sealedNinja', 'sealed-ninja.abc');
+  const team = optionalTag('teamDungeon', 'team-dungeon.abc');
+  const quiz = optionalTag('ninjaQuiz', 'ninja-quiz.abc');
+  const survival = optionalTag('survival', 'survival.abc');
+  const ranked = optionalTag('rankedBattle', 'ranked-battle.abc');
+  const arena = optionalTag('arena', 'arena.abc');
+  const doubleArena = optionalTag('doubleArena', 'double-arena.abc');
+  const shop = optionalTag('shop', 'shop.abc');
+  const befall = optionalTag('befall', 'befall.abc');
+  const escort = optionalTag('escort', 'escort.abc');
+  const wanted = optionalTag('wanted', 'wanted.abc');
+  const replay = optionalTag('battleReplay', 'battle-replay.abc');
   const awaken = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.awaken\0'), awakenBridge]));
   const breakAttrs = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.breakAttrs\0'), breakAttrsBridge]));
   const additions = hasVisibility ? [] :
-    [replay, escort, wanted, befall, ranked, shop, doubleArena, arena, survival, quiz, team, sealed, boss, gvg, fairy, festival, fragments, skillScroll, movement];
+    [replay, escort, wanted, befall, ranked, shop, doubleArena, arena, survival, quiz, team, sealed, boss, gvg, fairy, festival, fragments, skillScroll, movement].filter(Boolean);
   if (!hasPriority) additions.push(priority);
   if (!hasAwaken) additions.push(awaken);
   if (!hasBreakAttrs) additions.push(breakAttrs);

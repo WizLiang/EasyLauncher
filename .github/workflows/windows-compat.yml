@@ -4,6 +4,15 @@ on:
   pull_request:
     paths:
       - '.github/workflows/windows-compat.yml'
+      - 'scripts/community/**'
+      - 'scripts/verify-asar.js'
+      - 'app/main.js'
+      - 'app/src/main/runtime-*'
+      - 'app/src/main/import-window.js'
+      - 'app/src/main/flash-assets.js'
+      - 'app/src/preload/import-runtime.js'
+      - 'app/src/renderer/import-runtime.*'
+      - 'tests/community-*.test.js'
       - 'app/src/main/speed.js'
       - 'app/src/main/settings.js'
       - 'app/src/main/wine-compat.js'
@@ -29,3 +38,21 @@ jobs:
         with:
           node-version: 22
       - run: node --test tests/settings.test.js tests/wine-compat.test.js tests/speed-diagnostics.test.js
+
+  community:
+    name: Windows Community packaging and first launch
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm --prefix app ci --omit=dev
+      - run: node --test tests/community-assets.test.js tests/community-import.test.js tests/community-update.test.js
+      - name: Verify clean portable package without game resources
+        shell: pwsh
+        run: ./scripts/community/check-windows.ps1

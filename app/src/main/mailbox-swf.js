@@ -1,9 +1,7 @@
 'use strict';
-const fs = require('fs');
-const path = require('path');
+const assets = require('./flash-assets');
 const { createHash } = require('crypto');
 const { decodeMovie } = require('./assist-levels-swf');
-const manifest = require('../flash/mailbox.json');
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 let payload;
@@ -18,10 +16,11 @@ function isMailboxResource(value) {
 }
 
 function patchMailbox(bytes) {
+  const manifest = assets.read('mailbox.json');
   const identity = hash(bytes);
   if (identity !== manifest.original && identity !== manifest.decoded && hash(decodeMovie(bytes)) !== manifest.decoded) return null;
   if (!payload) {
-    const movie = fs.readFileSync(path.join(__dirname, '../flash/mailbox.swf'));
+    const movie = assets.read('mailbox.swf');
     if (hash(movie) !== manifest.patched) throw new Error('邮箱辅助组件校验失败');
     payload = movie;
   }

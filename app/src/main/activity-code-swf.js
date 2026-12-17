@@ -1,4 +1,5 @@
 'use strict';
+const assets = require('./flash-assets');
 const { createHash } = require('crypto');
 const zlib = require('zlib');
 const { decodeMovie } = require('./assist-levels-swf');
@@ -37,7 +38,7 @@ function readActivityCode(bytes) {
 }
 
 function patchActivityCode(bytes, features) {
-  const profiles = require('../flash/activity-code-patches.json');
+  const profiles = assets.read('activity-code-patches.json');
   const movie = readActivityCode(bytes);
   if (!movie || movie.code.length !== 1) return null;
   const [original] = movie.code;

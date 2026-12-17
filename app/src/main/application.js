@@ -33,6 +33,7 @@ const easyplusplusControl = require('./easyplusplus-control');
 function start({ app, paths, settings, resource }) {
   const development = !app.isPackaged && process.env.EASYLAUNCHER_DEV_SESSION === '1';
   const log = require('./logger')(paths.logs);
+  require('./flash-assets').configure(resource(), log);
   const audioVolume = new AudioVolume(resource('native', 'easy-audio-volume.exe'), settings.get('audioVolume'), log);
   const meowQuizBank = require('./meow-quiz-bank').createMeowQuizBank(path.join(paths.root, 'meow-quiz-learned.json'), log);
   const onPotionGain = require('./potion-gain-log').createPotionGainLog(paths.root, log);
@@ -1457,7 +1458,8 @@ function start({ app, paths, settings, resource }) {
   app.once('will-quit',()=>boss.destroy());
   app.whenReady().then(async () => {
     try {
-      videoCache = new VideoCache({ directory: paths.media, resources: resource('videos'), log });
+      videoCache = new VideoCache({ directory: paths.media, resources: resource('videos'), log,
+        manifest: JSON.parse(require('./runtime-files').readComponent(resource(), 'videos/manifest.json').toString('utf8')) });
       videoCache.enabled = settings.get('h264Cache');
       videoCache.minimal = settings.get('minimalBattle');
       if (videoCache.enabled || videoCache.minimal) await videoCache.start();

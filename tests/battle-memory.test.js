@@ -23,10 +23,11 @@ test('slots expire, cancel by guest and release exactly once', async () => {
   assert.deepEqual(budget.stats(), { active:0, waiting:0, peak:1, queued:3, expired:1 });
 });
 
-// Replace SWF modules which require binary assets from the base installation.
+// Keep only the resource routing predicates used in this concurrency test.
 function loadResource(budgets) {
   const source = fs.readFileSync(require.resolve('../app/src/main/visibility-resource'), 'utf8');
   const stubs = new Proxy({
+    FlashAssetError: require("../app/src/main/flash-assets").FlashAssetError,
     MAX_MOVIE: 4194304, MADARA_EFFECT_MAX: 33554432,
     isMadaraEffectResource: url => url === 'large',
     isPeinEffectResource: url => url === 'small'

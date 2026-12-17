@@ -11,22 +11,16 @@ const source = fs.readFileSync(sourcePath, 'utf8');
 const bridge = require('../app/src/main/chat-collapse-bridge.json');
 
 function loadVisibility() {
-  const readFileSync = fs.readFileSync;
   const load = Module._load;
   const resolved = require.resolve('../app/src/main/visibility-swf');
   try {
-    fs.readFileSync = function (file, ...args) {
-      if (String(file).endsWith('.abc')) return Buffer.alloc(0);
-      return readFileSync.call(this, file, ...args);
-    };
     Module._load = function (request, parent, isMain) {
-      if (request === './team-rounds-bridge') return { fixedRoundBridge: value => value };
+      if (request === './flash-assets') return { read: () => Buffer.alloc(0), optional: () => Buffer.alloc(0) };
       return load.call(this, request, parent, isMain);
     };
     delete require.cache[resolved];
     return require(resolved);
   } finally {
-    fs.readFileSync = readFileSync;
     Module._load = load;
   }
 }

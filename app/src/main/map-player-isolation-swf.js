@@ -1,10 +1,7 @@
 'use strict';
-const fs = require('fs');
-const path = require('path');
+const assets = require('./flash-assets');
 const { createHash } = require('crypto');
 const { decodeMovie } = require('./assist-levels-swf');
-const manifest = require('../flash/map-player-isolation.json');
-const { original, decoded } = manifest;
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const payloads = new Map();
@@ -19,12 +16,14 @@ function isMapPlayerResource(value) {
 }
 
 function patchMapPlayers(bytes, hidden) {
+  const manifest = assets.read('map-player-isolation.json');
+  const { original, decoded } = manifest;
   const identity = hash(bytes);
   if (identity !== original && identity !== decoded && hash(decodeMovie(bytes)) !== decoded) return null;
   const mode = hidden ? 'hidden' : 'visible';
   if (!payloads.has(mode)) {
     const file = hidden ? 'map-player-isolation-hidden.swf' : 'map-player-isolation.swf';
-    const candidate = fs.readFileSync(path.join(__dirname, '../flash', file));
+    const candidate = assets.read(file);
     if (hash(candidate) !== manifest[mode]) throw new Error('玩家组件校验失败');
     payloads.set(mode, candidate);
   }

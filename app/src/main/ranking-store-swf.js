@@ -1,7 +1,6 @@
 'use strict';
+const assets = require('./flash-assets');
 const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
 const { decodeMovie } = require('./assist-levels-swf');
 const { readSwfBody } = require('./core-frame-rate-swf');
 
@@ -29,7 +28,7 @@ function patchRankingStore(bytes) {
     if (!body || digest(body) !== ORIGINAL_BODY_SHA256) return null;
   }
   if (!patched) {
-    const candidate = fs.readFileSync(path.join(__dirname, '../flash/ranking-store.swf'));
+    const candidate = assets.read('ranking-store.swf');
     if (digest(candidate) !== PATCH_SHA256) throw new Error('商人体力药水资源校验失败');
     patched = candidate;
   }

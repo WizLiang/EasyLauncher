@@ -7,7 +7,7 @@ class AudioVolume {
   }
 
   start() {
-    if (this.child) return;
+    if (!this.executable || this.child) return;
     const child = spawn(this.executable, [String(process.pid), String(this.volume)], {
       windowsHide: true,
       stdio: ['pipe', 'ignore', 'ignore'],

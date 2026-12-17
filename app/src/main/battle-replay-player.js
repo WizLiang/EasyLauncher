@@ -1,5 +1,6 @@
 'use strict';
-const fs=require('fs'),path=require('path'),http=require('http'),https=require('https'),zlib=require('zlib'),crypto=require('crypto');
+const assets = require('./flash-assets');
+const http=require('http'),https=require('https'),zlib=require('zlib'),crypto=require('crypto');
 const {VisibilityResource}=require('./visibility-resource'),{patchEntry}=require('./visibility-swf');
 const {decodeMovie}=require('./assist-levels-swf'),{inspectRecord}=require('./battle-replays');
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -7,8 +8,8 @@ function patchPlayerResource(bytes,url){
  const pathname=new URL(url).pathname;
  if(pathname.endsWith('/entry.swf'))return patchEntry(bytes);
  if(pathname.endsWith('/BattlePlugin.swf')){
-  const meta=require('../flash/battle-player.json');if(hash(bytes)!==meta.original && hash(decodeMovie(bytes))!==meta.decoded)throw Error('当前战斗模块已更新，回放适配需要更新');
-  const patched=fs.readFileSync(path.join(__dirname,'../flash/battle-player.swf'));if(hash(patched)!==meta.patched)throw Error('回放组件校验失败');return patched;
+  const meta=assets.read('battle-player.json');if(hash(bytes)!==meta.original && hash(decodeMovie(bytes))!==meta.decoded)throw Error('当前战斗模块已更新，回放适配需要更新');
+  const patched=assets.read('battle-player.swf');if(hash(patched)!==meta.patched)throw Error('回放组件校验失败');return patched;
  }
  let compressed=true,text;try{text=zlib.inflateSync(bytes).toString('utf8');}catch(_){compressed=false;text=bytes.toString('utf8');}
  if(pathname.endsWith('/PluginConfig.xml'))text=text.replace(/<autorun\b[^>]*>[\s\S]*?<\/autorun>/,'<autorun><plugin interface="sound.INarutoSound"/></autorun>').replace(/<startup\b[^>]*>[\s\S]*?<\/startup>/,'<startup/>');
@@ -17,6 +18,10 @@ function patchPlayerResource(bytes,url){
  return compressed?zlib.deflateSync(Buffer.from(text)):Buffer.from(text);
 }
 async function openReplay({BrowserWindow,bytes,icon,parent,visible=true,log=()=>{}}){
+ // Stop before allocating a server or a window when the player is unavailable.
+ assets.read('battle-player.json');
+ assets.read('battle-player.swf');
+ assets.read('battle-replay.abc');
  const {version}=await inspectRecord(bytes),requests=new Set(),sockets=new Set(),token=crypto.randomBytes(16).toString('hex');let closed=false,adapterError='';
  const server=http.createServer((req,res)=>{
   if(req.method!=='GET'){res.writeHead(405);res.end();return;}

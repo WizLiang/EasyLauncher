@@ -1,0 +1,58 @@
+# EasyLauncher Community 迁移记录（#90）
+
+当前为 **v1.5.0-alpha.1 预览版**。GitHub 正式版仍使用 1.4.1 累积补丁，不能将两种更新包混用。请先在副本上测试。
+
+## 选择安装方式
+
+| 手头的文件 | 操作 |
+| --- | --- |
+| 原版 Windows x64 1.4.1 ZIP | 将 Community Portable 解压到独立目录。双击 `EasyLauncher.exe`，选「选择本地文件」并指定原版 ZIP。 |
+| 原版 1.4.1 或社区版 v1.4.7 已安装目录 | 可在向导中选择该目录、其中的 `resources` 或 `resources/app.asar`。仅导入运行组件，原目录不变。单独的 ASAR 没有 Flash DLL 和原生辅助程序。 |
+| 已安装 v1.4.7，想保留原账号和设置 | 退出程序和托盘，先在本机备份整个目录。在原目录中解压 Update ZIP，确保 `CommunityUpdate` 与 `EasyLauncher.exe` 同级，再运行 `CommunityUpdate/Update.cmd`。 |
+| 已经在用社区便携版 | 日常只需 Update ZIP。需要修复资源时，退出托盘并运行便携包的 `Import.cmd`。也可在向导中选择带有外置资源的社区版目录。 |
+
+选择来源后，向导校验清单并复检落盘结果，成功后自动重启一次。仅缺可选增强时不要求重新导入。只支持表中的来源，不支持 EXE 安装器。不要从陌生人处接收资源包或共用账号目录。
+
+更新工具只替换应用包，第一次从 v1.4.7 升级时还会提取旧包中的 60 个资源。重复更新不会重写相同的应用包。回退前完全退出启动器，在同一目录运行 `CommunityUpdate/Rollback.cmd`。程序从 `resources/community-backups/` 恢复上一个应用包，保留外置文件和 `app.asar.before-pr6`。回退不恢复账号或设置的历史快照，若旧版不识别新版数据，请停止写入并使用升级前的本机备份。
+
+## 构建和验收
+
+构建使用 Node.js、npm、Python 3 和 [Electron 11.5.0 官方 Windows x64 ZIP](https://github.com/electron/electron/releases/tag/v11.5.0)。脚本先核对下载文件的 SHA-256。该旧运行时仅为兼容 Flash，公开发布前仍须核实组件授权及维护风险。无需指定原版启动器路径。
+
+```sh
+npm ci
+npm --prefix app ci --omit=dev
+npm run check
+python3 scripts/community/build.py /path/to/electron-v11.5.0-win32-x64.zip
+# 有本地正式版副本时，另做资源与合成入口对照
+npm run community:compare -- /path/to/v1.4.7/resources/app.asar
+```
+
+`dist/community/` 生成 Portable、Update 两个 ZIP 和 `SHA256SUMS.txt`。构建不会创建标签或发布 Release。新版 ASAR 排除 `src/flash` 和本地运行组件，便携包只附官方运行时、社区应用、图标、说明和导入入口。不要把本地导入后的目录再次打包上传。
+
+Windows CI 用全新目录验证打包、无资源启动、关闭向导和同版本更新。发布前还需要在 Windows 和 Wine 分别确认真实来源导入、旧版升级、回退、登录与多开、战力、变速、回放、日常和限时活动。合成入口比对不能替代游戏内验证。
+
+## 本地来源和组件边界
+
+[运行资源清单](../app/src/main/runtime-manifest.json) 的键相对于目标 `resources/`。每项记录角色、精确字节数和 SHA-256。以原版 Windows x64 1.4.1 为唯一清单基准。散列用于识别已核对的文件，不证明授权或兼容性。运行时不采信来源目录里的校验清单。
+
+| 来源 | 目标 | 用途和缺失处理 |
+| --- | --- | --- |
+| 原包 `resources/flash/` | 原路径 | 32 和 34 两种 Flash 插件。按当前设置选择其一，选中的版本必需。导入时尽量保留两种。 |
+| 旧 `app.asar/src/flash/visibility.abc` | `swf/visibility.abc` | 启动器与游戏的基础显示桥接，必需。 |
+| 同目录其余 21 个 ABC | `swf/` | 日常、活动、回放和界面增强等按需启用。 |
+| 同目录 24 个 SWF、14 个 JSON | `swf/` | 可选的活动、战斗、修行、时装、帧率和回放等模块及元数据。无需导入 AS 源文件或补丁草稿。 |
+| 原包 `resources/native/` | 原路径 | 账号数据保护助手必需。音量助手、变速组件和对应的 MinHook 声明按功能使用。 |
+| 原包 `resources/videos/manifest.json` | 原路径 | 可选的视频索引。缺少时使用游戏原片，不导入媒体目录。 |
+| 社区版自制图标 | `icons/` | [构建脚本](../scripts/community/icons.js) 生成明暗 PNG、ICO 与托盘图标，供向导、使用声明和主窗口使用。无需导入旧图标。 |
+
+已核对 v1.4.7 和原版 1.4.1 的 60 个资源逐字节一致。社区仓库中自行编译的桥接 JSON 继续随应用代码构建。当前工作树没有第三方说明中提及的 `native/` 源码，不能据此假定允许再分发原生程序。Flash、游戏资源、原包辅助程序和视频索引仅从用户选择的本地来源按清单导入，不进入公开构建产物。原始应用代码授权范围仍需单独核实。
+
+### 复核清单
+
+仅在维护者已有解压后的原版 1.4.1、已安装根目录开发依赖时运行。参数为含 `resources/` 的目录。工具只读取指定文件并输出清单，不改安装目录。对新增版本须另行复核来源、用途与兼容性，勿根据本地未知文件自动扩充信任范围。
+
+```sh
+node scripts/community/inventory.js /path/to/1.4.1 > /tmp/runtime-manifest.json
+diff -u app/src/main/runtime-manifest.json /tmp/runtime-manifest.json
+```

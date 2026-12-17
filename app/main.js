@@ -12,15 +12,26 @@ try {
     : process.env.EASYLAUNCHER_DEV_SESSION === '1' ? path.join(__dirname, '.dev-session') : __dirname;
   const paths = initializePaths(app, base);
   if (!app.requestSingleInstanceLock()) app.quit();
-  else {
+  else launch();
+  function launch() {
     app.setAppUserModelId('com.easylauncher.desktop');
     const { Settings } = require('./src/main/settings');
+    const settings = new Settings(paths.settings);
+    const resources = app.isPackaged ? process.resourcesPath : path.join(__dirname, 'resources');
+    const choice = settings.get('flashChoice');
+    const {missing, disabled} = require('./src/main/runtime-install').inspectRuntime(resources, choice);
+    const resource = (...parts) => disabled.has(parts.join('/')) ? null : path.join(resources, ...parts);
+    if (missing.length || process.argv.includes('--import-runtime')) {
+      require('./src/main/import-window').startImport({
+        app, BrowserWindow, dialog, ipcMain, nativeTheme, resources, resource, choice, missing
+      });
+      return;
+    }
+    if (disabled.size) require('./src/main/logger')(paths.logs)('已跳过缺失或校验失败的组件：' + [...disabled].join('、'));
     const { configureRuntime } = require('./src/main/game-runtime');
     const usageNotice = require('./src/main/usage-notice');
-    const settings = new Settings(paths.settings);
     const easyplusplus = require('./src/main/easyplusplus-launch');
     if (easyplusplus.request(process.argv)) easyplusplus.configure(settings);
-    const resource = (...parts) => path.join(app.isPackaged ? process.resourcesPath : path.join(__dirname, 'resources'), ...parts);
     configureRuntime(app, settings, resource);
     // The notice is the only window until the user accepts.
     const keepAlive = () => {};

@@ -1,5 +1,6 @@
 'use strict';
-const fs=require('fs'),path=require('path'),crypto=require('crypto');
+const assets = require('./flash-assets');
+const crypto=require('crypto');
 const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 function decodeMovie(bytes){
  if(bytes.length<19||bytes.toString('ascii',0,3)!=='ZWS'||bytes[3]!==0||bytes.readUInt32BE(4)!==0xffffffff)return bytes;
@@ -11,9 +12,9 @@ function decodeMovie(bytes){
 function isAssistResource(value){try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&u.hostname==='res.huoying.qq.com'&&!u.port&&!u.username&&!u.password&&/^\/NarutoBeta[\w.]+\/flash\/ninjaAid\/NinjaAidPlugin\.swf$/.test(u.pathname);}catch(_){return false;}}
 let patch;
 function patchAssist(bytes){
- const metadata=JSON.parse(fs.readFileSync(path.join(__dirname,'../flash/assist-levels.json'),'utf8'));
+ const metadata=assets.read('assist-levels.json');
  const identity=hash(bytes);if(identity!==metadata.original&&identity!==metadata.decoded&&hash(decodeMovie(bytes))!==metadata.decoded)return null;
- if(!patch){patch=fs.readFileSync(path.join(__dirname,'../flash/assist-levels.swf'));if(hash(patch)!==metadata.patched){patch=null;throw new Error('协助等级组件校验失败');}}
+ if(!patch){patch=assets.read('assist-levels.swf');if(hash(patch)!==metadata.patched){patch=null;throw new Error('协助等级组件校验失败');}}
  return patch;
 }
 module.exports={decodeMovie,isAssistResource,patchAssist};

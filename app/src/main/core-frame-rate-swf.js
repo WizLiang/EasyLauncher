@@ -1,11 +1,9 @@
 'use strict';
-const fs = require('fs');
-const path = require('path');
+const assets = require('./flash-assets');
 const zlib = require('zlib');
 const { createHash } = require('crypto');
 const { decodeMovie } = require('./assist-levels-swf');
 const { tag, MAX_MOVIE } = require('./visibility-swf');
-const patches = require('../flash/frame-rate-patches.json');
 
 const corePattern = '*://res.huoying.qq.com/*/flash/core/naruto.core.swf*';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -47,6 +45,7 @@ function readSwfBody(movie) {
 }
 
 function patchCoreFrameRate(bytes) {
+  const patches = assets.read('frame-rate-patches.json');
   const identity = hash(bytes);
   if (lastResponse?.identity === identity) return lastResponse.movie;
   const movie = decodeMovie(bytes);
@@ -101,7 +100,7 @@ function patchCoreFrameRate(bytes) {
         const adapted = Buffer.concat(patched);
         if (hash(adapted) !== patch.patched) return null;
         const [name, file] = helpers[patch.kind];
-        const helper = fs.readFileSync(path.join(__dirname, '../flash', file));
+        const helper = assets.read(file);
         const injected = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from(name + '\0'), helper]));
         const replaced = tag(82, Buffer.concat([body.subarray(cursor, nameEnd + 1), adapted]));
         changes.push({ start, end, injected, replaced });

@@ -1,7 +1,6 @@
 'use strict';
+const assets = require('./flash-assets');
 const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
 
 // Reviewed against the official resource. The reference changes only PracticePanel.
 const ORIGINAL_SHA256 = '7effcd63d6745153ba03ff68061bfebab58b55b603d0c8e621357ca8b1caf95b';
@@ -20,7 +19,7 @@ function isHuntLifeResource(value) {
 function patchHuntLife(bytes) {
   if (digest(bytes) !== ORIGINAL_SHA256) return null;
   if (!patched) {
-    const candidate = fs.readFileSync(path.join(__dirname, '../flash/huntlife.swf'));
+    const candidate = assets.read('huntlife.swf');
     if (digest(candidate) !== PATCH_SHA256) throw new Error('八门资源校验失败');
     patched = candidate;
   }

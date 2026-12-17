@@ -1,4 +1,5 @@
 'use strict';
+const { FlashAssetError } = require('./flash-assets');
 const { effects, movies } = require('./resource-budget');
 const { isEntryResource, patchEntry, MAX_MOVIE } = require('./visibility-swf');
 const { isHuntLifeResource, patchHuntLife } = require('./huntlife-swf');
@@ -159,7 +160,7 @@ class VisibilityResource {
       headers.push({ name: 'Content-Length', value: String(patched.length) }, { name: 'Cache-Control', value: 'no-store' });
       await api.sendCommand('Fetch.fulfillRequest', { requestId: id, responseCode: 200, responseHeaders: headers, body: patched.toString('base64') });
       fulfilled = true; if (!this.stopped) this.log(feature + '：Flash 资源已加载');
-    } catch (error) { if (!this.stopped) this.log(feature + '：资源适配失败，保留原游戏资源（' + (error && error.message) + '）'); }
+    } catch (error) { if (!this.stopped && !(error instanceof FlashAssetError)) this.log(feature + '：资源适配失败，保留原游戏资源（' + (error && error.message) + '）'); }
     finally {
       if (release) release();
       if (!fulfilled && !this.stopped && !this.contents.isDestroyed()) { try { await api.sendCommand('Fetch.continueRequest', { requestId: id }); } catch (_) {} }
