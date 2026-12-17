@@ -20,22 +20,21 @@ try {
     Remove-Item Env:ELECTRON_RUN_AS_NODE
 }
 
+# Use a temporary Electron entry point in this disposable copy. The ZIP and
+# the app.asar being tested stay byte-for-byte identical to the build output.
+$probe = Join-Path $install 'resources/app'
+New-Item -ItemType Directory -Path $probe | Out-Null
+Move-Item -LiteralPath (Join-Path $install 'resources/app.asar') -Destination $probe
+Set-Content -LiteralPath (Join-Path $probe 'package.json') -Value '{"name":"easylauncher","main":"index.js","version":"1.0.0"}' -Encoding ascii
+Copy-Item -LiteralPath "$PSScriptRoot/check-wizard.js" -Destination (Join-Path $probe 'index.js')
+$log = Join-Path $probe 'wizard.log'
 $process = Start-Process -FilePath $exe -WorkingDirectory $install -PassThru
 try {
-    for ($n = 0; $n -lt 80; $n++) {
-        Start-Sleep -Milliseconds 500
-        $process.Refresh()
-        if ($process.HasExited) { throw 'Exited before opening the import wizard' }
-        if ($process.MainWindowTitle -like 'EasyLauncher Community*') {
-            Write-Host $process.MainWindowTitle
-            if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(10000)) {
-                throw 'Import wizard failed to close'
-            }
-            if ($process.ExitCode -ne 0) { throw 'Unexpected exit code' }
-            return
-        }
+    if (-not $process.WaitForExit(55000)) { throw 'Import wizard failed to close' }
+    if ($process.ExitCode -ne 0 -or (Get-Content -LiteralPath $log -Tail 1) -ne 'Wizard ready') {
+        throw "Import wizard failed. Exit code $($process.ExitCode)"
     }
-    throw "Import wizard did not open. Window title $($process.MainWindowTitle)"
 } finally {
     if (-not $process.HasExited) { $process.Kill() }
+    if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
 }
