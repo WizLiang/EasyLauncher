@@ -17,6 +17,13 @@ function hint() {
 }
 const intro = hint();
 statusLine.textContent = intro;
+// Give keyboard focus to the first action after the initial frame. Wine's
+// software renderer can otherwise leave this window blank until the first Tab.
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  const folder = document.getElementById('folder');
+  if (document.activeElement === document.body && !folder.disabled) folder.focus();
+}));
+
 for (const button of buttons) {
   button.addEventListener('click', async () => {
     buttons.forEach(item => { item.disabled = true; });

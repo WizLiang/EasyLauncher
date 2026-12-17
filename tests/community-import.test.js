@@ -159,6 +159,28 @@ function ui() {
   };
 }
 
+test('wizard sets initial keyboard focus after paint without stealing a selection or starting import', () => {
+  const script = fs.readFileSync(require.resolve('../app/src/renderer/import-runtime'),'utf8');
+  for (const state of ['idle','selected','busy']) {
+    const frames = [];
+    const folder = {disabled:state === 'busy',addEventListener(){},focus(){document.activeElement = folder;}};
+    const file = {addEventListener(){}};
+    const body = {};
+    const document = {
+      body, activeElement:state === 'selected' ? file : body, documentElement:{dataset:{}},
+      getElementById:id=>({folder,file,status:{}})[id], querySelectorAll:()=>[folder,file]
+    };
+    require('node:vm').runInNewContext(script,{
+      document, URLSearchParams, location:{search:''}, requestAnimationFrame:fn=>frames.push(fn)
+    });
+    frames.shift()();
+    assert.notEqual(document.activeElement,folder);
+    frames.shift()();
+    assert.equal(document.activeElement,state === 'idle' ? folder : state === 'selected' ? file : body);
+    assert.equal(frames.length,0);
+  }
+});
+
 test('import wizard follows the system or an explicit launcher palette', async () => {
   const palettes = require('../app/src/main/themes');
   for (const [dark,theme,expected] of [[false,undefined,'light'],[true,undefined,'dark'],[false,'black-gold','black-gold']]) {
