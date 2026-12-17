@@ -127,10 +127,13 @@ def build(electron, output):
                 raise ValueError('缺少必要文件 ' + name)
         command(portable / 'Import.cmd', ['start "" "%~dp0EasyLauncher.exe" --import-runtime'])
         shutil.copyfile(HERE / 'INSTALL.txt', portable / 'INSTALL.txt')
-        shutil.copyfile(ROOT / 'app/THIRD-PARTY-NOTICES.md', portable / 'THIRD-PARTY-NOTICES.md')
         create_update(work / 'update', resources / 'app.asar')
         artifacts = []
         for folder, suffix in [(portable, 'Portable'), (work / 'update', 'Update')]:
+            notices = folder if suffix == 'Portable' else folder / 'CommunityUpdate'
+            # The portable root LICENSE already belongs to Electron.
+            shutil.copyfile(ROOT / 'LICENSE', notices / 'LICENSE-EasyLauncher-Community.txt')
+            shutil.copyfile(ROOT / 'app/THIRD-PARTY-NOTICES.md', notices / 'THIRD-PARTY-NOTICES.md')
             file = work / f'EasyLauncher-Community-v{version}-{suffix}.zip'
             archive(folder, file)
             artifacts.append(file)

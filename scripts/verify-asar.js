@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const asar = require('@electron/asar');
-const { stageCleanApp } = require('./stage-app');
+const { ROOT_DIR, APP_DIR, stageCleanApp } = require('./stage-app');
 
 async function buildVerifiedApp(archivePath) {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'easylauncher-asar-verify-'));
@@ -23,6 +23,7 @@ async function buildVerifiedApp(archivePath) {
     const requiredEntries = [
       '/main.js',
       '/package.json',
+      '/LICENSE',
       '/THIRD-PARTY-NOTICES.md',
       '/src/main/application.js',
       '/src/main/flash-assets.js',
@@ -50,6 +51,12 @@ async function buildVerifiedApp(archivePath) {
     for (const expected of requiredEntries) {
       if (!entries.has(expected)) {
         throw new Error('app.asar 缺少必要条目: ' + expected);
+      }
+    }
+    for (const [name, root] of [['LICENSE', ROOT_DIR], ['THIRD-PARTY-NOTICES.md', APP_DIR]]) {
+      const source = fs.readFileSync(path.join(root, name));
+      if (!source.length || !asar.extractFile(archivePath, name).equals(source)) {
+        throw new Error('app.asar 许可文件缺失或内容不一致 ' + name);
       }
     }
 

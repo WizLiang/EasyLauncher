@@ -56,6 +56,7 @@ function verifyAppDependencies() {
 function stageCleanApp(destDir) {
   const pkg = verifyAppDependencies();
   fs.mkdirSync(destDir, { recursive: true });
+  fs.copyFileSync(path.join(ROOT_DIR, 'LICENSE'), path.join(destDir, 'LICENSE'));
   for (const rel of APP_ENTRIES) {
     const src = path.join(APP_DIR, rel);
     if (!fs.existsSync(src)) {

@@ -11,6 +11,18 @@ python scripts/community/build.py $runtime --output $output
 if ($LASTEXITCODE) { throw 'Packaging failed' }
 Expand-Archive -LiteralPath (Get-ChildItem $output -Filter '*-Portable.zip').FullName -DestinationPath $install
 Expand-Archive -LiteralPath (Get-ChildItem $output -Filter '*-Update.zip').FullName -DestinationPath $install
+# Keep both notices accessible without extracting app.asar, including for standalone updates.
+$notices = @{
+    'LICENSE-EasyLauncher-Community.txt' = 'LICENSE'
+    'THIRD-PARTY-NOTICES.md' = 'app/THIRD-PARTY-NOTICES.md'
+}
+foreach ($folder in @($install, (Join-Path $install 'CommunityUpdate'))) {
+    foreach ($name in $notices.Keys) {
+        $source = (Get-FileHash -LiteralPath $notices[$name]).Hash
+        $copy = (Get-FileHash -LiteralPath (Join-Path $folder $name)).Hash
+        if ($copy -ne $source) { throw "Incorrect license or notice in $folder/$name" }
+    }
+}
 $exe = Join-Path $install 'EasyLauncher.exe'
 Push-Location -LiteralPath $install
 try {
