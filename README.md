@@ -95,7 +95,7 @@
 - **Flash 桥接与素材规范**：自写的 AS3 桥接请参考 `scripts/gvg/build.js` / `scripts/awakening/build.js` 编成 JSON 放进 `app/src/main/` 随补丁交付；**请勿把游戏解包素材、无明确授权的图片或第三方二进制直接提交进仓库**（自定义素材请改为读取用户本地 `data/` 目录）。
 - **测试数据**：单元测试和演示截图请使用模拟数据，不要带入真实账号或凭证。
 
-本仓库由社区共同参与维护，更新节奏随缘，收到的 Issue 和 PR 会在有空时继续处理。欢迎给[仓库](https://github.com/WizLiang/EasyLauncher)点个 ⭐ Star！
+本仓库由社区共同参与维护，收到的 Issue 和 PR 会尽快处理。欢迎给[仓库](https://github.com/WizLiang/EasyLauncher)点个 ⭐ Star！
 
 ## 项目声明与使用须知
 
