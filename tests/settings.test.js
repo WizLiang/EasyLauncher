@@ -12,7 +12,7 @@ test('resource options remain locked until the last game tab in every window clo
   const guests = new Map([[1, new Set()], [2, new Set()]]);
   assert.equal(hasGameTabs(guests), false);
   const runtime = ['recordPotionGains', 'shopAutoPurchase', 'dailyTasks', 'flashQuality',
-    'gameRenderDensity', 'minimalBattle', 'autoOnlineGifts', 'operationRecording', 'battleReplayCapture'];
+    'gameRenderDensity', 'minimalBattle', 'autoOnlineGifts', 'operationRecording', 'battleReplayCapture', 'mapPlayersHidden'];
   const resources = ['flashRenderMode','gameFrameRate','isolateMapPlayers','battleStatusDisplay',
     'mailAssist','meowQuizAssist','assistLevels','fashionFilters','autoEightGates','autoDamo',
     'weaponTrainingAssist','autoNinjaJigsaw','missionCardsAssist','autoMerchantPotions'];

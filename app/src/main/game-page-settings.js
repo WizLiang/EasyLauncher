@@ -2,6 +2,9 @@
 
 // These options determine which resources the game loads. Runtime options
 // (including potion logging) and launcher restart options have separate lifetimes.
+// PlayerPlugin and KnowledgeTestPlugin are left untouched when their feature is
+// off during load. In-game controls can toggle visibility or stop a quiz later,
+// but can't retrofit either component into an already loaded tab.
 const reloadSettings = Object.freeze([
   'flashRenderMode', 'gameFrameRate', 'isolateMapPlayers', 'battleStatusDisplay',
   'mailAssist', 'meowQuizAssist', 'assistLevels', 'fashionFilters',

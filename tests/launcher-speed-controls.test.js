@@ -97,6 +97,7 @@ function launcherFixture() {
         result.firstOption = document.activeElement.textContent;
         sendKey(picker(), 'End');
         result.lastOption = document.activeElement.textContent;
+        result.choiceFocus = getComputedStyle(document.activeElement).outlineStyle;
         sendKey(picker(), 'Escape');
         result.cancelled = rate.value === '3.5' && !picker();
       }
@@ -104,7 +105,8 @@ function launcherFixture() {
       const gates = byId('autoEightGates');
       if (wine) byId('flashRenderMode').click();
       listeners['game-pages-open'](null, true);
-      result.locked = window.testReloadSettings.every(id => byId(id).disabled) &&
+      result.locked = window.testReloadSettings.every(id => byId(id).disabled &&
+        byId(byId(id).getAttribute('aria-describedby'))?.hidden === false) &&
         !picker() && !potion.disabled && !byId('shopAutoPurchase').disabled &&
         !byId('flashQuality').disabled && !byId('assistantPanelNote').hidden;
       caption.click();
@@ -119,7 +121,7 @@ function launcherFixture() {
       await Promise.resolve();
       result.potionOff = !potion.checked && !settings.recordPotionGains;
       listeners['game-pages-open'](null, false);
-      result.unlocked = window.testReloadSettings.every(id => !byId(id).disabled) &&
+      result.unlocked = window.testReloadSettings.every(id => !byId(id).disabled && !byId(id).hasAttribute('aria-describedby')) &&
         byId('assistantPanelNote').hidden && byId('theme').disabled;
       gates.click();
       listeners['game-pages-open'](null, true);
@@ -192,6 +194,7 @@ test('launcher setting choices use in-page menus on Wine and save through the or
       assert.equal(result.labelOpens, true);
       assert.equal(result.firstOption, '0.5');
       assert.equal(result.lastOption, '3.5');
+      assert.equal(result.choiceFocus, 'solid');
       assert.equal(result.cancelled, true);
     }
     assert.deepEqual(result.failure, ['global', 'Simulated mode switch failure']);

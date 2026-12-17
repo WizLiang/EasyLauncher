@@ -63,6 +63,15 @@ async function exercise(wine) {
   await $('.easy-shop-save').onclick();
   check(!$('.easy-shop-dialog'),'save closes');
   await open();
+  if (wine) {
+    const select = $('#shop-day-refine');
+    select.click();
+    check(picker() && panel.dismiss() && !picker() && select.isConnected &&
+      document.activeElement === select,'shortcut closes menu and returns focus');
+  }
+  check(panel.dismiss() && !$('.easy-shop-dialog') && !panel.dismiss(),'only forward Escape after dialog closes');
+  check(writes.length === 1,'dismiss must not save or start a purchase');
+  await open();
   check($('#shop-day-refine').value === 'quantity' && $('#shop-day-refine').nextElementSibling.value === '3','quantity round trip');
   check($('#shop-moon-potion').value === 'remaining','remaining round trip');
   if (wine) {

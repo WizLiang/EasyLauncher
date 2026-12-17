@@ -44,4 +44,4 @@ footer #quit{padding:0}
 [data-theme=black-gold] .settings-dialog { border-width:2px; }
 label.page-locked { color:var(--sub); }
 label.page-locked select:disabled { color:var(--sub); cursor:not-allowed; }
-.page-settings-note { margin:4px 0 10px; line-height:1.55; }
+.page-settings-note { margin:4px 0 10px; color:var(--text); font-size:12px; line-height:1.55; }

@@ -1931,7 +1931,7 @@
       }
 
       if (action === 'escape') {
-        if (awakeningPanel.dismiss() || window.EasyDailyPanel.dismiss()) return;
+        if (shopPanel.dismiss() || awakeningPanel.dismiss() || window.EasyDailyPanel.dismiss()) return;
         const modal = document.querySelector('.add-account-modal');
         if (modal) {
           const cancel = document.getElementById('modalCancel');

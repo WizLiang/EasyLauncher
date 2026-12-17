@@ -9,7 +9,7 @@ window.enableSettingChoices = function (dialog = null) {
   let owner = null;
 
   function close(restoreFocus = false) {
-    if (!owner) return;
+    if (!owner) return false;
     const select = owner;
     owner = null;
     document.removeEventListener('pointerdown', dismissOutside, true);
@@ -21,6 +21,7 @@ window.enableSettingChoices = function (dialog = null) {
     select.removeAttribute('aria-controls');
     menu.remove();
     if (restoreFocus) select.focus({ preventScroll: true });
+    return true;
   }
 
   function open(select) {
@@ -88,6 +89,7 @@ window.enableSettingChoices = function (dialog = null) {
     select.addEventListener('keydown', event => {
       if (!['Enter', ' ', 'ArrowDown', 'ArrowUp', 'F4'].includes(event.key)) return;
       event.preventDefault();
+      document.documentElement.classList.add('keyboard-nav');
       open(select);
     });
   }
@@ -99,6 +101,7 @@ window.enableSettingChoices = function (dialog = null) {
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
+    document.documentElement.classList.add('keyboard-nav');
     const buttons = Array.from(menu.querySelectorAll('button:enabled'));
     let index = buttons.indexOf(document.activeElement);
     if (event.key === 'Home') index = 0;
@@ -113,5 +116,5 @@ window.enableSettingChoices = function (dialog = null) {
     if (owner && !menu.contains(event.target)) close();
   }
   function dismiss() { close(); }
-  return dismiss;
+  return close;
 };

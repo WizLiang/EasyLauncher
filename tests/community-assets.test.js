@@ -86,6 +86,35 @@ test('clean app requires no external files at module load and passes unmodified 
   await assert.rejects(openReplay({}), assets.FlashAssetError);
 });
 
+test('player and quiz integration is decided when the game loads each component', async t => {
+  const {VisibilityResource} = require('../app/src/main/visibility-resource');
+  const {reloadSettings} = require('../app/src/main/game-page-settings');
+  const commands = [], enabled = new Set();
+  const contents = new EventEmitter();
+  contents.isDestroyed = () => false;
+  contents.debugger = new EventEmitter();
+  contents.debugger.sendCommand = async name => {
+    commands.push(name);
+    return {body:'fixture',base64Encoded:false};
+  };
+  const resource = new VisibilityResource(contents, () => {}, {
+    enabled: key => enabled.has(key), patch: () => Buffer.from('adapted')
+  });
+  t.after(() => resource.stop());
+  await resource.ready;
+  for (const [key,file] of [['isolateMapPlayers','player/PlayerPlugin'],['meowQuizAssist','knowledgeTest/KnowledgeTestPlugin']]) {
+    assert.ok(reloadSettings.includes(key));
+    const request = {url:'https://res.huoying.qq.com/NarutoBeta1/flash/'+file+'.swf'};
+    commands.length = 0;
+    await resource.respond({requestId:key,request,responseStatusCode:200});
+    assert.deepEqual(commands,['Fetch.continueRequest']);
+    enabled.add(key);
+    commands.length = 0;
+    await resource.respond({requestId:key+'-reopen',request,responseStatusCode:200});
+    assert.deepEqual(commands,['Fetch.getResponseBody','Fetch.fulfillRequest']);
+  }
+});
+
 test('a missing combined activity patch still allows an independent activity to load', t => {
   const {VisibilityResource} = require('../app/src/main/visibility-resource');
   const logs = [];

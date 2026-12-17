@@ -57,6 +57,12 @@ window.EasyShopPanel = {
       dialog = null;
       if (!card.hidden) settingsButton.focus({ preventScroll: true });
     }
+    // Electron can route Escape through the window shortcut before DOM keydown.
+    function dismiss() {
+      if (!dialog) return false;
+      if (!dismissChoices?.(true)) closeSettings();
+      return true;
+    }
     function showSettings(id, plan) {
       closeSettings();
       dialog = document.createElement('div');
@@ -125,7 +131,7 @@ window.EasyShopPanel = {
       form.querySelector('.daily-close').onclick = closeSettings;
       dialog.onclick = event => { if (event.target === dialog) closeSettings(); };
       dialog.onkeydown = event => {
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeSettings(); }
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dismiss(); }
         if (event.key === 'Tab') {
           const controls = [...form.querySelectorAll('input:not(:disabled), select:not(:disabled), button:not(:disabled)')];
           if (event.shiftKey && document.activeElement === controls[0]) { event.preventDefault(); controls[controls.length - 1].focus(); }
@@ -220,6 +226,7 @@ window.EasyShopPanel = {
     document.addEventListener('visibilitychange', refresh);
     return {
       refresh,
+      dismiss,
       setShopOpen(id, open) {
         if (open) openShops.add(id);
         else openShops.delete(id);

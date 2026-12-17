@@ -108,6 +108,8 @@ async function initialize() {
     for (const el of document.querySelectorAll('.page-settings-note')) el.hidden = !pagesOpen;
     for (const input of pageControls) {
       input.disabled = pagesOpen || saving.has(input);
+      if (pagesOpen) input.setAttribute('aria-describedby', input.closest('details').id + 'Note');
+      else input.removeAttribute('aria-describedby');
       const row = input.closest('label');
       row.classList.toggle('page-locked', pagesOpen);
       row.title = pagesOpen ? '关闭所有游戏标签后即可修改' : '';
@@ -123,8 +125,6 @@ async function initialize() {
   for (const key of state.reloadSettings || []) {
     const input = document.getElementById(key);
     if (!input) continue;
-    const section = input.closest('details');
-    input.setAttribute('aria-describedby', section.id + 'Note');
     pageControls.push(input);
   }
   updatePageControls();
