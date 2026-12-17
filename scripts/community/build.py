@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ELECTRON = 'bf444cebb0936206f8eacf1cd32a2910eefd3ed945183a5c471f1aa08666ed2b'
 UPDATE_LIB = ('runtime-manifest.json', 'runtime-versions.js', 'runtime-files.js', 'runtime-install.js', 'runtime-source.js')
-UPDATE_ICONS = {'CommunityInk.ico': 'EasyLauncher-app.ico', 'CommunityInk-Tray.png': 'Tray.png'}
+UPDATE_ICONS = {'CommunityStar.ico': 'EasyLauncher-app.ico', 'CommunityStar-Tray.png': 'Tray.png'}
 
 
 def digest(path):

@@ -95,7 +95,7 @@ function installWithIcons(resources, bundle, installApp) {
   const dir = path.join(resources,'icons');
   if (fs.existsSync(dir) && !fs.lstatSync(dir).isDirectory()) throw Error('图标目录异常');
   const pending = new Map(), records = {};
-  for (const name of ['CommunityInk.ico','CommunityInk-Tray.png']) {
+  for (const name of ['CommunityStar.ico','CommunityStar-Tray.png']) {
     const bytes = read(path.join(bundle,name),256*1024);
     const file = path.join(dir,name);
     if (fs.existsSync(file)) {

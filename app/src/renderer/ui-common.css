@@ -111,3 +111,15 @@ input[type=checkbox]:disabled { opacity:.45; cursor:not-allowed; }
 [data-theme=black-gold] .account-sidebar-action-btn.open:disabled, [data-theme=black-gold] .account-sidebar-launch-all:disabled {
   background:var(--selection); border-color:var(--btnBorder); color:var(--sub);
 }
+
+#settingChoices {
+  position:fixed; z-index:5; overflow:auto; width:max-content; max-width:calc(100vw - 8px); padding:3px;
+  border:1px solid var(--line, var(--border)); border-radius:8px; background:var(--panel, var(--bg1));
+  color:var(--text); box-shadow:0 4px 14px #0002; font-size:13px;
+}
+#settingChoices button {
+  display:block; width:100%; padding:5px 8px; text-align:left; color:inherit; font:inherit; cursor:pointer;
+  border:0; border-radius:4px; background:transparent;
+}
+#settingChoices [aria-selected="true"] { color:var(--accent); }
+#settingChoices button:hover, #settingChoices button:focus { background:var(--selection, var(--line, var(--border))); outline:0; }

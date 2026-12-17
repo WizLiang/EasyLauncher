@@ -14,20 +14,23 @@ const browser = process.env.CHROME_BIN || ['/usr/bin/google-chrome', '/usr/bin/c
 function launcherFixture() {
   const wine = location.hash === '#wine';
   const settings = { followSystem: true, speedMode: 'global', speedToggleRate: 3.5,
-    renderWidth: 'auto', gameRenderDensity: 'auto', shortcuts: {} };
-  let finishReport;
+    renderWidth: 'auto', gameRenderDensity: 'auto', recordPotionGains: false, shortcuts: {} };
+  let finishReport, finishSetting;
+  const listeners = {};
   let rejectModeChange = true;
   window.easyIPC = {
-    on() {},
+    on(key, fn) { listeners[key] = fn; },
     async invoke(channel, key, value) {
       if (channel === 'share-diagnostics' && arguments.length === 1) {
         return new Promise(resolve => { finishReport = resolve; });
       }
       if (channel === 'launcher-state') return {
         version: '1.4.2', runningInWine: wine, themes: {light: '浅色', dark: '暗色'},
-        appearance: {mode: 'light', followSystem: true}, usageNotice: [], settings: {...settings}
+        appearance: {mode: 'light', followSystem: true}, usageNotice: [], gamePagesOpen: false,
+        reloadSettings: window.testReloadSettings, settings: {...settings, autoEightGates:false, flashRenderMode:'auto'}
       };
       if (channel === 'set-setting') {
+        if (key === 'autoEightGates') await new Promise(resolve => { finishSetting = resolve; });
         if (key === 'speedMode' && rejectModeChange) {
           rejectModeChange = false;
           const prefix = wine ? 'Uncaught Error: ' : '';
@@ -97,6 +100,38 @@ function launcherFixture() {
         sendKey(picker(), 'Escape');
         result.cancelled = rate.value === '3.5' && !picker();
       }
+      const potion = byId('recordPotionGains'), caption = potion.closest('label');
+      const gates = byId('autoEightGates');
+      if (wine) byId('flashRenderMode').click();
+      listeners['game-pages-open'](null, true);
+      result.locked = window.testReloadSettings.every(id => byId(id).disabled) &&
+        !picker() && !potion.disabled && !byId('shopAutoPurchase').disabled &&
+        !byId('flashQuality').disabled && !byId('assistantPanelNote').hidden;
+      caption.click();
+      await Promise.resolve();
+      result.potionOn = caption.control === potion && potion.checked && settings.recordPotionGains && !byId('settingsDialog').open;
+      caption.querySelector('button').click();
+      await Promise.resolve();
+      await Promise.resolve();
+      result.potionHelp = byId('settingsDialog').open && potion.checked;
+      byId('settingsDialog').close();
+      potion.click();
+      await Promise.resolve();
+      result.potionOff = !potion.checked && !settings.recordPotionGains;
+      listeners['game-pages-open'](null, false);
+      result.unlocked = window.testReloadSettings.every(id => !byId(id).disabled) &&
+        byId('assistantPanelNote').hidden && byId('theme').disabled;
+      gates.click();
+      listeners['game-pages-open'](null, true);
+      listeners['game-pages-open'](null, false);
+      result.saving = gates.disabled;
+      listeners['game-pages-open'](null, true);
+      finishSetting();
+      await Promise.resolve();
+      await Promise.resolve();
+      result.lockedAfterSave = gates.disabled && settings.autoEightGates === true;
+      listeners['game-pages-open'](null, false);
+      result.readyAfterSave = !gates.disabled;
       await choose(mode, 'tab');
       result.failure = [mode.value, feedback.textContent];
       await choose(mode, 'tab');
@@ -127,7 +162,9 @@ test('launcher setting choices use in-page menus on Wine and save through the or
   fs.cpSync(path.join(__dirname, '../app/src/renderer'), renderer, { recursive: true });
   const home = path.join(renderer, 'launcher.html');
   fs.writeFileSync(home, fs.readFileSync(home, 'utf8').replace('<body>', '<body><script src="fixture.js"></script>'));
-  fs.writeFileSync(path.join(renderer, 'fixture.js'), '(' + launcherFixture.toString() + ')();');
+  const {reloadSettings} = require('../app/src/main/game-page-settings');
+  fs.writeFileSync(path.join(renderer, 'fixture.js'), 'window.testReloadSettings=' + JSON.stringify(reloadSettings) +
+    ';(' + launcherFixture.toString() + ')();');
   for (const wine of [false, true]) {
     const url = pathToFileURL(home);
     url.hash = wine ? 'wine' : 'windows';
@@ -161,5 +198,11 @@ test('launcher setting choices use in-page menus on Wine and save through the or
     assert.deepEqual(result.retry, ['tab', '']);
     assert.deepEqual(result.saved, [2, 1600]);
     assert.equal(result.custom, true);
+    assert.equal(result.potionOn, true);
+    assert.equal(result.potionHelp, true);
+    assert.equal(result.potionOff, true);
+    for (const key of ['locked', 'unlocked', 'saving', 'lockedAfterSave', 'readyAfterSave']) {
+      assert.equal(result[key], true, key);
+    }
   }
 });

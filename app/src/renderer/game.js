@@ -1707,7 +1707,7 @@
       setDailyEnabled(data.dailyTasks);
       setMeowQuizEnabled(data.meowQuizAssist);
       setMapPlayersEnabled(data.isolateMapPlayers);
-      shopPanel.setEnabled(data.shopAutoPurchase !== false);
+      shopPanel.setEnabled(data.shopAutoPurchase !== false, data.runningInWine === true);
       updateShortcutHints(data.shortcuts);
       setTabDisplayMode(data.tabDisplayMode);
       currentGame = data.game;

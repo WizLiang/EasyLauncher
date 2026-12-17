@@ -100,7 +100,34 @@ document.getElementById('clearVideoCache').onclick = async event => {
   finally { event.target.disabled = false; }
 };
 async function initialize() {
+  // Subscribe first so a tab opened during the initial IPC call isn't missed.
+  let pagesOpen, closeChoices;
+  const pageControls = [], saving = new Set();
+  function updatePageControls() {
+    if (pagesOpen) closeChoices?.();
+    for (const el of document.querySelectorAll('.page-settings-note')) el.hidden = !pagesOpen;
+    for (const input of pageControls) {
+      input.disabled = pagesOpen || saving.has(input);
+      const row = input.closest('label');
+      row.classList.toggle('page-locked', pagesOpen);
+      row.title = pagesOpen ? '关闭所有游戏标签后即可修改' : '';
+    }
+  }
+  api.on('game-pages-open', (_event, open) => {
+    if (pagesOpen === open) return;
+    pagesOpen = open;
+    updatePageControls();
+  });
   const state = await api.invoke('launcher-state');
+  if (pagesOpen === undefined) pagesOpen = !!state.gamePagesOpen;
+  for (const key of state.reloadSettings || []) {
+    const input = document.getElementById(key);
+    if (!input) continue;
+    const section = input.closest('details');
+    input.setAttribute('aria-describedby', section.id + 'Note');
+    pageControls.push(input);
+  }
+  updatePageControls();
   document.getElementById('usageNoticeTitle').textContent = state.usageNoticeTitle;
   document.getElementById('usageNotice').replaceChildren(...state.usageNotice.map(text => {
     const paragraph = document.createElement('p');
@@ -178,6 +205,7 @@ async function initialize() {
     const feedback = key === 'speedMode' ? document.getElementById('speedModeError') : message;
     input.addEventListener('change', async () => {
       const previous = state.settings[key];
+      saving.add(input);
       const numeric = key === 'speedToggleRate' || key === 'gameFrameRate' || (key === 'renderWidth' && input.value !== 'auto');
       const next = input.type === 'checkbox' ? input.checked : numeric ? Number(input.value) : input.value;
       input.disabled = true;
@@ -197,10 +225,14 @@ async function initialize() {
         if (input.type === 'checkbox') input.checked = previous; else input.value = previous;
         showError(error, feedback);
       }
-      finally { input.disabled = false; theme.disabled = state.settings.followSystem; }
+      finally {
+        saving.delete(input);
+        input.disabled = pagesOpen && pageControls.includes(input);
+        theme.disabled = state.settings.followSystem;
+      }
     });
   }
-  if (state.runningInWine) window.enableSettingChoices();
+  if (state.runningInWine) closeChoices = window.enableSettingChoices();
   applyTheme(state.appearance);
   if(state.bossError)showError(state.bossError);
   api.invoke('check-for-update').then(update => {

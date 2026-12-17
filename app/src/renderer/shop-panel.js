@@ -20,6 +20,7 @@ window.EasyShopPanel = {
     const status = card.querySelector('.easy-shop-status');
     const details = card.querySelector('details');
     let dialog, shownId, busy = false, enabled = false, revision = 0, stateTimer, positionFrame, positionRevision = 0;
+    let inlineChoices = false, dismissChoices;
 
     function active(result) { return result?.status === 'running' || result?.status === 'password'; }
     function apply(id, result) {
@@ -50,6 +51,8 @@ window.EasyShopPanel = {
     }
     function closeSettings() {
       if (!dialog) return;
+      dismissChoices?.();
+      dismissChoices = null;
       dialog.remove();
       dialog = null;
       if (!card.hidden) settingsButton.focus({ preventScroll: true });
@@ -63,7 +66,7 @@ window.EasyShopPanel = {
         <div class="easy-shop-groups"></div>
         <footer><p>数量按购买份数计算。余额不足时购买可支付的最大数量。</p>
           <p class="easy-shop-error" role="alert" hidden></p><div class="easy-shop-actions">
-          <button type="button" class="easy-shop-save">保存</button><button type="submit" class="easy-shop-run">保存并购买</button>
+          <button type="button" class="easy-shop-save">保存</button><button type="button" class="easy-shop-run">保存并购买</button>
         </div></footer></form>`;
       const form = dialog.querySelector('form');
       const rows = dialog.querySelector('.easy-shop-groups');
@@ -115,8 +118,10 @@ window.EasyShopPanel = {
           render();
         }
       }
-      form.onsubmit = event => { event.preventDefault(); save(true); };
+      // Enter in a quantity field must never start a purchase.
+      form.onsubmit = event => event.preventDefault();
       form.querySelector('.easy-shop-save').onclick = () => save(false);
+      form.querySelector('.easy-shop-run').onclick = () => save(true);
       form.querySelector('.daily-close').onclick = closeSettings;
       dialog.onclick = event => { if (event.target === dialog) closeSettings(); };
       dialog.onkeydown = event => {
@@ -128,6 +133,7 @@ window.EasyShopPanel = {
         }
       };
       document.body.append(dialog);
+      if (inlineChoices) dismissChoices = window.enableSettingChoices(dialog);
       form.querySelector('.daily-close').focus();
     }
 
@@ -223,7 +229,8 @@ window.EasyShopPanel = {
         sessions.delete(id);
         openShops.delete(id);
       },
-      setEnabled(value) {
+      setEnabled(value, wine = inlineChoices) {
+        inlineChoices = wine;
         if (enabled === value) return;
         enabled = value;
         revision++;

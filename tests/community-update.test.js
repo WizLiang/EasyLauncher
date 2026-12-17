@@ -44,8 +44,8 @@ function fixture(t, originalBackup = true) {
   fs.writeFileSync(target,prior);
   fs.writeFileSync(path.join(bundle,'application.bin'),next);
   fs.writeFileSync(path.join(bundle,'application.sha256'),hash(next));
-  fs.writeFileSync(path.join(bundle,'CommunityInk.ico'),'new window tile');
-  fs.writeFileSync(path.join(bundle,'CommunityInk-Tray.png'),'new tray');
+  fs.writeFileSync(path.join(bundle,'CommunityStar.ico'),'new window tile');
+  fs.writeFileSync(path.join(bundle,'CommunityStar-Tray.png'),'new tray');
   const keep = ['data/sentinel','resources/swf/example.abc'];
   if (originalBackup) keep.push('resources/app.asar.before-pr6');
   for (const key of keep) fs.writeFileSync(path.join(root,key),'preserve');
@@ -72,7 +72,7 @@ test('window and tray icons update together and leave the previous artwork intac
     assert.equal(fs.readFileSync(trayIconPath(icon,dark,false),'utf8'),'new tray');
   }
   const priorTime=fs.statSync(icon('app.asar')).mtimeMs;
-  fs.unlinkSync(icon('icons','CommunityInk-Tray.png'));
+  fs.unlinkSync(icon('icons','CommunityStar-Tray.png'));
   assert.match(update(root,bundle),/补齐社区图标/);
   assert.equal(fs.statSync(icon('app.asar')).mtimeMs,priorTime);
   assert.equal(fs.readFileSync(trayIconPath(icon,false,false),'utf8'),'new tray');
@@ -84,10 +84,10 @@ test('icon name collision cannot overwrite custom art or replace the running ver
   const {root,bundle,prior,target,verify}=fixture(t);
   const dir=path.join(root,'resources','icons');
   fs.mkdirSync(dir);
-  const tile=path.join(dir,'CommunityInk-Tray.png');
+  const tile=path.join(dir,'CommunityStar-Tray.png');
   fs.writeFileSync(tile,'private art');
   assert.throws(()=>update(root,bundle),/同名图标/);
-  assert.equal(fs.existsSync(path.join(dir,'CommunityInk.ico')),false);
+  assert.equal(fs.existsSync(path.join(dir,'CommunityStar.ico')),false);
   assert.equal(fs.readFileSync(tile,'utf8'),'private art');
   assert.deepEqual(fs.readFileSync(target),prior);
   verify();
@@ -211,8 +211,8 @@ test('older updates cannot silently downgrade an installation and failed swaps c
   });
   assert.throws(()=>update(root,bundle),/interrupted/);
   assert.deepEqual(fs.readFileSync(target),prior);
-  assert.ok(!fs.existsSync(path.join(root,'resources/icons/CommunityInk.ico')));
-  assert.ok(!fs.existsSync(path.join(root,'resources/icons/CommunityInk-Tray.png')));
+  assert.ok(!fs.existsSync(path.join(root,'resources/icons/CommunityStar.ico')));
+  assert.ok(!fs.existsSync(path.join(root,'resources/icons/CommunityStar-Tray.png')));
   verify();
   interruption.mock.restore();
   update(root,bundle);

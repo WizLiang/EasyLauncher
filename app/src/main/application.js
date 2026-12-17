@@ -58,6 +58,12 @@ function start({ app, paths, settings, resource }) {
   }
   const games = new Set();
   const guests = new Map();
+  const { reloadSettings, hasGameTabs, checkSettingChange } = require('./game-page-settings');
+  function syncPageSettings() {
+    if (launcher && !launcher.isDestroyed() && !launcher.webContents.isDestroyed()) {
+      launcher.webContents.send('game-pages-open', hasGameTabs(guests));
+    }
+  }
   const selectedGuests = new Map();
   const visibleGuests = new WeakMap();
   const loginContexts = new WeakMap();
@@ -287,6 +293,7 @@ function start({ app, paths, settings, resource }) {
       if (!loginContext) { guest.destroy(); return; }
       loginContexts.set(guest, loginContext);
       const set = guests.get(win); set.add(guest);
+      syncPageSettings();
       guest.setAudioMuted(true);
       const pageHost = url => {
         try { return new URL(url).hostname || '无主机名'; } catch (_) { return '无主机名'; }
@@ -340,6 +347,7 @@ function start({ app, paths, settings, resource }) {
       requestRouter.attach(guest.session);
       guest.once('destroyed', () => {
         set.delete(guest);
+        syncPageSettings();
         if (loginContext.unverified.has(guest)) log('角色会话：关闭时尚未确认，暂停复用');
         officialSessions.release(loginContext, resetRole, guest);
         if (selectedGuests.get(win) === guest.id) selectedGuests.delete(win);
@@ -529,7 +537,7 @@ function start({ app, paths, settings, resource }) {
     });
     win.webContents.once('did-finish-load', () => {
       win.webContents.send('game-info', { game: { name: 'EasyLauncher', url }, development, accounts: accounts.all(), groups: accounts.groups, account:cardView(account),
-        flashQuality: settings.display('flashQuality'), renderWidth:settings.get('renderWidth'), easyPlusPlusMode:easyplusplus.usesLayout(win), tabDisplayMode: settings.get('tabDisplayMode'), shortcuts: settings.get('shortcuts'), operationRecording: settings.get('operationRecording'), dailyTasks: settings.get('dailyTasks'), meowQuizAssist: settings.get('meowQuizAssist'), shopAutoPurchase: settings.get('shopAutoPurchase'), isolateMapPlayers: settings.get('isolateMapPlayers') });
+        flashQuality: settings.display('flashQuality'), renderWidth:settings.get('renderWidth'), easyPlusPlusMode:easyplusplus.usesLayout(win), tabDisplayMode: settings.get('tabDisplayMode'), shortcuts: settings.get('shortcuts'), operationRecording: settings.get('operationRecording'), dailyTasks: settings.get('dailyTasks'), meowQuizAssist: settings.get('meowQuizAssist'), shopAutoPurchase: settings.get('shopAutoPurchase'), runningInWine, isolateMapPlayers: settings.get('isolateMapPlayers') });
       win.webContents.send('theme-update', colors());
       sendSpeeds();
       win.webContents.send('foreground-audio', settings.get('foregroundAudioOnly'));
@@ -571,6 +579,7 @@ function start({ app, paths, settings, resource }) {
     });
     win.once('closed', () => {
       games.delete(win); guests.delete(win);selectedGuests.delete(win);if(scheduler)scheduler.schedule();
+      syncPageSettings();
       if (!games.size) {
         audioVolume.stop();
         speed.reset().catch(() => log('还原变速失败'));
@@ -683,7 +692,7 @@ function start({ app, paths, settings, resource }) {
       if (result.error) pending.reject(new Error(result.error));
       else pending.resolve(result);
     });
-    handle('launcher-state', () => ({ version, runningInWine, settings: settings.all(), appearance: colors(), development, bossError, dataPath: paths.root, themes: Object.fromEntries(Object.entries(THEMES).map(([id, t]) => [id, t.name])), speedAvailable: speed.available(), usageNoticeTitle, usageNotice }));
+    handle('launcher-state', () => ({ version, runningInWine, reloadSettings, gamePagesOpen:hasGameTabs(guests), settings: settings.all(), appearance: colors(), development, bossError, dataPath: paths.root, themes: Object.fromEntries(Object.entries(THEMES).map(([id, t]) => [id, t.name])), speedAvailable: speed.available(), usageNoticeTitle, usageNotice }));
     handle('account-backups', async (event, action, name) => {
       if (!launcher || event.sender !== launcher.webContents) throw Error('请从首页打开数据管理');
       const center = require('./backup-center');
@@ -742,6 +751,7 @@ function start({ app, paths, settings, resource }) {
     });
     handle('quit', () => app.quit());
     handle('set-setting', async (_event, key, value) => {
+      checkSettingChange(guests, key);
       if(key==='diskCacheMiB' && (!launcher||launcher.isDestroyed()||_event.sender!==launcher.webContents))
         throw Error('请从启动器调整缓存上限');
       if(key==='speedMode') {
