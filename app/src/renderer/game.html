@@ -62,11 +62,29 @@
     <button type="button" id="reentry-now" title="在新标签重进，成功后自动关闭原登录页">立即重进</button>
     <button type="button" id="reentry-later">暂不处理</button>
   </section>
+  <div class="login-safety-region" aria-live="polite" aria-atomic="true">
+    <section id="login-safety-bar" aria-label="扫码提醒" hidden>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6q0 5 8 9 8-4 8-9V6Z M12 8v4m0 4h.01"/></svg>
+      <span>不要扫描他人发来的登录二维码。确认后，对方设备可能保留你的登录状态。</span>
+      <button type="button" id="login-safety-close" aria-label="关闭此标签的扫码提醒" title="关闭此标签的扫码提醒">×</button>
+    </section>
+  </div>
   <div class="webview-wrap" id="container"><div class="empty-game" id="empty-game"><button type="button" id="empty-game-add" aria-label="新建游戏标签" title="新建游戏标签" disabled><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button></div>
-    <section id="login-choice" class="game-load-error login-choice" aria-label="登录方式" hidden>
-      <p>请选择怎样在本机登录。</p>
-      <button type="button" data-mode="temporary">仅本次登录</button>
-      <button type="button" data-mode="remember">记住此设备</button>
+    <section id="login-choice" class="game-load-error login-choice" aria-labelledby="login-title" aria-describedby="login-warning" hidden>
+      <h2 id="login-title">选择本机登录方式</h2>
+      <p id="login-zone" hidden></p>
+      <p id="login-warning">
+        <strong>不要扫描他人发来的登录二维码</strong>
+        扫码确认后，即使你修改了密码，对方设备也可能保持登录。
+      </p>
+      <button type="button" data-mode="temporary">
+        <strong>仅本次登录</strong>
+        <span>共用电脑建议选此项。关闭标签后清除本次登录状态。</span>
+      </button>
+      <button type="button" data-mode="remember">
+        <strong>记住此设备</strong>
+        <span>仅限个人电脑。确认角色后保留登录状态，下次可能免扫码。</span>
+      </button>
     </section>
     <section id="recoveryBar" class="game-load-error" style="top:8px;transform:translateX(-50%);z-index:3" hidden>
       <span role="alert"></span>

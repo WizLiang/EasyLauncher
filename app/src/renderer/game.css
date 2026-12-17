@@ -367,6 +367,21 @@
     #reentry-bar #reentry-now:hover { background:#00578f; }
     #reentry-bar #reentry-later:hover { background:var(--btnHover); border-color:var(--btnBorder); }
     #reentry-bar button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+    .login-safety-region { flex:none; }
+    #login-safety-bar:not([hidden]) {
+      display:flex; align-items:center; justify-content:center;
+      gap:8px; padding:4px 12px; font-size:13px; line-height:20px;
+      color:var(--text); background:rgba(232,154,22,.12); border-bottom:1px solid var(--border);
+    }
+    #login-safety-bar svg { flex:none; color:#b87309; }
+    #login-safety-close {
+      flex:none; width:26px; height:26px; border:0; border-radius:6px; cursor:pointer;
+      font:18px/1 sans-serif; color:inherit; background:transparent;
+    }
+    #login-safety-close:hover { background:var(--btnHover); }
+    #login-safety-close:focus-visible, .login-choice button:focus-visible {
+      outline:2px solid var(--accent); outline-offset:2px;
+    }
     .webview-wrap {
       flex: 1;
       min-height: 0;
@@ -386,10 +401,26 @@
     .empty-game[hidden] { display:none; }
     .empty-game button { display:flex; align-items:center; justify-content:center; padding:0; width:64px; height:64px; border:1px solid var(--border); border-radius:16px; background:transparent; color:var(--sub); cursor:pointer; transition:background .15s,color .15s; }
     .empty-game button:hover { background:var(--btnHover); color:var(--text); }
-    .login-choice p { margin:0 0 12px; }
-    .login-choice button { padding:7px 12px; color:var(--text); border:1px solid var(--border); border-radius:6px; background:var(--bg1); cursor:pointer; }
-    .login-choice button:first-of-type { background:var(--accent); color: var(--on-accent, #fff); }
     .game-load-error { position:absolute; z-index:2; top:50%; left:50%; transform:translate(-50%,-50%); margin:0; width:max-content; max-width:80%; padding:12px 18px; border:1px solid var(--border); border-radius:10px; background:var(--bg1); color:var(--text); text-align:center; }
+    .game-load-error.login-choice {
+      width:488px; max-width:calc(100% - 24px); max-height:calc(100% - 16px); overflow:auto;
+      padding:20px 24px; text-align:left; font-size:13px; line-height:1.55;
+      background:var(--panel, var(--bg1)); border-radius:14px; box-shadow:0 6px 24px rgba(0,0,0,.07);
+    }
+    .login-choice h2 { font-size:18px; font-weight:600; }
+    #login-zone { margin-top:4px; overflow-wrap:anywhere; }
+    #login-warning {
+      margin:12px 0 14px; padding:9px 12px; background:rgba(232,154,22,.12);
+      border-left:3px solid #d99015; border-radius:4px 8px 8px 4px;
+    }
+    .login-choice strong { display:block; font-size:14px; margin-bottom:2px; }
+    .login-choice button {
+      display:block; width:100%; padding:9px 14px; cursor:pointer; font:inherit; text-align:left;
+      color:inherit; background:var(--btnBg); border:1px solid var(--btnBorder); border-radius:9px;
+    }
+    .login-choice button + button { margin-top:10px; }
+    .login-choice button:first-of-type { border-color:var(--accent); }
+    .login-choice button:hover { border-color:var(--accent); background:var(--btnHover); }
     #game-fps { position:absolute; z-index:2; top:8px; left:8px; min-width:56px; padding:3px 7px; border-radius:5px; background:rgba(0,0,0,.72); color:#fff; text-align:center; font-size:12px; font-variant-numeric:tabular-nums; pointer-events:none; }
     .webview-wrap webview {
       position: absolute;
@@ -604,7 +635,7 @@
     .account-sidebar-item.dragging { opacity:.45; }
     .account-sidebar-item.drop-before { box-shadow:0 -3px 0 var(--accent); }
     .account-sidebar-item.drop-after { box-shadow:0 3px 0 var(--accent); }
-    .account-edit-hint { font-size:11px; line-height:1.6; color:var(--sub); margin:4px 0 10px; }
+    .account-edit-hint { font-size:12px; line-height:1.6; color:var(--text); margin:4px 0 10px; }
     .account-sidebar-hint {
       text-align: center;
       color: var(--sub);
@@ -654,6 +685,13 @@
     }
     .add-account-box input::placeholder {
       color: var(--sub);
+    }
+    .account-edit-box { max-height:calc(100% - 16px); overflow:auto; }
+    @media (max-height:460px) {
+      .account-edit-box { width:360px; max-width:calc(100% - 16px); padding:12px 18px; }
+      .account-edit-box h3 { margin-bottom:8px; }
+      .account-edit-box input { padding:7px 12px; }
+      .account-edit-box .add-account-actions { margin-top:8px; }
     }
     .account-zone-owner { margin: 0 0 12px; color: var(--sub); font-size: 13px; }
     .account-zone-field { display: block; font-size: 13px; }
