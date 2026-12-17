@@ -44,6 +44,7 @@ test('source ASAR accepts only bounded fixed entries without resolving links or 
   const oversized = fixture(good);
   oversized.writeUInt32LE(0xffffffff,12);
   assert.throws(() => readAsar(oversized, files));
+  files.set('swf/visibility.abc',Buffer.alloc(size,19));
   readAsar(fixture(good),files);
   assert.deepEqual([...files.keys()],['swf/visibility.abc']);
   assert.deepEqual(files.get('swf/visibility.abc'),bytes);
@@ -81,6 +82,35 @@ test('staging, post-write verification, rollback and successful import leave unr
   for (const name of ['app.asar','data/sentinel']) assert.equal(fs.readFileSync(path.join(root,name),'utf8'),'untouched');
 });
 
+test('a failed last rename leaves the original component in place throughout import', t => {
+  const root = temp(t);
+  const target = path.join(root,'swf/a.abc');
+  fs.mkdirSync(path.dirname(target));
+  fs.writeFileSync(target,'prior');
+  const rename = fs.renameSync;
+  t.mock.method(fs,'renameSync',(from,to) => {
+    assert.notEqual(from,target);
+    if (to === target) {
+      assert.equal(fs.readFileSync(target,'utf8'),'prior');
+      throw Error('interrupted');
+    }
+    return rename(from,to);
+  });
+  assert.throws(() => commitFiles(root,inputs(),()=>{},records),/interrupted/);
+  assert.equal(fs.readFileSync(target,'utf8'),'prior');
+  assert.deepEqual(fs.readdirSync(root),['swf']);
+});
+
+test('a same-sized damaged external component cannot mask an archive source', async t => {
+  const root = temp(t);
+  fs.mkdirSync(path.join(root,'swf'));
+  const key = 'swf/visibility.abc';
+  fs.writeFileSync(path.join(root,key),Buffer.alloc(manifest[key].size));
+  assert.equal((await readSource(root)).has(key),false);
+  fs.writeFileSync(path.join(root,'app.asar'),'unknown');
+  await assert.rejects(readSource(root),/仅支持原版/);
+});
+
 test('import cannot write through a linked component directory or outside the manifest', t => {
   const root = temp(t), elsewhere = temp(t);
   fs.symlinkSync(elsewhere, path.join(root,'swf'),process.platform === 'win32' ? 'junction' : 'dir');
@@ -115,9 +145,10 @@ function ui() {
     constructor(opts) { super(); window = this; this.opts = opts; this.webContents = new EventEmitter(); }
     setMenu() {}
     isMinimized() { return false; }
+    destroy() { this.emit('closed'); }
     show() {}
     focus() {}
-    async loadFile() {}
+    async loadFile(file,opts) { this.query = opts.query; }
   }
   const ipcMain = {handle:(_,fn)=>{handler=fn;},removeHandler:()=>{handler=null;}};
   const dialog = {showOpenDialog:async()=>({filePaths:['chosen']})};
@@ -127,6 +158,18 @@ function ui() {
     get window(){return window;}, get handler(){return handler;},calls
   };
 }
+
+test('import wizard follows the system or an explicit launcher palette', async () => {
+  const palettes = require('../app/src/main/themes');
+  for (const [dark,theme,expected] of [[false,undefined,'light'],[true,undefined,'dark'],[false,'black-gold','black-gold']]) {
+    const state = ui();
+    state.args.nativeTheme.shouldUseDarkColors = dark;
+    await startImport({...state.args,theme});
+    assert.equal(state.window.opts.backgroundColor,palettes[expected].bg);
+    assert.equal(JSON.parse(state.window.query.colors).accent,palettes[expected].accent);
+    state.window.destroy();
+  }
+});
 
 test('wizard rejects foreign IPC, handles cancellation/failure and restarts exactly once after success',async () => {
   const state = ui();
@@ -157,6 +200,27 @@ test('wizard rejects foreign IPC, handles cancellation/failure and restarts exac
   state.window.emit('closed');
   assert.equal(state.handler,null);
   assert.equal(state.args.app.listenerCount('second-instance'),0);
+});
+
+test('renderer loss closes the wizard after a pending selection or import settles',async () => {
+  for (const phase of ['selection','install']) {
+    const state = ui();
+    let finish;
+    const pending = new Promise(resolve => {finish = resolve;});
+    if (phase === 'selection') state.args.dialog.showOpenDialog = () => pending;
+    let started = false;
+    await startImport(state.args,() => {started = true; return pending;});
+    const request = state.handler({sender:state.window.webContents},'file');
+    await Promise.resolve();
+    state.window.webContents.emit('render-process-gone');
+    assert.deepEqual(state.calls,[]);
+    finish({filePaths:['chosen']});
+    await request;
+    assert.equal(started,phase === 'install');
+    assert.deepEqual(state.calls,['quit']);
+    assert.equal(state.handler,null);
+    assert.equal(state.args.app.listenerCount('second-instance'),0);
+  }
 });
 
 test('first launch with missing core files never loads application or configures Flash', () => {

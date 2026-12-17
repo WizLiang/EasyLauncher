@@ -4,7 +4,7 @@
 const io = process.versions.electron && !process.noAsar ? require('original-fs') : require('fs');
 const path = require('path');
 const {promisify} = require('util');
-const {manifest} = require('./runtime-files');
+const {manifest, matches} = require('./runtime-files');
 const {createHash} = require('crypto');
 const {originalHash, legacyHash} = require('./runtime-versions');
 
@@ -25,7 +25,7 @@ function readAsar(bytes, files) {
   const {start,files:tree} = asarIndex(bytes);
   const flash = tree?.src?.files?.flash?.files;
   for (const key of swfKeys) {
-    if (files.has(key)) continue;
+    if (matches(manifest[key], files.get(key))) continue;
     const info = flash && flash[key.slice(4)];
     if (!info || info.link || info.unpacked || info.size !== manifest[key].size ||
         typeof info.offset !== 'string' || !/^\d{1,9}$/.test(info.offset)) continue;
@@ -34,9 +34,12 @@ function readAsar(bytes, files) {
   }
 }
 
-function readLegacy(bytes, files) {
+function readLegacy(bytes, files, required = true) {
   const hash = createHash('sha256').update(bytes).digest('hex');
   if (hash !== originalHash && hash !== legacyHash) {
+    // An external Community layout may also have its own, unrelated app.asar.
+    // Do not parse it. Only a pinned legacy archive can supply missing files.
+    if (!required) return;
     throw Error('仅支持原版 1.4.1 或社区版 v1.4.7 的应用包。请检查来源版本。');
   }
   readAsar(bytes, files);
@@ -62,11 +65,14 @@ function fromDirectory(root, archive) {
     if (!stat(directory)?.isDirectory()) continue;
     const file = path.join(directory,name);
     const info = stat(file);
-    if (info?.isFile() && info.size === record.size) files.set(key,readFile(file,record.size));
+    if (!info?.isFile() || info.size !== record.size) continue;
+    const bytes = readFile(file,record.size);
+    if (matches(record,bytes)) files.set(key,bytes);
   }
-  if (archive || !files.has('swf/visibility.abc')) {
+  const required = Boolean(archive) || !files.has('swf/visibility.abc');
+  if (required || swfKeys.some(key => !files.has(key))) {
     const file = archive || path.join(root,'app.asar');
-    if (stat(file)?.isFile()) readLegacy(readFile(file,maxAsar),files);
+    if (stat(file)?.isFile()) readLegacy(readFile(file,maxAsar),files,required);
   }
   return files;
 }

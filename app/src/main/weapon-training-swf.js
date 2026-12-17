@@ -8,8 +8,8 @@ const { readSwfBody } = require('./core-frame-rate-swf');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function patchWeaponTraining(bytes) {
-  const manifest = assets.read('weapon-training-patch.json');
-  if (hash(bytes) !== manifest.response) return null;
+  const manifest = assets.optional('weapon-training-patch.json');
+  if (!manifest || hash(bytes) !== manifest.response) return null;
   const movie = decodeMovie(bytes);
   const body = readSwfBody(movie);
   if (!body || hash(body) !== manifest.original) return null;

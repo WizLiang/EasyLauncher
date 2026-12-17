@@ -38,7 +38,8 @@ function readActivityCode(bytes) {
 }
 
 function patchActivityCode(bytes, features) {
-  const profiles = assets.read('activity-code-patches.json');
+  const profiles = assets.optional('activity-code-patches.json');
+  if (!profiles) return null;
   const movie = readActivityCode(bytes);
   if (!movie || movie.code.length !== 1) return null;
   const [original] = movie.code;

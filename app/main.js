@@ -26,7 +26,8 @@ try {
       // Import relaunches a new process, which uses the user's render settings.
       app.disableHardwareAcceleration();
       require('./src/main/import-window').startImport({
-        app, BrowserWindow, dialog, ipcMain, nativeTheme, resources, resource, choice, missing
+        app, BrowserWindow, dialog, ipcMain, nativeTheme, resources, resource, choice, missing,
+        theme:settings.get('followSystem') ? undefined : settings.get('theme')
       });
       return;
     }

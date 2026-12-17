@@ -37,7 +37,8 @@ function patchActivity(data, feature) {
   if (!version?.[feature]) return null;
   const [file, expectedHash] = version[feature];
   if (!loadedPatches.has(file)) {
-    const candidate = assets.read(file);
+    const candidate = assets.optional(file);
+    if (!candidate) return null;
     if (hash(candidate) !== expectedHash) throw new Error('活动补丁校验失败');
     loadedPatches.set(file, candidate);
   }
@@ -47,7 +48,7 @@ function patchDamo(data) {
   return patchActivity(data, 'damo');
 }
 function patchActivityWithJigsaw(data, damoEnabled) {
-  return patchActivity(data, damoEnabled ? 'both' : 'jigsaw');
+  return (damoEnabled && patchActivity(data, 'both')) || patchActivity(data, 'jigsaw');
 }
 function patchMissionCards(data, damoEnabled = false) {
   return (damoEnabled && patchActivity(data, 'missionCardsDamo')) || patchActivity(data, 'missionCards');

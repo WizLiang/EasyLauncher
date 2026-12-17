@@ -1,5 +1,12 @@
 'use strict';
-const missing = new URLSearchParams(location.search).get('missing');
+const params = new URLSearchParams(location.search);
+const missing = params.get('missing');
+document.documentElement.dataset.scheme = params.get('scheme') === 'dark' ? 'dark' : 'light';
+for (const [name,value] of Object.entries(JSON.parse(params.get('colors') || '{}'))) {
+  if (/^[a-z]+$/.test(name) && /^#[\da-f]{6}$/i.test(value)) {
+    document.documentElement.style.setProperty('--' + name,value);
+  }
+}
 const statusLine = document.getElementById('status');
 const buttons = [...document.querySelectorAll('button')];
 function hint() {

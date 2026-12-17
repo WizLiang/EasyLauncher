@@ -19,13 +19,13 @@
 
 本仓库独立维护基于 1.4.1 的社区版。两个版本分别发布，版本号不能直接比较。本仓库的功能和修复请以[社区版发布记录](https://github.com/WizLiang/EasyLauncher/releases)为准。
 
-**社区独立包正在测试中。** [查看 #90 进度](https://github.com/WizLiang/EasyLauncher/issues/90) 或阅读[预览版构建、导入与回退说明](docs/community.md)。下表和三步安装说明适用于当前正式版。
+**社区独立包正在测试中。** 首次导入支持原版 Windows x64 1.4.1 ZIP 或安装目录、社区版 v1.4.7 正式补丁目录和兼容的社区便携版目录。[查看 #90 进度](https://github.com/WizLiang/EasyLauncher/issues/90) 或阅读[预览版构建、导入与回退说明](docs/community.md)。下表和三步安装说明适用于当前正式版。
 
 | 你手头的版本 | 如何使用社区版 |
 | --- | --- |
 | 原版 Windows x64 1.4.1 | 按[三步安装或更新](#三步安装或更新)安装最新累积补丁。 |
 | 已打过社区补丁，保留了 `resources/app.asar.before-pr6` 原版备份 | 直接安装最新累积补丁，无需逐版更新。 |
-| 只有原作者的 2.x | 2.x 不能充当当前补丁的底包。现阶段需另备原版 Windows x64 1.4.1 解压到独立目录（[v1.5.0 计划](https://github.com/WizLiang/EasyLauncher/issues/90)支持从本机已有目录导入运行组件）。两个版本的数据兼容性未经验证，请勿共用 `data` 目录。 |
+| 只有原作者的 2.x | 2.x 不能充当当前补丁的底包。现阶段需另备原版 Windows x64 1.4.1 解压到独立目录。两个版本的数据兼容性未经验证，请勿共用 `data` 目录。 |
 
 **[下载最新正式补丁](https://github.com/WizLiang/EasyLauncher/releases/latest)** · [历史版本与更新记录](https://github.com/WizLiang/EasyLauncher/releases) · [反馈问题](https://github.com/WizLiang/EasyLauncher/issues)
 

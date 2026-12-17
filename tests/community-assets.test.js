@@ -86,6 +86,42 @@ test('clean app requires no external files at module load and passes unmodified 
   await assert.rejects(openReplay({}), assets.FlashAssetError);
 });
 
+test('a missing combined activity patch still allows an independent activity to load', t => {
+  const {VisibilityResource} = require('../app/src/main/visibility-resource');
+  const logs = [];
+  assets.configure(temp(t), msg => logs.push(msg), null);
+  const contents = new EventEmitter();
+  contents.isDestroyed = () => false;
+  contents.debugger = new EventEmitter();
+  contents.debugger.sendCommand = async () => ({});
+  const resource = new VisibilityResource(contents, msg => logs.push(msg));
+  t.after(() => resource.stop());
+  const url = 'https://res.huoying.qq.com/NarutoBeta1/flash/operatingActivity/OperatingActivityPlugin.swf';
+  const bytes = Buffer.alloc(16);
+  bytes.write('FWS');
+  bytes.writeUInt32LE(bytes.length,4);
+  const enabled = () => true;
+  assert.equal(resource.patch(bytes,url,enabled),null);
+  assert.ok(logs.some(message => message.includes('weapon-training-patch.json')));
+  const hash = data => crypto.createHash('sha256').update(data).digest('hex');
+  const body = hash(bytes.subarray(8));
+  const original = assets.optional;
+  t.mock.method(assets,'optional',name => name === 'weapon-training-patch.json'
+    ? {response:hash(bytes),original:body,edits:[],patched:body} : original(name));
+  assert.equal(resource.patch(bytes,url,enabled).toString('ascii',0,3),'CWS');
+  assert.equal(logs.filter(message => message.includes('activity-code-patches.json')).length,1);
+});
+
+test('disabled optional speed helpers report unavailable without filesystem probes', t => {
+  const {SpeedControl} = require('../app/src/main/speed');
+  const speed = new SpeedControl({},() => null,temp(t),()=>{});
+  const exists = t.mock.method(fs,'existsSync',()=>true);
+  assert.equal(speed.available(),false);
+  speed.executable = 'present';
+  assert.equal(speed.available(),false);
+  assert.equal(exists.mock.callCount(),0);
+});
+
 test('installer, declaration, tray and launcher icons are generated without a legacy install', t => {
   const root = temp(t);
   writeIcons(path.join(root,'icons'));

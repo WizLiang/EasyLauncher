@@ -69,7 +69,9 @@ function commitFiles(resources, plan, verify, records = manifest) {
       if (old) {
         if (!old.isFile()) throw Error('目标组件不是普通文件');
         const backup = item.temp + '.old';
-        fs.renameSync(item.target,backup);
+        // Keep the original in place until the atomic rename succeeds, even
+        // if the process is interrupted between preparing and replacing it.
+        fs.copyFileSync(item.target,backup,fs.constants.COPYFILE_EXCL);
         item.backup = backup;
       }
       fs.renameSync(item.temp,item.target);
@@ -81,8 +83,9 @@ function commitFiles(resources, plan, verify, records = manifest) {
   } catch (error) {
     for (const item of changes.reverse()) {
       try {
-        if (item.written) fs.unlinkSync(item.target);
+        if (!item.written) continue;
         if (item.backup) fs.renameSync(item.backup,item.target);
+        else fs.unlinkSync(item.target);
       } catch (_) { keepStage = true; }
     }
     if (keepStage) throw Error('部分文件被占用，请保留 resources/' + path.basename(stage) + ' 并检查备份');

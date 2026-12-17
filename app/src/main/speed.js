@@ -14,7 +14,10 @@ class SpeedControl {
     this.rescans = new Set(); this.timer = null; this.queue = Promise.resolve(); this.scanTask = null;
     this.mode = 'global'; this.entries = new Map(); this.onUpdate = () => {};
   }
-  available() { return fs.existsSync(this.executable) && fs.existsSync(this.dll); }
+  available() {
+    if (!this.executable || !this.dll) return false;
+    return fs.existsSync(this.executable) && fs.existsSync(this.dll);
+  }
   run(args, quiet = false) {
     return new Promise(resolve => execFile(this.executable, args, {
       cwd: this.temp, windowsHide: true, timeout: 16000, maxBuffer: 16 * 1024
