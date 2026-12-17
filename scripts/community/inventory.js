@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const asar = require('@electron/asar');
 
-const {originalHash} = require('../../app/src/main/runtime-versions');
+const {legacyHashes} = require('../../app/src/main/runtime-versions');
 const support = {
   'flash/pepflashplayer64_34_0_0_376.dll': 'flash34',
   'flash/pepflashplayer64_32_0_0_344.dll': 'flash32',
@@ -24,7 +24,7 @@ function inventory(directory) {
   const records = {};
   const root = path.resolve(directory, 'resources');
   const archive = path.join(root, 'app.asar');
-  if (digest(fs.readFileSync(archive)) !== originalHash) throw Error('需要原版 1.4.1 应用包');
+  if (digest(fs.readFileSync(archive)) !== legacyHashes['1.4.1']) throw Error('需要原版 1.4.1 应用包');
   function add(key, role, bytes) {
     records[key] = {role, size: bytes.length, sha256: digest(bytes)};
   }

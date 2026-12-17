@@ -19,7 +19,7 @@
 
 本仓库独立维护基于 1.4.1 的社区版。两个版本分别发布，版本号不能直接比较。本仓库的功能和修复请以[社区版发布记录](https://github.com/WizLiang/EasyLauncher/releases)为准。
 
-**社区独立包正在测试中。** 首次导入支持原版 Windows x64 1.4.1 ZIP 或安装目录、社区版 v1.4.7 正式补丁目录和兼容的社区便携版目录。[查看 #90 进度](https://github.com/WizLiang/EasyLauncher/issues/90) 或阅读[预览版构建、导入与回退说明](docs/community.md)。下表和三步安装说明适用于当前正式版。
+**社区独立包正在测试中。** 已安装 Windows x64 原版 1.4.1 或正式补丁 1.4.6、1.4.7 的用户，可用同一个社区版 Update 直接升级，无需补装中间版本。全新安装可用 Portable 从上述目录或原版 1.4.1 ZIP 导入运行组件。[查看 #90 进度](https://github.com/WizLiang/EasyLauncher/issues/90) 或阅读[预览版构建、导入与回退说明](docs/community.md)。下表和三步安装说明适用于当前正式版。
 
 | 你手头的版本 | 如何使用社区版 |
 | --- | --- |

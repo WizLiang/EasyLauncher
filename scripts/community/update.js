@@ -9,7 +9,7 @@ const shared = require.main === module ? './lib/' : '../../app/src/main/';
 const {asarIndex,readAsar} = require(shared + 'runtime-source');
 const {manifest,readVerified} = require(shared + 'runtime-files');
 const {importPlan,commitFiles,inspectRuntime} = require(shared + 'runtime-install');
-const {legacyHash} = require(shared + 'runtime-versions');
+const {legacyHashes,legacyVersion} = require(shared + 'runtime-versions');
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const versionPattern = /^(\d{1,8})\.(\d{1,8})\.(\d{1,8})(?:-(alpha|beta|rc)\.(\d{1,8}))?$/;
 
@@ -26,7 +26,10 @@ function read(file, max = 40*1024*1024) {
 }
 
 function identify(bytes) {
-  if (hash(bytes) === legacyHash) return '1.4.7';
+  return legacyVersion(hash(bytes)) || communityVersion(bytes);
+}
+
+function communityVersion(bytes) {
   const {files,start} = asarIndex(bytes);
   const meta = files['package.json'];
   if (!meta || meta.unpacked || meta.link || !/^\d{1,9}$/.test(meta.offset) ||
@@ -34,8 +37,8 @@ function identify(bytes) {
   const pos = start + Number(meta.offset);
   const pkg = JSON.parse(bytes.toString('utf8',pos,pos+meta.size));
   if (pkg.name !== 'easylauncher' || pkg.communityLayout !== 1 || pkg.main !== 'main.js' ||
-      typeof pkg.version !== 'string' || !versionPattern.test(pkg.version)) {
-    throw Error('仅支持 v1.4.7 正式补丁或兼容社区版，其他版本请在新目录解压便携包');
+      typeof pkg.version !== 'string' || !versionPattern.test(pkg.version) || legacyHashes[pkg.version]) {
+    throw Error('仅支持原版 1.4.1、正式补丁 1.4.6、1.4.7 或兼容社区版。其他版本请在新目录解压便携包');
   }
   return pkg.version;
 }
@@ -62,6 +65,12 @@ function externalize(resources, current) {
   const plan = importPlan(files,keys,has);
   commitFiles(resources,plan,() => {
     if (!keys.every(has)) throw Error('外置组件复检失败');
+    // Validate both Flash choices without reading the user's settings.
+    // Failed verification must also roll back staged resource changes.
+    for (const choice of ['bundled','system']) {
+      const {missing} = inspectRuntime(resources,choice);
+      if (missing.length) throw Error('缺少或无法校验 ' + missing.join('、') + '。请补齐原运行组件或改用独立便携包');
+    }
   });
 }
 
@@ -83,8 +92,9 @@ function update(root, bundle, rollback = false) {
 function install(resources, bundle, rollback) {
   const target = path.join(resources,'app.asar');
   const current = read(target);
-  const installed = identify(current);
   const from = hash(current);
+  const legacy = legacyVersion(from);
+  const installed = legacy || communityVersion(current);
   const backup = path.join(resources,'community-backups');
   if (fs.existsSync(backup) && !fs.lstatSync(backup).isDirectory()) throw Error('备份目录异常');
 
@@ -102,8 +112,8 @@ function install(resources, bundle, rollback) {
   const next = read(path.join(bundle,'application.bin'));
   const to = hash(next);
   if (to !== read(path.join(bundle,'application.sha256'),128).toString().trim()) throw Error('升级包校验失败');
-  const version = identify(next);
-  if (version === '1.4.7') throw Error('请使用回退功能恢复旧版');
+  if (legacyVersion(to)) throw Error('请使用回退功能恢复旧版');
+  const version = communityVersion(next);
   if (to === from) return '当前已是该版本，无需重复安装。';
   const incoming = versionOrder(version), active = versionOrder(installed);
   const change = incoming.findIndex((part,i) => part !== active[i]);
@@ -117,12 +127,7 @@ function install(resources, bundle, rollback) {
   const saved = path.join(backup,from + '.bak');
   if (!fs.existsSync(saved)) replace(saved,current);
   if (hash(read(saved)) !== from) throw Error('已有备份无法校验，已停止更新');
-  if (installed === '1.4.7') {
-    externalize(resources,current);
-    for (const choice of ['bundled','system']) {
-      if (inspectRuntime(resources,choice).missing.length) throw Error('原运行组件不完整，请改用独立便携包');
-    }
-  }
+  if (legacy) externalize(resources,current);
   replace(path.join(backup,to + '.previous'),Buffer.from(from));
   replace(target,next);
   return '已更新到 v' + version + '。请保留 CommunityUpdate 文件夹，以便回退。';

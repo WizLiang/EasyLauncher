@@ -6,7 +6,7 @@ const path = require('path');
 const {promisify} = require('util');
 const {manifest, matches} = require('./runtime-files');
 const {createHash} = require('crypto');
-const {originalHash, legacyHash} = require('./runtime-versions');
+const {legacyVersion} = require('./runtime-versions');
 
 const maxAsar = 40 * 1024 * 1024;
 const known = key => Object.prototype.hasOwnProperty.call(manifest, key);
@@ -36,11 +36,11 @@ function readAsar(bytes, files) {
 
 function readLegacy(bytes, files, required = true) {
   const hash = createHash('sha256').update(bytes).digest('hex');
-  if (hash !== originalHash && hash !== legacyHash) {
+  if (!legacyVersion(hash)) {
     // An external Community layout may also have its own, unrelated app.asar.
     // Do not parse it. Only a pinned legacy archive can supply missing files.
     if (!required) return;
-    throw Error('仅支持原版 1.4.1 或社区版 v1.4.7 的应用包。请检查来源版本。');
+    throw Error('仅支持原版 1.4.1 或正式补丁 1.4.6、1.4.7 的应用包。请检查来源版本。');
   }
   readAsar(bytes, files);
 }

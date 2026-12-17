@@ -22,7 +22,7 @@ function entry(tag) {
 
 async function compare(reference) {
   assert.equal(crypto.createHash('sha256').update(fs.readFileSync(reference)).digest('hex'),
-    require('../../app/src/main/runtime-versions').legacyHash,
+    require('../../app/src/main/runtime-versions').legacyHashes['1.4.7'],
     '请使用 v1.4.7 正式补丁安装后的 resources/app.asar');
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'community-parity-'));
   try {

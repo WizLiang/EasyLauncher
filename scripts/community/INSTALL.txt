@@ -11,14 +11,15 @@ Windows 可在下载目录用 PowerShell 执行 Get-FileHash -Algorithm SHA256 -
 4. 如需补齐可选组件，请完全退出后运行 Import.cmd。
 
 兼容来源
-支持原版 Windows x64 1.4.1 ZIP、v1.4.7 目录和社区版外置资源目录。
+支持原版 Windows x64 1.4.1 ZIP、原版 1.4.1 或正式补丁 1.4.6、1.4.7 的安装目录和社区版外置资源目录。
 也可以选择旧 resources/app.asar。Flash 和原生组件需要同目录中的 flash 和 native 文件夹。
 本程序不会运行所选安装包。只使用来源可信、自己有权使用的本地文件。
 
 就地升级和回退
-请先退出启动器和托盘，并在本机另行备份安装目录及 data。支持从 v1.4.7 正式补丁或兼容社区版升级。
+请先退出启动器和托盘，并在本机另行备份安装目录及 data。
+原版 1.4.1、正式补丁 1.4.6、1.4.7 和兼容社区版可用同一个 Update 包直接升级。无需先安装中间版本或找回原版备份。
 如已有 CommunityUpdate 文件夹，请先移到其他位置。将核对过的 Update ZIP 内的 CommunityUpdate 文件夹解压到 EasyLauncher.exe 旁，双击其中的 Update.cmd。
-如需回退，关闭启动器后运行同一目录中的 Rollback.cmd。仅回退应用程序，不回滚账号或设置。
+请勿误点根目录下的旧版 Update.cmd。如需回退，关闭启动器后运行 CommunityUpdate 下的 Rollback.cmd。仅恢复升级前的应用程序，不回滚账号或设置。
 请保留 resources/community-backups 以及原有的 app.asar.before-pr6。不要混用 1.4.1 累积补丁。
 
 此版本仍使用旧版 Electron 与 Flash。仅在可信设备上使用，不要扫描他人发来的登录二维码。
