@@ -19,9 +19,28 @@ module.exports = function installTrayMenu({ tray, screen, colors, openLauncher, 
   // Wine can render transparent margins as solid black. Fit an opaque panel instead.
   const width = runningInWine ? 210 : 218, height = runningInWine ? 122 : 140;
   let menu = null, ready = false, pending = false;
-  const hide = () => { pending = false; if (menu && !menu.isDestroyed()) menu.hide(); };
+  // Keep the rendered panel warm for rapid reopens. An idle menu otherwise
+  // keeps a whole renderer process alive for the rest of the session.
+  let idleTimer;
+  function keepMenu() {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = undefined;
+  }
+  function hide() {
+    pending = false;
+    if (!menu || menu.isDestroyed()) return;
+    const panel = menu;
+    panel.hide();
+    keepMenu();
+    idleTimer = setTimeout(() => {
+      idleTimer = undefined;
+      if (panel === menu && !pending && !panel.isDestroyed() && !panel.isVisible()) panel.destroy();
+    }, 30000);
+    idleTimer.unref();
+  }
   const refresh = () => { if (ready && menu && !menu.isDestroyed()) menu.webContents.send('tray-theme', colors()); };
   function show() {
+    keepMenu();
     if (!menu || menu.isDestroyed()) {
       ready = false;
       menu = new BrowserWindow({ width, height, frame:false, transparent:!runningInWine, hasShadow:false,
@@ -38,9 +57,17 @@ module.exports = function installTrayMenu({ tray, screen, colors, openLauncher, 
       }
       menu.webContents.on('new-window', event => event.preventDefault());
       menu.webContents.on('will-navigate', event => event.preventDefault());
-      menu.on('blur', hide);
-      menu.once('closed', () => { menu = null; ready = false; pending = false; });
-      menu.webContents.once('did-finish-load', () => { ready = true; refresh(); if (pending) show(); });
+      const panelWindow = menu;
+      menu.on('blur', () => { if (menu === panelWindow) hide(); });
+      menu.once('closed', () => {
+        if (menu !== panelWindow) return;
+        keepMenu();
+        menu = null; ready = false; pending = false;
+      });
+      menu.webContents.once('did-finish-load', () => {
+        if (menu !== panelWindow || panelWindow.isDestroyed()) return;
+        ready = true; refresh(); if (pending) show();
+      });
       menu.loadFile(path.join(__dirname,'../renderer/tray.html'), { query:{ panel } });
     }
     pending = true; if (!ready) return;
@@ -73,6 +100,7 @@ module.exports = function installTrayMenu({ tray, screen, colors, openLauncher, 
   };
   tray.on('click',click); tray.on('right-click',show); ipcMain.on('tray-menu-action',action);
   return { refresh, hide, destroy() {
+    keepMenu();
     tray.removeListener('click',click); tray.removeListener('right-click',show); ipcMain.removeListener('tray-menu-action',action);
     if (menu && !menu.isDestroyed()) menu.destroy();
   } };
