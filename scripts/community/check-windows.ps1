@@ -11,7 +11,7 @@ python scripts/community/build.py $runtime --output $output
 if ($LASTEXITCODE) { throw 'Packaging failed' }
 Expand-Archive -LiteralPath (Get-ChildItem $output -Filter '*-Portable.zip').FullName -DestinationPath $install
 Expand-Archive -LiteralPath (Get-ChildItem $output -Filter '*-Update.zip').FullName -DestinationPath $install
-# Keep both notices accessible without extracting app.asar, including for standalone updates.
+# Keep all notices accessible without extracting app.asar, including for standalone updates.
 $notices = @{
     'LICENSE-EasyLauncher-Community.txt' = 'LICENSE'
     'LICENSE-SCOPE.md' = 'app/LICENSE-SCOPE.md'

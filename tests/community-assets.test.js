@@ -20,7 +20,9 @@ test('MPL notice identifies the covered files and both package manifests point t
   const root = path.resolve(__dirname, '..');
   const scope = fs.readFileSync(path.join(root, 'app/LICENSE-SCOPE.md'), 'utf8');
   assert.match(scope, /This Source Code Form is subject to the terms of the Mozilla Public/);
-  const files = scope.split('```text\n')[1].split('\n```')[0].split('\n');
+  const list = /^```text\n([\s\S]+?)\n```$/m.exec(scope.replace(/\r\n/g, '\n'));
+  assert.ok(list, 'Expected a text block with the paths covered by MPL 2.0');
+  const files = list[1].split('\n');
   assert.deepEqual(files, [...new Set(files)].sort());
   assert.ok(files.includes('scripts/activity/EasyBoss.hx'));
   assert.ok(files.includes('app/src/main/boss-entry.js'));
