@@ -18,7 +18,11 @@
 > [!IMPORTANT]
 > **已经装了原作者的 2.x，能正常使用就继续用。请勿把本仓库的补丁装到 2.x 目录。** 遇到 2.x 的问题，请向原作者依赖小黑反馈，等待原作者的后续版本。
 
-本仓库独立维护基于 1.4.1 的社区版，版本号与原作者 2.x 不直接比较。维护背景见[社区维护说明](docs/community.md#社区维护说明)。
+本仓库独立维护基于 1.4.1 的社区版，版本号与原作者 2.x 不直接比较。
+
+**维护说明**　原作者依赖小黑回归后，仓库所有者已主动联系过原作者，说明建立本仓库的初衷只是继续维护，并表示可以直接移交仓库或开放管理权，不合适或不需要的功能都可以全部删除；但原作者暂无合作打算，已另行发布 2.x 版本。仓库所有者本人日常使用 Linux + Wine，后续投入偏向自用、更新随缘；社区贡献者会在有空时继续处理 Issue 和 PR。
+
+**贡献署名**　复用[清单内的社区代码](app/LICENSE-SCOPE.md)时，请保留版权和许可声明。分发修改版时，请按 [MPL 2.0](LICENSE) 向接收者提供相关文件的对应源码。也欢迎附上 [WizLiang/EasyLauncher](https://github.com/WizLiang/EasyLauncher) 及对应的 PR 或提交链接，方便读者找到原贡献者。
 
 **[下载最新正式版](https://github.com/WizLiang/EasyLauncher/releases/latest)** · [安装与更新](#三步安装或更新) · [用户手册](docs/user-guide.md) · [历史版本](https://github.com/WizLiang/EasyLauncher/releases) · [反馈问题](https://github.com/WizLiang/EasyLauncher/issues)
 
