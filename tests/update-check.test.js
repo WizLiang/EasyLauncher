@@ -51,6 +51,18 @@ test('newerVersion compares GitHub Release payload against installed version', (
   assert.equal(newerVersion('v2.0.0', '1.9.9'), '2.0.0');
 });
 
+test('Community previews can upgrade to stable releases without accepting remote previews', () => {
+  const current = '1.5.0-alpha.1';
+  assert.equal(newerVersion('v1.5.0', current), '1.5.0');
+  assert.equal(newerVersion('v1.5.1', current), '1.5.1');
+  assert.equal(newerVersion('v1.4.7', current), null);
+  assert.equal(newerVersion('v1.5.1-beta.1', current), null);
+  assert.equal(newerVersion(JSON.stringify({tag_name:'v1.5.1', prerelease:true}), current), null);
+  assert.equal(newerVersion(JSON.stringify({tag_name:'v1.5.1', draft:true}), current), null);
+  assert.equal(newerVersion('v1.5.0', '1.5.0'), null);
+  assert.equal(newerVersion('v1.5.0', '1.5.0-other.1'), null);
+});
+
 test('release dialog shows plain text from newer stable releases only', () => {
   const { releaseDetails } = require('../app/src/main/update-check');
   const data = {tag_name:'v1.4.4', body:'## 更新内容\r\n\r\n- <b>文本</b>\r\n## 安装\r\n步骤'};

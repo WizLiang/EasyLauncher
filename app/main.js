@@ -22,6 +22,9 @@ try {
     const {missing, disabled} = require('./src/main/runtime-install').inspectRuntime(resources, choice);
     const resource = (...parts) => disabled.has(parts.join('/')) ? null : path.join(resources, ...parts);
     if (missing.length || process.argv.includes('--import-runtime')) {
+      // The standalone wizard must open even on hosts without a working GPU.
+      // Import relaunches a new process, which uses the user's render settings.
+      app.disableHardwareAcceleration();
       require('./src/main/import-window').startImport({
         app, BrowserWindow, dialog, ipcMain, nativeTheme, resources, resource, choice, missing
       });

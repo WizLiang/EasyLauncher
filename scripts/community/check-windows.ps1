@@ -20,6 +20,24 @@ try {
     Remove-Item Env:ELECTRON_RUN_AS_NODE
 }
 
+# First launch the unmodified installation exactly as a user would.
+$portable = Start-Process -FilePath $exe -WorkingDirectory $install -PassThru
+try {
+    for ($n = 0; $n -lt 80; $n++) {
+        Start-Sleep -Milliseconds 500
+        $portable.Refresh()
+        if ($portable.HasExited) { throw 'Exited before opening the import wizard' }
+        if ($portable.MainWindowTitle -like 'EasyLauncher Community*') { break }
+    }
+    if ($portable.MainWindowTitle -notlike 'EasyLauncher Community*') { throw 'Missing import window' }
+    Write-Host $portable.MainWindowTitle
+    if (-not $portable.CloseMainWindow() -or -not $portable.WaitForExit(10000) -or $portable.ExitCode -ne 0) {
+        throw 'Portable import window failed to close'
+    }
+} finally {
+    if (-not $portable.HasExited) { $portable.Kill() }
+}
+
 # Use a temporary Electron entry point in this disposable copy. The ZIP and
 # the app.asar being tested stay byte-for-byte identical to the build output.
 $probe = Join-Path $install 'resources/app'

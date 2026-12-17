@@ -1,6 +1,5 @@
 'use strict';
-// CI only. Run the exact archive from the portable ZIP in an empty installation.
-// Windows service sessions do not always expose MainWindowTitle to PowerShell.
+// CI only. Verify the page and preload behind the visible window title.
 const {app, dialog, BrowserWindow} = require('electron');
 const {writeFileSync} = require('fs');
 const path = require('path');
@@ -12,8 +11,6 @@ function fail(error) {
 }
 
 record('Starting packaged application');
-// Hosted Windows runners have no dedicated graphics device.
-app.disableHardwareAcceleration();
 app.on('child-process-gone', (_, details) => record(details.type + ' ' + details.reason));
 process.on('uncaughtException', fail);
 process.on('unhandledRejection', fail);

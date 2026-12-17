@@ -31,10 +31,15 @@ function extractRemoteVersion(payload) {
 
 function newerVersion(remote, current) {
   const candidate = extractRemoteVersion(remote);
-  const latest = parseVersion(candidate), installed = parseVersion(current);
+  // Only the installed Community build can be a preview. The remote release
+  // must still be stable, including when it has the same numeric version.
+  const preview = typeof current === 'string' &&
+    /^(v?\d+\.\d+\.\d+)-(?:alpha|beta|rc)\.\d{1,8}$/i.exec(current.trim());
+  const latest = parseVersion(candidate), installed = parseVersion(preview ? preview[1] : current);
   if (!latest || !installed) return null;
   const difference = latest.findIndex((part, index) => part !== installed[index]);
-  return difference >= 0 && latest[difference] > installed[difference] ? latest.join('.') : null;
+  const newer = difference < 0 ? Boolean(preview) : latest[difference] > installed[difference];
+  return newer ? latest.join('.') : null;
 }
 
 function releaseDetails(payload, current) {

@@ -161,7 +161,8 @@ test('wizard rejects foreign IPC, handles cancellation/failure and restarts exac
 
 test('first launch with missing core files never loads application or configures Flash', () => {
   const loaded = [];
-  const app = {isPackaged:true,requestSingleInstanceLock:()=>true,setAppUserModelId:()=>{}};
+  const app = {isPackaged:true,requestSingleInstanceLock:()=>true,setAppUserModelId:()=>{},
+    disableHardwareAcceleration:()=>loaded.push('software-rendering')};
   const mocks = {
     path, electron:{app}, './src/main/paths':{initializePaths:()=>({})},
     './src/main/settings':{Settings:class {get(){return 'bundled';}}},
@@ -173,7 +174,7 @@ test('first launch with missing core files never loads application or configures
     process:{argv:[],execPath:'app.exe',resourcesPath:'resources'},
     require:key=>{loaded.push(key);return mocks[key];}
   });
-  assert.equal(loaded.at(-1),'shown');
+  assert.deepEqual(loaded.slice(-3),['software-rendering','./src/main/import-window','shown']);
   assert.ok(!loaded.includes('./src/main/application'));
   assert.ok(!loaded.includes('./src/main/game-runtime'));
 });
