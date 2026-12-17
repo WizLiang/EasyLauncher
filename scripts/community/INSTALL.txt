@@ -23,5 +23,6 @@ Windows 可在下载目录用 PowerShell 执行 Get-FileHash -Algorithm SHA256 -
 如已有 CommunityUpdate 文件夹，请先移到其他位置。将核对过的 Update ZIP 内的 CommunityUpdate 文件夹解压到 EasyLauncher.exe 旁，双击其中的 Update.cmd。
 请勿误点根目录下的旧版 Update.cmd。如需回退，关闭启动器后运行 CommunityUpdate 下的 Rollback.cmd。仅恢复升级前的应用程序，不回滚账号或设置。
 请保留 resources/community-backups 以及原有的 app.asar.before-pr6。不要混用 1.4.1 累积补丁。
+Update 包会以新的文件名安装社区图标，原版图标保留，回退后由旧版本继续使用。
 
 此版本仍使用旧版 Electron 与 Flash。仅在可信设备上使用，不要扫描他人发来的登录二维码。

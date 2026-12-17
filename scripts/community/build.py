@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ELECTRON = 'bf444cebb0936206f8eacf1cd32a2910eefd3ed945183a5c471f1aa08666ed2b'
 UPDATE_LIB = ('runtime-manifest.json', 'runtime-versions.js', 'runtime-files.js', 'runtime-install.js', 'runtime-source.js')
+UPDATE_ICONS = {'CommunityInk.ico': 'EasyLauncher-app.ico', 'CommunityInk-Tray.png': 'Tray.png'}
 
 
 def digest(path):
@@ -31,7 +32,7 @@ def verify_update_files(update, rollback):
     """
     names = ['update.js', *('lib/' + name for name in UPDATE_LIB)]
     if not rollback:
-        names.extend(['application.bin', 'application.sha256'])
+        names.extend(['application.bin', 'application.sha256', *UPDATE_ICONS])
     records = [[name, (update / name).stat().st_size, digest(update / name)] for name in names]
     entries = json.dumps(records, separators=(',', ':')).replace('"', "'")
     check = (
@@ -51,6 +52,8 @@ def create_update(folder, app):
     lib = update / 'lib'
     lib.mkdir(parents=True)
     shutil.copyfile(app, update / 'application.bin')
+    for target, source in UPDATE_ICONS.items():
+        shutil.copyfile(app.parent / 'icons' / source, update / target)
     (update / 'application.sha256').write_text(digest(app) + '\n', encoding='ascii')
     shutil.copyfile(HERE / 'update.js', update / 'update.js')
     for name in UPDATE_LIB:

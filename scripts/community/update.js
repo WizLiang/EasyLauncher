@@ -89,6 +89,26 @@ function update(root, bundle, rollback = false) {
   finally { fs.rmdirSync(lock); }
 }
 
+// New names let older ASARs keep their original artwork after rollback.
+// The generated Update.cmd checks both files against the packaged hashes.
+function installWithIcons(resources, bundle, installApp) {
+  const dir = path.join(resources,'icons');
+  if (fs.existsSync(dir) && !fs.lstatSync(dir).isDirectory()) throw Error('图标目录异常');
+  const pending = new Map(), records = {};
+  for (const name of ['CommunityInk.ico','CommunityInk-Tray.png']) {
+    const bytes = read(path.join(bundle,name),256*1024);
+    const file = path.join(dir,name);
+    if (fs.existsSync(file)) {
+      if (!read(file,256*1024).equals(bytes)) throw Error('已有同名图标，已保留原文件，请在新目录解压便携包');
+      continue;
+    }
+    const key = 'icons/' + name;
+    pending.set(key,bytes);
+    records[key] = {size:bytes.length,sha256:hash(bytes)};
+  }
+  commitFiles(resources,pending,installApp,records);
+}
+
 function install(resources, bundle, rollback) {
   const target = path.join(resources,'app.asar');
   const current = read(target);
@@ -127,9 +147,11 @@ function install(resources, bundle, rollback) {
   const saved = path.join(backup,from + '.bak');
   if (!fs.existsSync(saved)) replace(saved,current);
   if (hash(read(saved)) !== from) throw Error('已有备份无法校验，已停止更新');
-  if (legacy) externalize(resources,current);
-  replace(path.join(backup,to + '.previous'),Buffer.from(from));
-  replace(target,next);
+  installWithIcons(resources,bundle,()=>{
+    if (legacy) externalize(resources,current);
+    replace(path.join(backup,to + '.previous'),Buffer.from(from));
+    replace(target,next);
+  });
   return '已更新到 v' + version + '。请保留 CommunityUpdate 文件夹，以便回退。';
 }
 

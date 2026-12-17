@@ -11,12 +11,16 @@ function readSystemDark(nativeTheme,platform=process.platform,run=execFile){
 }
 function windowIconPath(resource, dark, platform=process.platform) {
  if (platform === 'win32') {
+  const ink = resource('icons', 'CommunityInk.ico');
+  if (existsSync(ink)) return ink;
   const tile = resource('icons', 'EasyLauncher-app.ico');
   if (existsSync(tile)) return tile;
  }
  return resource('icons', dark ? 'EasyLauncher-dark.png' : 'EasyLauncher.png');
 }
 function trayIconPath(resource, dark, wine = require('./wine-compat').runningInWine) {
+ const ink = resource('icons', wine ? 'CommunityInk.ico' : 'CommunityInk-Tray.png');
+ if (existsSync(ink)) return ink;
  // Wine's Windows theme does not describe the host desktop panel.
  if (wine) {
   const tile = resource('icons', 'EasyLauncher-app.ico');

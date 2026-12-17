@@ -11,3 +11,12 @@ document.addEventListener('keydown',event=>{
   const buttons=[...document.querySelectorAll('button')], at=buttons.indexOf(document.activeElement);
   if (event.key==='ArrowDown'||event.key==='ArrowUp') { event.preventDefault(); buttons[(at+(event.key==='ArrowDown'?1:buttons.length-1))%buttons.length].focus(); }
 });
+
+// Wine can miss the first repaint. Keep mouse hover and deliberate keyboard focus.
+if (panel === 'clipped' || panel === 'outlined') {
+  window.addEventListener('focus', () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (document.hasFocus() && document.activeElement === document.body && !document.querySelector('button:hover')) {
+      document.querySelector('button[data-action="open"]').focus();
+    }
+  })));
+}

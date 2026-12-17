@@ -125,6 +125,21 @@ test('disabled optional speed helpers report unavailable without filesystem prob
 test('installer, declaration, tray and launcher icons are generated without a legacy install', t => {
   const root = temp(t);
   writeIcons(path.join(root,'icons'));
+  const title=fs.readFileSync(require.resolve('../app/src/renderer/app-icon.png'));
+  assert.deepEqual(fs.readFileSync(path.join(root,'icons/EasyLauncher.png')),title);
+  const ico=fs.readFileSync(path.join(root,'icons/EasyLauncher-app.ico'));
+  const sizes=[16,24,32,48,64,128,256];
+  assert.equal(ico.readUInt16LE(4),sizes.length);
+  sizes.forEach((size,i)=>{
+    const index=6+i*16;
+    const offset=ico.readUInt32LE(index+12);
+    const bytes=ico.subarray(offset,offset+ico.readUInt32LE(index+8));
+    assert.equal(ico[index]||256,size);
+    assert.equal(bytes.readUInt32BE(16),size);
+    assert.equal(bytes.readUInt32BE(20),size);
+    if(size===256)assert.deepEqual(bytes,title);
+    if(size===32)assert.deepEqual(bytes,fs.readFileSync(path.join(root,'icons/Tray.png')));
+  });
   const {windowIconPath,trayIconPath} = require('../app/src/main/system-icons');
   const resource = (...args) => path.join(root,...args);
   for (const dark of [false,true]) {

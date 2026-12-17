@@ -49,11 +49,25 @@ module.exports = function installTrayMenu({ tray, screen, colors, openLauncher, 
     const x = Math.round(Math.max(area.x, Math.min(anchor.x + anchor.width / 2 - width / 2, area.x + area.width - width)));
     const y = Math.round(Math.max(area.y, Math.min(anchor.y - height - 6 >= area.y ? anchor.y - height - 6 : anchor.y + anchor.height + 6, area.y + area.height - height)));
     menu.setPosition(x,y); refresh(); menu.show(); menu.focus();
+    presentFromTray(menu);
   }
-  const click = () => { hide(); openLauncher(); };
+  // A Wine window can be below the active X11 client even after show().
+  // Re-present only a user-requested home or menu, never a game window.
+  function presentFromTray(win) {
+    if (!runningInWine || !win || win.isDestroyed() || !win.isVisible()) return;
+    if (win !== menu && !win.webContents.isLoading()) {
+      win.hide();
+      win.show();
+    }
+    if (typeof win.moveTop === 'function') win.moveTop();
+    win.focus();
+    if (!win.webContents.isDestroyed()) win.webContents.invalidate();
+  }
+  const openHome = () => presentFromTray(openLauncher());
+  const click = () => { hide(); openHome(); };
   const action = (event, value) => {
     if (!menu || menu.isDestroyed() || event.sender !== menu.webContents) return;
-    const actions = { open:openLauncher, new:newGame, quit, hide:() => {} };
+    const actions = { open:openHome, new:newGame, quit, hide:() => {} };
     if (!Object.prototype.hasOwnProperty.call(actions,value)) return;
     hide(); actions[value]();
   };

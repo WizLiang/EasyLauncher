@@ -44,6 +44,8 @@ function fixture(t, originalBackup = true) {
   fs.writeFileSync(target,prior);
   fs.writeFileSync(path.join(bundle,'application.bin'),next);
   fs.writeFileSync(path.join(bundle,'application.sha256'),hash(next));
+  fs.writeFileSync(path.join(bundle,'CommunityInk.ico'),'new window tile');
+  fs.writeFileSync(path.join(bundle,'CommunityInk-Tray.png'),'new tray');
   const keep = ['data/sentinel','resources/swf/example.abc'];
   if (originalBackup) keep.push('resources/app.asar.before-pr6');
   for (const key of keep) fs.writeFileSync(path.join(root,key),'preserve');
@@ -54,6 +56,37 @@ function fixture(t, originalBackup = true) {
     assert.ok(!fs.readdirSync(resources).some(name=>name.includes('.new-')));
   }};
 }
+
+test('window and tray icons update together and leave the previous artwork intact',t=>{
+  const {root,bundle,verify}=fixture(t);
+  const icon=(...args)=>path.join(root,'resources',...args);
+  const {windowIconPath,trayIconPath}=require('../app/src/main/system-icons');
+  fs.mkdirSync(icon('icons'));
+  const old=icon('icons','EasyLauncher-app.ico');
+  fs.writeFileSync(old,'original');
+  update(root,bundle);
+  for(const dark of [false,true]){
+    const tile=windowIconPath(icon,dark,'win32');
+    assert.equal(fs.readFileSync(tile,'utf8'),'new window tile');
+    assert.equal(trayIconPath(icon,dark,true),tile);
+    assert.equal(fs.readFileSync(trayIconPath(icon,dark,false),'utf8'),'new tray');
+  }
+  update(root,bundle,true);
+  assert.equal(fs.readFileSync(old,'utf8'),'original');
+  verify();
+});
+test('icon name collision cannot overwrite custom art or replace the running version',t=>{
+  const {root,bundle,prior,target,verify}=fixture(t);
+  const dir=path.join(root,'resources','icons');
+  fs.mkdirSync(dir);
+  const tile=path.join(dir,'CommunityInk-Tray.png');
+  fs.writeFileSync(tile,'private art');
+  assert.throws(()=>update(root,bundle),/同名图标/);
+  assert.equal(fs.existsSync(path.join(dir,'CommunityInk.ico')),false);
+  assert.equal(fs.readFileSync(tile,'utf8'),'private art');
+  assert.deepEqual(fs.readFileSync(target),prior);
+  verify();
+});
 
 // Exercise the packaged CLI with tiny test-only pins and assets. No original
 // distribution, game files or executable code from an old ASAR are needed.
@@ -173,6 +206,8 @@ test('older updates cannot silently downgrade an installation and failed swaps c
   });
   assert.throws(()=>update(root,bundle),/interrupted/);
   assert.deepEqual(fs.readFileSync(target),prior);
+  assert.ok(!fs.existsSync(path.join(root,'resources/icons/CommunityInk.ico')));
+  assert.ok(!fs.existsSync(path.join(root,'resources/icons/CommunityInk-Tray.png')));
   verify();
   interruption.mock.restore();
   update(root,bundle);
