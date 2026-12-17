@@ -120,7 +120,7 @@ class ActivityRounds {
   const task=async()=>{
    if(action==='auto'){
     const {adapter,enterBoss,foxDelay}=require('./boss-entry');
-    const {autoBattle,capture}=require('./activity-battle');
+    const {autoBattle}=require('./activity-battle');
     const call=adapter(controller,kind,check);
     if(kind==='fox' && foxDelay(Date.now())===null)return '九尾仅在北京时间周四 20:10–20:59 可启动';
     const entry=await enterBoss({kind,call,now,sleep,notify,reserve});
@@ -139,10 +139,8 @@ class ActivityRounds {
       await verifyMap();
      }
     }
-    const viewport=await guest.executeJavaScript('({width: innerWidth, height: innerHeight})');
     const scale=guest.getZoomFactor();
-    if(!Number.isFinite(scale)||scale<=0||!Number.isInteger(viewport?.width)||!Number.isInteger(viewport.height)||viewport.width<720||viewport.height<405||
-       Math.abs(viewport.width/viewport.height-16/9)>.01)throw Error('请使用 16:9 游戏画面');
+    if(!Number.isFinite(scale)||scale<=0)throw Error('游戏缩放无效');
     const stable=()=>{
      check();
      if(guest.getZoomFactor()!==scale)throw Error('游戏缩放已改变，请重新启动活动');
@@ -154,18 +152,12 @@ class ActivityRounds {
      return s;
     };
     return autoBattle({kind,read:readBoss,check:stable,sleep,now,notify,
-     frame:async()=>{
-      if(kind==='beast'){
-       const result=await call('count');
-       if(/^count:[012]$/.test(result))return capture(guest,Number(result.slice(-1)));
-      }
-      return capture(guest);
-     },
-     click(x,y){
+     frame:()=>call('controls'),
+     click(x,y,width,height){
       stable();
-      const px=Math.round(x*viewport.width*scale/1440),py=Math.round(y*viewport.height*scale/810);
+      const px=Math.round(x*scale),py=Math.round(y*scale);
+      if(px<0||py<0||px>=width*scale||py>=height*scale)throw Error('活动控件超出窗口');
       for(const type of ['mouseDown','mouseUp'])guest.sendInputEvent({type,x:px,y:py,button:'left',clickCount:1});
-      guest.sendInputEvent({type:'mouseMove',x:Math.round(viewport.width*scale*.54),y:Math.round(viewport.height*scale*.55)});
      }});
    }
    const state=await read();

@@ -163,9 +163,10 @@ test('resize or zoom during capture cannot replace an earlier tap',async t=>{
  }
 });
 
-test('automatic battle requires calibrated dimensions and no recorded taps',async t=>{
- const {args,runner,sent,file}=mock(t);
- await assert.rejects(runner.run({...args,action:'auto',notify(){}}),/16:9/);
+test('automatic beast on a 3:2 viewport needs no screenshots or recorded taps',async t=>{
+ const {args,runner,sent,file,movie}=mock(t);
+ movie.easyBossActivity=(_,action)=>action==='controls'?'map0':'inside:42';
+ assert.match(await runner.run({...args,action:'auto',notify(){}}),/为 0/);
  assert.equal(fs.existsSync(file),false);
  assert.deepEqual(sent,[]);
  assert.equal(runner.jobs.size,0);
@@ -186,4 +187,19 @@ test('fox requires explicit retreat and positive activity identity before touchi
  movie.easyBossActivity=()=>'inside:43';
  await assert.rejects(run(true),/未确认活动地图/);
  assert.deepEqual(clicks,[]);
+});
+
+test('beast uses the movie offset, stage scale and Electron zoom on a 3:2 viewport',async t=>{
+ const {args,runner,movie}=mock(t);
+ movie.easyBossActivity=(_,action)=>action==='controls'?'map1:400:120:2000:1400':'inside:42';
+ movie.getBoundingClientRect=()=>({left:80,top:50,width:1000,height:700});
+ const document={querySelectorAll:()=>[movie],elementFromPoint:()=>movie};
+ const window={innerWidth:1200,innerHeight:800,document};
+ window.top=window;
+ args.controller.api.sendCommand=async(_,params)=>({result:{value:vm.runInNewContext(params.expression,{document,window})}});
+ args.guest.getZoomFactor=()=>1.25;
+ const clicks=[];
+ args.guest.sendInputEvent=e=>{clicks.push(e);if(e.type==='mouseUp')runner.cancel(args.guest);};
+ await assert.rejects(runner.run({...args,action:'auto',notify(){}}),/停止/);
+ assert.deepEqual(clicks,['mouseDown','mouseUp'].map(type=>({type,x:350,y:138,button:'left',clickCount:1})));
 });
