@@ -30,8 +30,9 @@ module.exports = function installTrayMenu({ tray, screen, colors, openLauncher, 
     pending = false;
     if (!menu || menu.isDestroyed()) return;
     const panel = menu;
-    panel.hide();
-    keepMenu();
+    if (panel.isVisible()) panel.hide();
+    // A synchronous blur or another tray click must not extend the idle period.
+    if (idleTimer || panel !== menu || pending || panel.isDestroyed()) return;
     idleTimer = setTimeout(() => {
       idleTimer = undefined;
       if (panel === menu && !pending && !panel.isDestroyed() && !panel.isVisible()) panel.destroy();

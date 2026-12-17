@@ -13,8 +13,9 @@ function fixture(wine=true){
   return timer;
  }
  class Panel extends EventEmitter{
-  constructor(){
+  constructor(options){
    super();windows.push(this);
+   this.visible=options.show!==false;
    this.webContents=Object.assign(new EventEmitter(),{
     isDestroyed:()=>!!this.dead,send(){},invalidate(){},isLoading:()=>false
    });
@@ -24,7 +25,7 @@ function fixture(wine=true){
   loadFile(){}
   moveTop(){}
   focus(){}
-  show(){this.visible=true;}
+  show(){this.showCount=(this.showCount||0)+1;this.visible=true;}
   hide(){this.visible=false;}
   isVisible(){return this.visible;}
   isDestroyed(){return !!this.dead;}
@@ -58,7 +59,9 @@ test('an idle tray menu releases its renderer; fast reopens reuse it and cancel 
   assert.ok(first.isVisible());
   first.emit('blur');
   assert.equal(timers.size,1);
+  assert.equal(first.isVisible(),false);
   assert.equal(open(),first);
+  assert.ok(first.isVisible());
   assert.equal(timers.size,0);
   dispatch(first,'hide');idle();
   assert.ok(first.isDestroyed());
@@ -75,6 +78,19 @@ test('an idle tray menu releases its renderer; fast reopens reuse it and cancel 
  }
 });
 
+test('repeated hides and a tray click keep the original idle deadline',()=>{
+ const {open,idle,menu,timers,tray}=fixture();
+ const panel=open();
+ panel.emit('blur');
+ const [original]=timers;
+ menu.hide();
+ tray.emit('click');
+ assert.ok(timers.has(original));
+ idle();
+ assert.equal(panel.isDestroyed(),true);
+ menu.destroy();
+});
+
 test('hiding during initial load must not reopen a stale tray or affect the next one',()=>{
  const {open,idle,menu,timers,tray}=fixture();
  const first=open(false);
@@ -85,8 +101,10 @@ test('hiding during initial load must not reopen a stale tray or affect the next
  const second=open(false);
  menu.hide();idle();
  const third=open();
+ assert.equal(third.showCount,1);
  second.webContents.emit('did-finish-load');
  second.emit('blur');
+ assert.equal(third.showCount,1);
  assert.ok(third.isVisible());
  assert.equal(timers.size,0);
  menu.destroy();
