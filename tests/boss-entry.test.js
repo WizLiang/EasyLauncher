@@ -11,7 +11,7 @@ function simulate(states,kind='beast'){
   if(action==='enter')return 'sent';
   return states.length>1?states.shift():states[0];
  };
- return {calls,run:()=>enterBoss({kind,call,now:()=>time,sleep:async ms=>{time+=ms;},notify(){}})};
+ return {calls,run:()=>enterBoss({kind,call,now:()=>time,wallTime:()=>Date.parse('2026-12-17T12:20:00Z')+time,sleep:async ms=>{time+=ms;},notify(){}})};
 }
 test('enter only once, including delayed map transitions and timeouts',async()=>{
  const s=simulate(['loading','open','open','moving','inside:17']);
@@ -37,17 +37,17 @@ test('fox waits through preparation for a real open state or manual entry, with 
  for(const way of ['manual','late','closed']){
   let elapsed=0,queries=0,entered=0;
   const notices=[];
-  const result=await enterBoss({kind:'fox',preparation:600000,now:()=>elapsed,
+  const result=await enterBoss({kind:'fox',preparation:600000,now:()=>elapsed,wallTime:()=>Date.parse('2026-12-17T12:10:00Z')+elapsed,
    sleep:async ms=>{elapsed+=ms;},notify:message=>notices.push(message),call:async action=>{
     if(action==='query'){queries++;return 'closed';}
     if(action==='enter'){entered++;return 'sent';}
-    if(way==='closed'||elapsed<570000)return 'closed';
+    if(way==='closed'||elapsed<630000)return 'closed';
     if(way==='late'&&!entered)return 'open';
     return 'inside:83';
    }});
   assert.equal(entered,way==='late'?1:0);
   assert.ok(queries<=2&&notices[0].includes('手动进场'));
-  assert.ok(elapsed>=570000&&elapsed<620000);
+  assert.ok(elapsed>=630000&&elapsed<691000);
   if(way==='closed')assert.match(result.message,/未确认九尾/);
   else assert.equal(result.scene,83);
  }
@@ -58,6 +58,20 @@ test('fox waits through preparation for a real open state or manual entry, with 
  assert.match((await sent.run()).message,/不会重复进场/);
  assert.equal(sent.calls.filter(c=>c==='enter').length,1);
  assert.equal(sent.calls.includes('query'),false);
+});
+test('delayed open or a clock change during notification cannot start a fox entry after 21:00',async()=>{
+ for(const edge of ['read','notify']){
+  const calls=[];
+  let at=Date.parse('2026-12-17T12:59:59.990Z');
+  const result=await enterBoss({kind:'fox',now:()=>0,wallTime:()=>at,sleep:async()=>assert.fail(),
+   notify:()=>{if(edge==='notify')at+=20;},call:async action=>{
+    calls.push(action);
+    if(edge==='read')at+=20;
+    return 'open';
+   }});
+  assert.match(result.message,/时间已结束/);
+  assert.deepEqual(calls,['state']);
+ }
 });
 test('Beijing Thursday: allow entry at 20:10 and wait until 20:20',()=>{
  const at=t=>foxDelay(Date.parse('2026-12-17T'+t+'Z'));
@@ -116,6 +130,9 @@ test('control lookup rejects covered movies, invalid positions and unrelated fox
  response='foxOff2:1600:1200;700:310';
  const toggle=await call('controls');
  assert.deepEqual([toggle.view,toggle.x,toggle.y],['foxOff2',370,185]);
+ response='foxOff2:1600:1200;700:310;710:320';
+ assert.equal(await call('controls'),'unknown');
+ response='foxOff2:1600:1200;700:310';
  const beast=adapter({readyContexts:new Set([1]),api},'beast',()=>{});
  assert.equal(await beast('controls'),'unknown');
  response='fox0';

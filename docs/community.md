@@ -27,7 +27,9 @@ Get-FileHash -Algorithm SHA256 -Path .\EasyLauncher-Community-*.zip
 
 启动器只提醒正式版更新。已安装 v1.5.0-alpha.1 的用户可用 v1.5.0 的 Update 包就地升级。下载和更新由用户手动操作。
 
-更新工具按当前 `resources/app.asar` 的 SHA-256 识别以上三个旧版本，从中提取 60 个资源并校验配套组件。无需原版 ZIP 或 `app.asar.before-pr6`，已有备份会保留。自行修改过的旧应用包无法直接升级。后续社区版更新只替换应用代码，重复更新不会重写相同的应用包。旧升级包不会覆盖较新的版本。
+更新工具按当前 `resources/app.asar` 的 SHA-256 识别以上三个旧版本，从中提取 60 个资源并校验配套组件。无需原版 ZIP 或 `app.asar.before-pr6`，已有备份会保留。自行修改过的旧应用包无法直接升级。旧升级包不会覆盖较新的版本。
+
+后续社区版更新会替换应用代码，并在 `resources/icons/` 下安装 `CommunityInk.ico` 和 `CommunityInk-Tray.png`。重复更新会补齐缺失的社区图标，不会重写相同的应用包。原有图标会保留。回退到旧版后，新图标文件留在目录中，旧版继续使用自己的图标。
 
 回退前完全退出启动器，在同一目录运行 `CommunityUpdate/Rollback.cmd`。程序从 `resources/community-backups/` 恢复上一个应用包。例如，从 1.4.6 直接升级后回退就会恢复 1.4.6。外置组件和 `data` 保持原样。回退不恢复账号或设置的历史快照，若旧版不识别新版数据，请停止写入并使用升级前的本机备份。
 

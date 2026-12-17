@@ -54,6 +54,7 @@ class Smoke {
    if(got.indexOf(";")>0){
     var pieces=got.split(";");
     var head=pieces[0].split(":");
+    if(head[0].indexOf("fox")==0 && pieces.length!=2) throw "unexpected extra checkbox points";
     got=head[0]+":"+pieces[1]+":"+head[1]+":"+head[2];
    }
    if(got!=expected) throw expected+" != "+got;

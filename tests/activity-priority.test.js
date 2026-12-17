@@ -230,6 +230,20 @@ test('only a definite non-dispatch releases the escort reservation',async()=>{
   assert.equal(day,notDispatched?null:q.day());
  }
 });
+test('fox scene check rejects stale contexts and role changes during the Flash read',async()=>{
+ const {sceneUI}=require('../app/src/main/priority-scene');
+ for(const change of ['none','context','role','invalid']){
+  const readyContexts=new Set([2]);
+  let eligible=true,valid=true;
+  const ui=sceneUI({readyContexts,api:{sendCommand:async()=>{
+   if(change==='context'){readyContexts.clear();readyContexts.add(3);}
+   if(change==='role')eligible=false;
+   if(change==='invalid')valid=false;
+   return {result:{value:'inside:12'}};
+  }}},{},()=>eligible);
+  assert.equal(await ui.insideFox(()=>valid),change==='none',change);
+ }
+});
 test('viewport changing during scene confirmation prevents input',async()=>{
  const {sceneUI,target}=require('../app/src/main/priority-scene');
  const data=Buffer.alloc(1440*810*4);

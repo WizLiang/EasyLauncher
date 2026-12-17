@@ -31,7 +31,8 @@ function simulate({on=false,left=2,delay=600000,stall,change,blocked,restore=tru
    const result={view,x:view==='confirm'?770:view==='fight'?910:421,y:200,width:1040,height:680};
    return modify?modify(result,samples):result;
   },
-  click(x,y){
+  click(x,y,width,height){
+   assert.deepEqual([x,y,width,height],[view==='confirm'?770:view==='fight'?910:421,200,1040,680]);
    clicks.push({view,time,x,y});
    if(view===stall)return;
    if(view.startsWith('foxOff')){pressed++;view='foxOn'+left;}
@@ -75,6 +76,12 @@ test('a stale switch, loss of map, stalled battle and return timeout never repea
   await assert.rejects(f.run(),/手动核对九尾自动战斗/);
   assert.deepEqual(f.views(),expected);
  }
+});
+test('alternating readable toggle states never keep the waiting loop alive indefinitely',async()=>{
+ const f=simulate({modify:(p,n)=>({...p,view:n%2?'foxOn2':'foxOff2'})});
+ await assert.rejects(f.run(),/九尾自动战斗/);
+ assert.ok(f.state().time<7000);
+ assert.deepEqual(f.views(),[]);
 });
 test('ambiguous, changed or covered auto switches stop with zero clicks',async()=>{
  for(const modify of [

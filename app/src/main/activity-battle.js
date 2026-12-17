@@ -49,9 +49,12 @@ async function autoBattle({kind,read,frame,check,click,notify,sleep,now,untilSta
  }
  async function waitFor(expected,ms,hold=180){
   const end=now()+ms;
+  // Allow a late control its full hold and two retries, but bound unstable views.
+  const latest=end+hold+2*400+2*220;
   let previous,since,started=false,retries=0;
   for(;;){
    const view=await observe(started?'fight':null);
+   if(now()>latest)break;
    if(expected.includes('fight')&&view==='fight')started=true;
    if(view!==previous){previous=view;since=now();}
    if(expected.includes(view)&&now()-since>=hold)return view;

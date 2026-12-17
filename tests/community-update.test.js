@@ -71,6 +71,11 @@ test('window and tray icons update together and leave the previous artwork intac
     assert.equal(trayIconPath(icon,dark,true),tile);
     assert.equal(fs.readFileSync(trayIconPath(icon,dark,false),'utf8'),'new tray');
   }
+  const priorTime=fs.statSync(icon('app.asar')).mtimeMs;
+  fs.unlinkSync(icon('icons','CommunityInk-Tray.png'));
+  assert.match(update(root,bundle),/补齐社区图标/);
+  assert.equal(fs.statSync(icon('app.asar')).mtimeMs,priorTime);
+  assert.equal(fs.readFileSync(trayIconPath(icon,false,false),'utf8'),'new tray');
   update(root,bundle,true);
   assert.equal(fs.readFileSync(old,'utf8'),'original');
   verify();

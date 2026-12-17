@@ -106,7 +106,8 @@ function installWithIcons(resources, bundle, installApp) {
     pending.set(key,bytes);
     records[key] = {size:bytes.length,sha256:hash(bytes)};
   }
-  commitFiles(resources,pending,installApp,records);
+  if (!pending.size) { installApp(); return 0; }
+  return commitFiles(resources,pending,installApp,records);
 }
 
 function install(resources, bundle, rollback) {
@@ -134,7 +135,10 @@ function install(resources, bundle, rollback) {
   if (to !== read(path.join(bundle,'application.sha256'),128).toString().trim()) throw Error('升级包校验失败');
   if (legacyVersion(to)) throw Error('请使用回退功能恢复旧版');
   const version = communityVersion(next);
-  if (to === from) return '当前已是该版本，无需重复安装。';
+  if (to === from) {
+    const added = installWithIcons(resources,bundle,()=>{});
+    return added ? '当前已是该版本，已补齐社区图标。' : '当前已是该版本，无需重复安装。';
+  }
   const incoming = versionOrder(version), active = versionOrder(installed);
   const change = incoming.findIndex((part,i) => part !== active[i]);
   if (change >= 0 && incoming[change] < active[change]) {

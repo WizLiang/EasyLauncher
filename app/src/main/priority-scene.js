@@ -57,8 +57,10 @@ function sceneUI(c,guest,eligible){
  async function insideFox(valid){
   if(!eligible()||!valid()||c.readyContexts.size!==1)return false;
   const check=()=>{if(!eligible()||!valid())throw Error('九尾角色已切换');};
-  const state=await require('./boss-entry').adapter(c,'fox',check)('state');
-  return /^inside:[1-9]\d*$/.test(state);
+  try{
+   const state=await require('./boss-entry').adapter(c,'fox',check)('state');
+   return /^inside:[1-9]\d*$/.test(state);
+  }catch(_){return false;}
  }
  return {read,insideFox,click:(state,valid)=>click(state,valid,async()=>await read()===state)};
 }

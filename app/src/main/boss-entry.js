@@ -17,6 +17,7 @@ function callMovie(kind,action){
  const allowed=kind==='fox'?/^(fight|confirm|fox(On|Off)[12])$/:/^(fight|confirm|reward|map[12])$/;
  if(!allowed.test(view))return null;
  if(!points.length&&coords.length===4)points.push(coords.splice(0,2).join(':'));
+ if(view.startsWith('fox')&&points.length!==1)return null;
  if(coords.length!==2||!points.length||points.length>5)return null;
  const [sw,sh]=coords.map(Number);
  if(![sw,sh].every(v=>Number.isFinite(v)&&v>0))return null;
@@ -71,13 +72,18 @@ function foxDelay(now){
 }
 
 // Reads may be retried while the game is loading. Never retry a dispatched entry.
-async function enterBoss({kind,call,now,sleep,notify,reserve,preparation=0}){
+async function enterBoss({kind,call,now,sleep,notify,reserve,preparation=0,wallTime=Date.now}){
  const fox=kind==='fox';
  const opening=now()+(fox?Math.max(0,Math.min(preparation,600000)):0);
- let limit=opening+18000;
+ // Allow delayed status or manual entry during the short fight. A dispatched
+ // entry still gets only 18 seconds to complete and will never be repeated.
+ let limit=opening+(fox?90000:18000);
+ const ended=()=>fox&&foxDelay(wallTime())===null;
  let sent=false,queried=false,waiting=false,refreshed=false;
  while(now()<limit){
+  if(ended())return {message:'九尾活动时间已结束，已停止'};
   const state=await call('state');
+  if(ended())return {message:'九尾活动时间已结束，已停止'};
   if(/^inside:[1-9]\d*$/.test(state)){
    if(!sent)reserve?.();
    return {scene:Number(state.slice(7))};
@@ -104,6 +110,7 @@ async function enterBoss({kind,call,now,sleep,notify,reserve,preparation=0}){
   if(!sent && state==='open'){
    reserve?.();
    notify('活动已开放，正在进场');
+   if(ended())return {message:'九尾活动时间已结束，未进场'};
    const result=await call('enter');
    if(result!=='sent')return {message:'活动状态变化，未确认进场，已停止'};
    sent=true;
