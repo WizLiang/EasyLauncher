@@ -1602,6 +1602,24 @@
     document.getElementById('account-sidebar-list').addEventListener('click', (e) => {
       const target = e.target;
 
+      const retry = target.closest('[data-retry-login]');
+      if (retry) {
+        const card = accounts.find(item => item.id === retry.dataset.retryLogin);
+        const tab = card && window.EasyAccountCards.findTab(tabs,card);
+        if (!tab?._loadError || !tab._officialEntry) {
+          window.gameAPI.getAccounts();
+          return;
+        }
+        switchTab(tab.id);
+        setSidebar(null);
+        watchGameLoad(tab);
+        ipcRenderer.invoke('open-official-login', guestIdFor(tab), tab._officialEntry, card.id)
+          .catch(() => {
+            if (tabs.includes(tab) && tab._pendingConfirmation && !tab._authenticated && !tab._revoked)
+              setGameLoadError(tab, '登录页未打开，请关闭此标签后从原账号卡重试。');
+          });
+        return;
+      }
       const reenter = target.closest('[data-reenter]');
       if (reenter) { requestReentry(reenter.dataset.reenter); return; }
       const powerButton = target.closest('[data-power-id]');

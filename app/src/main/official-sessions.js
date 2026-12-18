@@ -5,7 +5,8 @@ const { normalizeUin, isQQGameHall, captureSessionTicket, applySessionTicket } =
 const { clearGameSessionStorage } = require('./game-partitions');
 
 class OfficialSessions {
-  constructor(accounts, fromPartition, changed, log, profile) {
+  constructor(accounts, fromPartition, changed, log, profile, onLoginIssue) {
+    this.onLoginIssue = onLoginIssue;
     this.profile = profile;
     this.accounts = accounts;
     this.fromPartition = fromPartition;
@@ -30,6 +31,16 @@ class OfficialSessions {
   cardForWindow(card, guests) {
     const qq = normalizeUin(card.qq);
     const role = qq ? this.accounts.findZone(qq,card.zoneId) : this.accounts.find(card.id);
+    // A failed login still owns this profile. Only its original guest may retry.
+    if (role?.heldPartition && !role.browserPartition) {
+      const held = this.live.get(role.heldPartition);
+      if (held && !held.revoked && !this.pendingUnlinks.has(role.heldPartition)) {
+        const loginGuests = [...(guests || [])]
+          .filter(guest => !guest.isDestroyed() && held.unverified.has(guest))
+          .map(guest => guest.id);
+        return {...card,deviceRemembered:false,loginNeedsReview:true,loginGuests};
+      }
+    }
     const partition = role?.browserPartition;
     if (!partition || this.pendingUnlinks.has(partition)) return {...card,deviceRemembered:false};
     const ctx = this.live.get(partition);
@@ -410,6 +421,7 @@ class OfficialSessions {
             this.accounts.acknowledgeClear(partition);
           }
         }).catch(() => {
+          this.onLoginIssue?.('loginCleanup');
           this.log('清理已放弃的浏览器会话失败，稍后重试');
           this.scheduleRetry();
         }).finally(() => this.clearing.delete(partition));

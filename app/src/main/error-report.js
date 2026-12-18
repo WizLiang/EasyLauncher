@@ -2,6 +2,8 @@
 
 const labels = {
   load: '页面加载失败', plugin: 'Flash 退出', renderer: '页面进程退出',
+  loginPrepare: '登录入口准备失败', loginRejected: '角色绑定未通过', loginTimeout: '角色确认超时',
+  loginCheck: '登录校验或保存失败', loginCleanup: '登录会话清理失败',
   daily: '日常任务失败', trust: '托管失败', ui: '界面操作失败'
 };
 
@@ -17,6 +19,9 @@ function prepareReport(content) {
     'v' + version + ' / ' + platform + ' ' + arch + ' / Electron ' + (electron || 'unknown'),
     '标签数 ' + tabs + '，进程工作集合计 ' + (processWorkingSetsMiB == null ? '未知' : processWorkingSetsMiB + ' MiB'),
     '设置 ' + JSON.stringify(options),
+    ...(snapshot.login ? ['本次迁移旧登录 ' + (snapshot.login.legacyMigration ? '是' : '否') +
+      '，有标签待确认 ' + (snapshot.login.awaitingConfirmation ? '是' : '否') +
+      '，有隔离登录状态 ' + (snapshot.login.heldLogin ? '是' : '否')] : []),
     '本次启动最近异常（从早到晚）',
     ...recentEvents.map(e => '- ' + (labels[e.type] || '未知事件') +
       (e.task ? ' / ' + e.task : '') + (e.code == null ? '' : ' / ' + e.code)),

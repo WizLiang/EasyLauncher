@@ -33,6 +33,7 @@ class Accounts {
     const disk = new Set(existingPartitions);
     const pending = new Set((saved.pendingPartitions || []).filter(isAccountPartition));
     const hasNativeSessions = saved.nativeSessions === 1 || saved.nativeSessions === NATIVE_SESSION_FORMAT;
+    this.legacyMigration = !hasNativeSessions && list.length > 0;
     if (saved.nativeSessions !== NATIVE_SESSION_FORMAT) {
       for (const partition of disk) if (isLegacyAccountPartition(partition)) pending.add(partition);
     }

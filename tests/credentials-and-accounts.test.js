@@ -1544,3 +1544,44 @@ test('re-entry timeout cancels only the replacement and permits a fresh attempt'
   assert.notEqual(f.start('tab-2000-2').partition,first.partition);
   f.sessions.cancel(f.owner);
 });
+
+test('role confirmation diagnostics distinguish rejection from timeout without identity details', async () => {
+  for (const ready of [false,true]) {
+    const guest = new EventEmitter();
+    guest.isDestroyed = () => false;
+    guest.session = {cookies:{get:async ({name}) => [{name,domain:'.qq.com',value:qq}]}};
+    const issue = new Promise(resolve => attachLoginMemory(guest,()=>false,()=>{},{
+      confirmLogin:()=>ready,delay:0,maxAttempts:1,onLoginIssue:(...args)=>resolve(args)
+    }));
+    guest.emit('did-navigate',{},'https://game.huoying.qq.com/main.html?sServerID=1');
+    assert.deepEqual(await issue,[ready?'loginRejected':'loginTimeout']);
+    guest.emit('destroyed');
+  }
+});
+
+test('multi-account legacy migration isolates each role and retains only confirmed new sessions on reopen', async () => {
+  const accounts = Array.from({length:30},(_,i)=>({...card,id:'card-'+i,qq:String(100000000+Math.floor(i/2)),zoneId:String(i%2+1)}));
+  const legacy = {format:4,accounts,groups:[group],passwords:{},qqLogins:{}};
+  for (const a of accounts) legacy.qqLogins[a.qq]={savedAt:1,marker:'DEMO_ONLY'};
+  const f=fixture(legacy);
+  assert.equal(f.accounts.legacyMigration,true);
+  assert.equal(f.accounts.all().length,30);
+  assert.ok(!JSON.stringify(f.vault.read()).includes('DEMO_ONLY'));
+  const active=f.open('remember',f.accounts.find('card-0')),guest={};
+  f.sessions.markUnverified(active.ctx,guest);
+  assert.equal(f.accounts.all().filter(a=>a.loginNeedsReview).length,1);
+  const second=f.open('remember',f.accounts.find('card-1'));
+  assert.ok(f.sessions.confirm(second.ctx,accounts[1].qq,'2','二区'));
+  await f.sessions.release(active.ctx,undefined,guest);
+  await f.sessions.release(second.ctx);
+  const restart=fixture(f.vault.read(),[active.plan.partition,second.plan.partition]);
+  assert.equal(restart.accounts.legacyMigration,false);
+  assert.deepEqual(restart.accounts.all().filter(a=>a.deviceRemembered).map(a=>a.id),['card-1']);
+  assert.equal(restart.accounts.all().length,30);
+  const next=restart.open('remember',restart.accounts.find('card-0'));
+  assert.equal(next.plan.url,OFFICIAL);
+  assert.notEqual(next.plan.partition,active.plan.partition);
+  assert.ok(restart.sessions.confirm(next.ctx,accounts[0].qq,'1','一区'));
+  await restart.sessions.release(next.ctx);
+  assert.deepEqual(restart.accounts.all().filter(a=>a.deviceRemembered).map(a=>a.id),['card-0','card-1']);
+});

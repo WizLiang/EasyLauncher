@@ -468,6 +468,7 @@ function start({ app, paths, settings, resource }) {
         return confirmed;
       }, log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && !loginContext.revoked && controller.hasPlayerModel(); },
+        onLoginIssue: diagnostic.record,
         onLoginSaved: () => {
           if (loginContext.remembered && !loginContext.switchingZone && !loginContext.revoked && loginContext.qq) {
             officialSessions.captureTicket(loginContext, guest.session, loginContext.qq);
@@ -727,7 +728,12 @@ function start({ app, paths, settings, resource }) {
         let metrics=[];
         try{metrics=app.getAppMetrics();}catch{ /* report unavailable memory */ }
         const tabs=[...guests.values()].reduce((sum,set)=>sum+set.size,0);
-        const content=diagnostic.report({version,wine:runningInWine,settings,tabs,metrics});
+        const login = {
+          legacyMigration:accounts.legacyMigration,
+          awaitingConfirmation:[...officialSessions.live.values()].some(ctx => !ctx.revoked && ctx.unverified.size > 0),
+          heldLogin:accounts.items.some(card => !!card.heldPartition)
+        };
+        const content=diagnostic.report({version,wine:runningInWine,settings,tabs,metrics,login});
         if(share){
           const valid=()=>launcher===win&&!win.isDestroyed()&&!event.sender.isDestroyed()&&event.sender===win.webContents;
           const message=await require('./error-report').shareReport({dialog,shell,clipboard:require('electron').clipboard,win,valid},content);
@@ -1315,7 +1321,12 @@ function start({ app, paths, settings, resource }) {
           throw Error('请在转职后返回官网的原角色标签重进');
         plan = officialSessions.prepareReentry(win, tabId, card, loginContexts.get(guest), guest);
       } else {
-        plan = officialSessions.prepare(win, tabId, card, destination || card, loginMode, entry, requestSerial);
+        try {
+          plan = officialSessions.prepare(win, tabId, card, destination || card, loginMode, entry, requestSerial);
+        } catch (error) {
+          diagnostic.record('loginPrepare');
+          throw error;
+        }
       }
       if (!plan.chooseLogin) {
         const restored = sourceId === undefined ? await officialSessions.restoreTicket(win, tabId) :
@@ -1350,12 +1361,17 @@ function start({ app, paths, settings, resource }) {
         buttons:['取消','刷新大厅'], defaultId:0, cancelId:0
       })).response === 1
     }));
-    handle('open-official-login', async (event, id, entry) => {
+    handle('open-official-login', async (event, id, entry, retryCardId) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       const guest = [...(guests.get(win) || [])].find(item => !item.isDestroyed() && item.id === id);
       const ctx = guest && loginContexts.get(guest);
       if (!ctx || ![OFFICIAL, QQGAME].includes(entry)) throw new Error('请先选择游戏标签');
       if (ctx.revoked) throw new Error('此标签的登录已撤销，请关闭标签，从原账号卡重新打开。');
+      if (retryCardId !== undefined) {
+        const card = accounts.pick(retryCardId);
+        if (!card || !forWindow(event,card).loginGuests?.includes(id))
+          throw Error('登录状态已变化，请重新选择角色');
+      }
       if (ctx.remembered) {
         if (!officialSessions.markUnverified(ctx, guest)) throw Error('无法安全切换登录，请稍后重试');
         win.webContents.send('game-authenticated', guest.id, null, false, true);
@@ -1494,7 +1510,7 @@ function start({ app, paths, settings, resource }) {
     const vault = new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi));
     const saved = await vault.readForStartup(() => clearRestoredGameSessions(paths.profile, name => session.fromPartition(name)));
     accounts = new Accounts(vault, saved, await listAccountPartitions(paths.profile));
-    officialSessions = new OfficialSessions(accounts, name => session.fromPartition(name), changed, log, paths.profile);
+    officialSessions = new OfficialSessions(accounts, name => session.fromPartition(name), changed, log, paths.profile, diagnostic.record);
     try {
       const backups = vault.sanitizeMigrationBackups();
       if (backups.sanitized) log('已清理历史账号迁移备份中的登录凭证及密码');

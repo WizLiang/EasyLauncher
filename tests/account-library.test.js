@@ -325,3 +325,60 @@ test('retry reloads a failed replacement instead of creating another session', (
   assert.equal(reloads,1);
   assert.equal(f.requests.length,1);
 });
+
+test('1.4.1 migration: a failed remembered login can return to its own tab without opening a competing session', async () => {
+  const {OfficialSessions} = require('../app/src/main/official-sessions');
+  const {OFFICIAL} = require('../app/src/main/game-runtime');
+  const legacy = {format:4, accounts:cards, groups, passwords:{}, qqLogins:{[cards[0].qq]:{savedAt:1}}};
+  const accounts = new Accounts({write(){}},legacy);
+  const role = accounts.find('a'), owner = {}, session = {};
+  const sessions = new OfficialSessions(accounts,()=>session,()=>{},()=>{});
+  assert.equal(accounts.pick('a').loginNeedsReview,undefined);
+  const plan = sessions.prepare(owner,'tab-1-1',role,role,'remember',OFFICIAL);
+  assert.equal(plan.url,OFFICIAL);
+  assert.ok(sessions.authorize(owner,plan.partition,plan.url));
+  const ctx = sessions.attach(owner,session);
+  const guest = {id:42,session,isDestroyed:()=>false};
+  assert.ok(sessions.markUnverified(ctx,guest));
+  const view = () => sessions.cardForWindow(accounts.pick('a'),[guest]);
+  const tab = {_account:cards[0], _pendingConfirmation:true, _loadError:'timeout',
+    _webview:{getWebContentsId:()=>guest.id}};
+  assert.equal(view().loginNeedsReview,true);
+  assert.throws(()=>sessions.prepare(owner,'tab-1-2',role,role,'remember',OFFICIAL),/登录/);
+  assert.equal(findTab([tab],view()),tab);
+  assert.match(context.window.EasyAccountCards.html([view()],{tabs:[tab],active:tab}),/>重试登录</);
+  assert.equal(findTab([tab],sessions.cardForWindow(accounts.pick('a'),[])),undefined);
+  assert.equal(findTab([tab],sessions.cardForWindow(accounts.pick('b'),[guest])),undefined);
+  assert.equal(findTab([{...tab,_revoked:true}],view()),undefined);
+  assert.equal(findTab([{...tab,_webview:{getWebContentsId:()=>43}}],view()),undefined);
+  assert.equal(JSON.stringify(view()).includes(plan.partition),false);
+  assert.ok(sessions.confirm(ctx,role.qq,role.zoneId,'一区',null,guest));
+  assert.equal(view().deviceRemembered,true);
+  assert.equal(view().loginNeedsReview,undefined);
+  assert.equal(findTab([tab],view()),undefined);
+  await sessions.release(ctx,undefined,guest);
+});
+
+test('manual login retry targets the failed guest exactly once and ignores stale clicks', () => {
+  const source = fs.readFileSync(require.resolve('../app/src/renderer/game'),'utf8');
+  const start = source.indexOf("const retry = target.closest('[data-retry-login]')");
+  const end = source.indexOf("const reenter = target.closest('[data-reenter]')",start);
+  assert.ok(start>0 && end>start);
+  const card = {...cards[0],loginNeedsReview:true,loginGuests:[42]};
+  const tab = {id:'original',_account:card,_pendingConfirmation:true,_loadError:'timeout',
+    _officialEntry:'https://huoying.qq.com/',_webview:{getWebContentsId:()=>42}};
+  const calls=[];
+  const click = vm.runInNewContext('(()=>{'+source.slice(start,end)+'})',{
+    window:{...context.window,gameAPI:{getAccounts(){}}},
+    target:{closest:()=>({dataset:{retryLogin:card.id}})},tabs:[tab],accounts:[card],
+    switchTab:id=>assert.equal(id,tab.id),setSidebar:()=>{},watchGameLoad:t=>{t._loadError='';},
+    guestIdFor:t=>t._webview.getWebContentsId(),ipcRenderer:{invoke:async(...args)=>calls.push(args)}
+  });
+  click();
+  click();
+  assert.deepEqual(calls,[['open-official-login',42,tab._officialEntry,card.id]]);
+  tab._loadError='failed';
+  tab._revoked=true;
+  click();
+  assert.equal(calls.length,1);
+});

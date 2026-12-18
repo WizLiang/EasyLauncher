@@ -78,17 +78,25 @@ function attachLoginMemory(guest, confirmRole, log, options = {}) {
         notified = '';
         if (options.onRoleReset) options.onRoleReset();
         last = url;
+        options.onLoginIssue?.('loginRejected');
         log('当前登录与账号卡不符，此标签的会话不会绑定到账号卡');
         return;
       }
       matched();
       last = url;
       if (options.onLoginSaved) options.onLoginSaved();
-    } catch (_) { log('记录已登录的账号区服失败'); }
+    } catch (_) {
+      if (alive(token) && !attempt) options.onLoginIssue?.('loginCheck');
+      log('记录已登录的账号区服失败');
+    }
     finally {
       if (alive(token) && last !== url) {
         if (attempt + 1 < maxAttempts) timer = setTimeout(() => capture(url, token, attempt + 1), retryDelay);
-        else { current = ''; log('未确认游戏角色身份，已保留原账号数据；可继续使用当前登录会话'); }
+        else {
+          current = '';
+          options.onLoginIssue?.('loginTimeout');
+          log('未确认游戏角色身份，已保留原账号数据；可继续使用当前登录会话');
+        }
       }
     }
   };

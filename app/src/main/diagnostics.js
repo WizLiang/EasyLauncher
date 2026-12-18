@@ -11,13 +11,13 @@ const allowed={
 function diagnostics(){
   const events=[];
   function record(type,code,task){
-    if(!['plugin','renderer','load','daily','trust','ui'].includes(type))return;
+    if(!['plugin','renderer','load','daily','trust','ui','loginPrepare','loginRejected','loginTimeout','loginCheck','loginCleanup'].includes(type))return;
     const event={type,code:['renderer','load'].includes(type)&&Number.isSafeInteger(code)?code:null};
     if(type==='daily'&&catalog.get(task))event.task=task;
     events.push(event);
     if(events.length>10)events.shift();
   }
-  function report({version,wine,settings,tabs,metrics}){
+  function report({version,wine,settings,tabs,metrics,login}){
     const options={};
     for(const [key,values] of Object.entries(allowed)){
       const value=settings.get(key);
@@ -25,10 +25,15 @@ function diagnostics(){
     }
     const memory=metrics.map(m=>m.memory?.workingSetSize).filter(Number.isFinite);
     return JSON.stringify({
-      version:/^\d+\.\d+\.\d+$/.test(version)?version:'dev',
+      version:typeof version==='string'&&/^\d{1,8}\.\d{1,8}\.\d{1,8}(?:-(?:alpha|beta|rc)\.\d{1,8})?$/.test(version)?version:'dev',
       platform:wine?'Wine':process.platform,arch:process.arch,electron:process.versions.electron,
       options,tabs:Number.isSafeInteger(tabs)?tabs:0,
       processWorkingSetsMiB:memory.length?Math.round(memory.reduce((a,b)=>a+b,0)/1024):null,
+      login:login ? {
+        legacyMigration:login.legacyMigration===true,
+        awaitingConfirmation:login.awaitingConfirmation===true,
+        heldLogin:login.heldLogin===true
+      } : undefined,
       recentEvents:events
     },null,2);
   }

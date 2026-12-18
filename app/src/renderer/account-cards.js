@@ -1,13 +1,18 @@
 'use strict';
 (function () {
   const escape = value => String(value || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const labels = { review:'上次登录未确认。可以重新登录，仍有问题请点「忘记登录」手动清理。', saved:'再次进入会打开这个区服原有的浏览器会话，是否需要登录由官方页面决定', missing:'可从这张卡打开官方登录页' };
+  const labels = { review:'官方页面尚未确认角色。请在原标签继续登录，加载失败可重试。', saved:'再次进入会打开这个区服原有的浏览器会话，是否需要登录由官方页面决定', missing:'可从这张卡打开官方登录页' };
   const statusNames = { review:'登录待确认', saved:'已记住此设备', missing:'官方登录' };
   const qq = value => String(value || '').replace(/^o?0*(?=\d+$)/i,'');
   function findTab(tabs, account) {
     return tabs.find(tab => {
       // A login choice can predate a different window forgetting this device.
-      if (tab._revoked || tab._loadError || tab._chooseLogin) return false;
+      if (tab._revoked || tab._chooseLogin) return false;
+      if (tab._loadError) {
+        if (!tab._pendingConfirmation || !account.loginNeedsReview || tab._authenticated || !tab._webview) return false;
+        try { if (!account.loginGuests?.includes(tab._webview.getWebContentsId())) return false; }
+        catch { return false; }
+      }
       if (account.deviceRemembered) {
         if (account.pending) return false;
         if (tab._webview) {
@@ -34,9 +39,11 @@
         !active._authenticated && zone && active._returnCard === a.id && qq(previous.qq) === qq(a.qq) && previous.zoneId === a.zoneId;
       const current = active && !active._revoked && (tab === active || (active._authenticated &&
         active._identity && active._identity.qq === a.qq && active._identity.zoneId === a.zoneId && zone));
-      const label = canReenter ? '重进' : current ? '当前角色' : tab ? '切换' : '进入';
-      const action = canReenter ? 'data-reenter="' + key + '" title="在新标签进入原区服，登录过期时仍需验证"' :
-        current ? 'disabled' : 'data-open-id="' + key + '" data-open-zone="' + zone + '"';
+      const retry = tab?._loadError && !options.selected;
+      const resume = current && a.loginNeedsReview && tab?._pendingConfirmation && !tab._authenticated;
+      const label = retry ? '重试登录' : canReenter ? '重进' : resume ? '继续登录' : current ? '当前角色' : tab ? '切换' : '进入';
+      const action = retry ? 'data-retry-login="' + key + '"' : canReenter ? 'data-reenter="' + key + '" title="在新标签进入原区服，登录过期时仍需验证"' :
+        current && !resume ? 'disabled' : 'data-open-id="' + key + '" data-open-zone="' + zone + '"';
       const power = zone && window.EasyWeeklyPower.label(a.weeklyPower);
       const status = a.loginNeedsReview ? 'review' : a.deviceRemembered ? 'saved' : 'missing';
       const title = a.zoneName || (a.zoneId ? a.zoneId + '区' : '未绑定区服');
@@ -50,7 +57,7 @@
         '<div class="account-card-details"><span class="account-sidebar-qq">QQ ' + escape(a.qq) + '</span>' +
         '<span class="credential-status" title="' + escape(labels[status] || labels.missing) + '"><span class="credential-dot ' + escape(status) + '" aria-hidden="true"></span>' + escape(statusNames[status] || statusNames.missing) + '</span></div>' +
         (a.lastLoginAt ? '<div class="account-card-alias">最近登录 ' + escape(new Date(a.lastLoginAt).toLocaleString('zh-CN')) + '</div>' : '') +
-        (a.loginNeedsReview ? '<div class="account-card-alias">无法登录时，请点「忘记登录」手动清理。</div>' : '') +
+        (a.loginNeedsReview ? '<div class="account-card-alias">请先在原标签完成官方登录。关闭原标签后可重新进入，无需先手动清理。</div>' : '') +
         (power ? '<button class="weekly-power" title="查看或清除战力记录" data-power-id="' + key + '">' +
           escape(power) + '</button>' : '') +
         '<div class="account-sidebar-actions' + (status !== 'missing' ? '' : ' without-credential') + '">' +

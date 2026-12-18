@@ -64,3 +64,20 @@ test('closing the original window during export still reports publication',async
  assert.equal((await notifyExport({...dialog,showSaveDialog:()=>({filePath:another})},alive,'{}')).saved,true);
  assert.match(notice.message,/已保存/);
 });
+
+test('login diagnostics export only flags and fixed event names',()=>{
+ const d=diagnostics();
+ for(const type of ['loginPrepare','loginRejected','loginCheck','loginTimeout','loginCleanup'])
+   d.record(type,123456789,'PRIVATE');
+ const data=d.report({version:'1.5.3-alpha.1',tabs:1,metrics:[],settings:{get:()=>null},
+   login:{legacyMigration:true,awaitingConfirmation:true,heldLogin:'PRIVATE',qq:123456789}});
+ assert.doesNotMatch(data,/PRIVATE|123456789/);
+ const result=JSON.parse(data);
+ assert.equal(result.version,'1.5.3-alpha.1');
+ assert.deepEqual(result.login,{legacyMigration:true,awaitingConfirmation:true,heldLogin:false});
+ assert.equal(result.recentEvents.length,5);
+ const {text}=require('../app/src/main/error-report').prepareReport(data);
+ assert.match(text,/角色确认超时/);
+ assert.match(text,/本次迁移旧登录 是/);
+ assert.doesNotMatch(text,/未知事件/);
+});
