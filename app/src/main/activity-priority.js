@@ -246,7 +246,10 @@ class ActivityPriority {
    try{
     await owner.cleanup;
     if(owner.unconfirmed){
-     q.add(owner.title+'进场请求已发送，结果未确认，请检查战场后重新运行日常','stopped');
+     owner.stopReason=owner.label==='仙界'?
+      owner.title+'仍可能自动进场，请核对游戏内「自动进入」和战场状态后重新运行日常':
+      owner.title+'进场请求已发送，结果未确认，请检查战场后重新运行日常';
+     q.add(owner.stopReason,'stopped');
     }else if((owner.queued||q.paused)&&(owner.queued?.epoch??epoch)===q.epoch){
      safe=await this.waitForVillage(owner,sameRole);
     }
@@ -254,7 +257,8 @@ class ActivityPriority {
   }
   // Release even when stop() or the final role check fails. Never run two queues.
   try{
-   if(!safe&&q.active&&q.paused&&epoch===q.epoch)await q.stop(owner.title+'状态未确认，请核对后继续日常');
+   if(!safe&&q.active&&(q.paused||owner.unconfirmed)&&epoch===q.epoch)
+    await q.stop(owner.stopReason||owner.title+'状态未确认，请核对后继续日常');
   }finally{
    if(this.owner===owner)this.releaseQueue(owner,safe,sameRole);
   }
@@ -264,7 +268,7 @@ class ActivityPriority {
   try{
    if(!queued||q.profile!==queued.profile)return;
    if(!safe||owner.restoring||queued.epoch!==q.epoch||!sameRole()||!this.live()||this.allowDaily?.()===false)
-    throw Error('未确认可以开始日常，请检查角色和游戏场景');
+    throw Error(owner.stopReason||'未确认可以开始日常，请检查角色和游戏场景');
    this.owner=null;
    q.start(queued.expectedId,queued.expectedRevision,queued.retry);
   }catch(error){q.summary=error.message;q.add(q.summary,'stopped');}

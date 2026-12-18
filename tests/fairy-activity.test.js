@@ -439,3 +439,24 @@ test('a stop during a delayed fairy admission reports the outstanding request an
  assert.ok(clock.pending()[0].at>activityWindow(clock.now()).end);
  f.stop();
 });
+test('a late game auto-enable reply cannot make a stopped fairy signup safe to resume',async()=>{
+ const clock=makeClock(Date.parse('2026-12-15T19:31:00+08:00'));
+ const actions=[];
+ let reply;
+ const f=new FairyActivity({async sendCommand(_,args){
+  const {action}=parseAction(args.expression);
+  actions.push(action);
+  if(action==='auto')return new Promise(resolve=>{reply=resolve;});
+  return {result:{value:{status:'ok',state:makeState({auto:false})}}};
+ }},()=>[1],()=>{},clock);
+ f.start();
+ await clock.runNext();
+ await clock.runNext();
+ assert.deepEqual(actions,['query','auto']);
+ assert.equal(f.skipWindow(f.eventKey),true);
+ reply({result:{value:{status:'ok'}}});
+ await new Promise(resolve=>setImmediate(resolve));
+ await clock.runNext();
+ assert.deepEqual(actions,['query','auto']);
+ f.stop();
+});

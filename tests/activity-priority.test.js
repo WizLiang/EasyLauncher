@@ -782,3 +782,43 @@ test('completed quota refresh retries transient failures twice without another d
  assert.equal(checks.length,0);
  assert.ok(!priority.owner);
 });
+test('stopping an armed fairy signup in the village cannot resume daily work before the automatic entry',async()=>{
+ const {FairyActivity}=require('../app/src/main/fairy-activity');
+ const clock={now:()=>Date.parse('2026-12-15T19:33:00+08:00'),setTimeout(){},clearTimeout(){}};
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ for(const stage of ['queued','paused','waiting']){
+  const {q,priority,tasks,log,c}=fixture();
+  const waits=[],actions=[];
+  const state={phase:1,player:1,camp:0,auto:true,entered:false,now:1000,open:1300,enterEnd:2500,
+   reconnectTimes:0,busy:false,signupPresent:false,reconnectTooLate:false};
+  const f=c.fairyActivity=new FairyActivity({async sendCommand(_,args){
+   actions.push(args.expression.match(/"battlefield","([^"]+)"/)[1]);
+   return {result:{value:{status:'ok',state}}};
+  }},()=>[1],()=>{},clock);
+  const a=new Activities('',()=>false);
+  a.bindings.set(c,{priority,key:'one'});
+  f.priority=priority;
+  priority.sleep=()=>new Promise(resolve=>waits.push(resolve));
+  if(stage!=='queued')q.start();
+  f.start();
+  await f.tick();
+  if(stage==='paused'){
+   await tasks.shift()();
+   waits.shift()();
+  }
+  await tick();
+  if(stage==='queued')assert.ok(q.start().queued);
+  assert.equal(q.paused===true,stage==='paused');
+  await a.stop(c,stopPayload(q,'activity'),assert.fail);
+  waits.shift()();
+  await tick();
+  while(tasks.length)await tasks.shift()();
+  assert.equal(priority.owner,null);
+  assert.equal(q.active,false);
+  assert.equal(q.state().queued,false);
+  assert.match(q.summary,/自动进入/);
+  assert.deepEqual(actions,['query']);
+  assert.deepEqual(log,[]);
+  f.stop();
+ }
+});

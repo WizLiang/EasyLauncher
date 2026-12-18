@@ -450,7 +450,7 @@ window.EasyDailyPanel=(()=>{
    info=document.createElement('div');info.className='daily-info-overlay';
    info.innerHTML=`<section class="daily-info-dialog daily-stop-dialog" role="dialog" aria-modal="true" aria-labelledby="dailyStopTitle">
     <header><h3 id="dailyStopTitle">要停止哪些任务？</h3><button type="button" aria-label="取消">×</button></header>
-    <p></p><p>仅停止当前自动操作，不会放弃已接任务或退出战斗。后续活动仍按设置监听。</p>
+    <p></p><p>停止助手不会放弃已接任务或退出战斗。若仍可能自动进场，日常也会停止，请先核对游戏状态。后续活动仍按设置监听。</p>
     <div class="daily-config-dialog-actions">
      <button type="button" data-stop="activity">仅停止限时活动</button>
      <button type="button" data-stop="daily">仅停止日常</button>
