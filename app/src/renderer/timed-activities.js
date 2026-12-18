@@ -4,48 +4,76 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
  const wars=['autoWar','autoCross'];
  const toggles=['battlefield','arena','autoEscort',...wars];
  const days=[1,2,3,4,5,6,0];
- function boss(k){
-  const beast=k==='beast';
-  const hint=beast?'自动检查是否开放，未开放就跳过。进场后按剩余次数开战，每次战斗 3 秒后撤退并确认奖励。':
-   '默认只进场。勾选下方选项后，助手会尝试开启游戏自动战斗，撤退一次后尝试关回原先关闭的开关。';
-  return '<small class="activity-hint">'+hint+'</small>'+
-   (beast?'<label><span>自动抓捕组织通灵兽</span><input type="checkbox" name="beastCapture"></label>'+
-    '<div data-schedule hidden><div class="activity-days">'+
-    '<label><input type="radio" name="beastMode" value="auto" checked>自动识别</label>'+
-    '<label><input type="radio" name="beastMode" value="manual">手动设置</label></div>'+
-    '<div data-reservation hidden><div class="activity-days">'+days.map((d,i)=>
-     '<label><input type="checkbox" data-day="'+d+'">周'+'一二三四五六日'[i]+'</label>').join('')+
-    '</div><label><span>预约时间（北京时间）</span><input type="text" name="captureTime" maxlength="5" value="18:00"></label></div>'+
-    '<small data-policy></small><small data-capture></small></div>':
-    '<label>本次自动战斗，开战 3 秒后撤退一次<input type="checkbox" name="retreat"></label>')+
-   '<button type="button" class="activity-auto" data-kind="'+k+'" data-round="auto">'+(beast?'检查并抓捕':'进入九尾')+'</button>';
- }
  const keys=Object.keys(events);
- function row(k){
-  const content=k==='fox'||k==='beast'?boss(k):
-   k==='autoEscort'?
-    '<label><span>开放时自动押镖</span><input type="checkbox" name="autoEscort"></label>'+
-    '<label>出战编队<select name="escortFormation">'+Array.from({length:9},(_,i)=>'<option value="'+i+'">'+(i?'编队 '+i:'当前编队')+'</option>').join('')+'</select></label>'+
-    '<label>免费 SS 用完后<select name="escortAfterFree"><option value="stop">结束</option><option value="coins">继续押铜币镖</option></select></label>'+
-    '<small class="activity-hint">每天 11:00–14:00、18:00–21:00 检查。优先免费 SS，可能使用免费刷新。今日已完成则跳过。</small><small data-escort></small>':
-   wars.includes(k)?
-    '<label><span>有资格时自动进场 · 实验性</span><input type="checkbox" name="'+k+'"></label>'+
-    '<small class="activity-hint">普通忍战周三、周六，跨服忍战每天，19:00–23:00 检查，可能打开组织页面。两项均可进场时按列表顺序选择。请自行报名和战斗。识别人满就停止本轮，请手动鼓舞（自动鼓舞待开发）。未确认进场最多重试 3 次。</small>'+
-    '<small data-gvg></small>':
-   '<label><span>到点自动报名并尝试进场</span><input type="checkbox" name="'+k+'"></label>';
-  return '<details class="timed-row" data-activity="'+k+'"><summary><button type="button" draggable="true" class="timed-grip" aria-label="调整'+events[k]+'优先级" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" title="拖动排序，点击展开上移和下移，或按 Alt + 上下键">⠿</button><strong>'+events[k]+
-   (k==='fox'?' · 待实服验证':'')+'</strong><span data-timing></span><small data-state></small></summary>'+
-   '<div class="timed-options"><div class="timed-order"><span></span>'+
-   '<button type="button" data-timed-step="-1" aria-label="上移'+events[k]+'">上移</button>'+
-   '<button type="button" data-timed-step="1" aria-label="下移'+events[k]+'">下移</button></div>'+content+'</div></details>';
+ // Build controls without parsing markup. Settings and game replies are text only.
+ function el(tag,attrs,...children){
+  const node=root.ownerDocument.createElement(tag);
+  for(const [name,value] of Object.entries(attrs))node.setAttribute(name,value);
+  node.append(...children);
+  return node;
  }
- // Only the fixed activity catalog and numeric indices are used in this template.
- // Keep all role settings and runtime messages in .value and .textContent below.
- root.innerHTML='<h4 class="task-heading">限时活动 <span>'+keys.length+' 项</span><small>本角色共用 · 北京时间</small></h4>'+
-  '<form><fieldset disabled><small class="activity-hint">拖动 ⠿ 或展开后点上移、下移。越靠上优先级越高。请保持角色在前台。当前日常结束后暂停队列，可能退出托管、温泉和家园，离开温泉会失去加成。</small>'+keys.map(row).join('')+
-  '<div class="timed-save"><p role="status">正在读取角色设置…</p><button type="submit">保存限时设置</button></div></fieldset></form>';
- shelf.innerHTML=keys.map(k=>'<button type="button" class="daily-available" data-timed="'+k+'">'+events[k]+
-  '<span>'+(k==='fox'?'手动启动':'设置')+'</span></button>').join('');
+ const hint=text=>el('small',{class:'activity-hint'},text);
+ const toggle=(name,text)=>el('label',{},el('span',{},text),el('input',{type:'checkbox',name}));
+ const option=(value,text)=>el('option',{value},text);
+ function options(k){
+  if(k==='autoEscort')return [
+   toggle(k,'开放时自动押镖'),
+   el('label',{},'出战编队',el('select',{name:'escortFormation'},
+    ...Array.from({length:9},(_,i)=>option(i,i?'编队 '+i:'当前编队')))),
+   el('label',{},'免费 SS 用完后',el('select',{name:'escortAfterFree'},
+    option('stop','结束'),option('coins','继续押铜币镖'))),
+   hint('每天 11:00–14:00、18:00–21:00 检查。优先免费 SS，可能使用免费刷新。今日已完成则跳过。'),
+   el('small',{'data-escort':''})
+  ];
+  if(wars.includes(k))return [
+   toggle(k,'有资格时自动进场 · 实验性'),
+   hint('普通忍战周三、周六，跨服忍战每天，19:00–23:00 检查，可能打开组织页面。两项均可进场时按列表顺序选择。请自行报名和战斗。识别人满就停止本轮，请手动鼓舞（自动鼓舞待开发）。未确认进场最多重试 3 次。'),
+   el('small',{'data-gvg':''})
+  ];
+  const action={type:'button',class:'activity-auto','data-kind':k,'data-round':'auto'};
+  if(k==='fox')return [
+   hint('默认只进场。勾选下方选项后，助手会尝试开启游戏自动战斗，撤退一次后尝试关回原先关闭的开关。'),
+   toggle('retreat','本次自动战斗，开战 3 秒后撤退一次'),
+   el('button',action,'进入九尾')
+  ];
+  if(k==='beast')return [
+   hint('自动检查是否开放，未开放就跳过。进场后按剩余次数开战，每次战斗 3 秒后撤退并确认奖励。'),
+   toggle('beastCapture','自动抓捕组织通灵兽'),
+   el('div',{'data-schedule':'',hidden:''},
+    el('div',{class:'activity-days'},
+     el('label',{},el('input',{type:'radio',name:'beastMode',value:'auto',checked:''}),'自动识别'),
+     el('label',{},el('input',{type:'radio',name:'beastMode',value:'manual'}),'手动设置')),
+    el('div',{'data-reservation':'',hidden:''},
+     el('div',{class:'activity-days'},...days.map((d,i)=>
+      el('label',{},el('input',{type:'checkbox','data-day':d}),'周'+'一二三四五六日'[i]))),
+     el('label',{},el('span',{},'预约时间（北京时间）'),
+      el('input',{type:'text',name:'captureTime',maxlength:5,value:'18:00'}))),
+    el('small',{'data-policy':''}),el('small',{'data-capture':''})),
+   el('button',action,'检查并抓捕')
+  ];
+  return [toggle(k,'到点自动报名并尝试进场')];
+ }
+ function row(k){
+  const title=events[k];
+  const grip=el('button',{type:'button',draggable:'true',class:'timed-grip','aria-label':'调整'+title+'优先级',
+   'aria-keyshortcuts':'Alt+ArrowUp Alt+ArrowDown',title:'拖动排序，点击展开上移和下移，或按 Alt + 上下键'},'⠿');
+  const moveButton=(step,label)=>el('button',{type:'button','data-timed-step':step,'aria-label':label+title},label);
+  return el('details',{class:'timed-row','data-activity':k},
+   el('summary',{},grip,el('strong',{},title+(k==='fox'?' · 待实服验证':'')),
+    el('span',{'data-timing':''}),el('small',{'data-state':''})),
+   el('div',{class:'timed-options'},el('div',{class:'timed-order'},el('span',{}),
+    moveButton(-1,'上移'),moveButton(1,'下移')),...options(k)));
+ }
+ const status=el('p',{role:'status'},'正在读取角色设置…');
+ const fields=el('fieldset',{disabled:''},
+  hint('拖动 ⠿ 或展开后点上移、下移。越靠上优先级越高。请保持角色标签可见。当前日常结束后暂停队列，可能退出托管、温泉和家园，离开温泉会失去加成。'),
+  ...keys.map(row),el('div',{class:'timed-save'},status,el('button',{type:'submit'},'保存限时设置')));
+ const form=el('form',{},fields);
+ root.textContent='';
+ root.append(el('h4',{class:'task-heading'},'限时活动 ',el('span',{},keys.length+' 项'),el('small',{},'本角色共用 · 北京时间')),form);
+ shelf.textContent='';
+ shelf.append(...keys.map(k=>el('button',{type:'button',class:'daily-available','data-timed':k},events[k],
+  el('span',{},k==='fox'?'手动启动':'设置'))));
  const rows={};
  for(const k of keys){
   const item=rows[k]=root.querySelector('[data-activity="'+k+'"]');
@@ -54,7 +82,6 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
    reveal(item);
   };
  }
- const form=root.querySelector('form'),fields=form.querySelector('fieldset'),status=form.querySelector('p[role=status]');
  let data,closed=false,interval,inFlight;
  form.elements.retreat.onchange=()=>{
   form.querySelector('[data-kind=fox]').textContent=form.elements.retreat.checked?'进场并自动战斗一次':'进入九尾';

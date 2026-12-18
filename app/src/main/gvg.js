@@ -29,10 +29,10 @@ class Gvg {
     this.bossBusy=bossBusy;
     this.schedule(3000);
   }
-  skipRound(key) {
+  skipRound(key,day=this.day) {
     const [kind,round]=key.split(':');
     const message=(kind==='cross'?'跨服忍战':'忍界大战')+'第 '+round+' 轮已手动停止';
-    this.history.set(key,{kind,round,day:this.day,message});
+    this.history.set(key,{kind,round,day,message,stopped:true});
     this.attempt=null;
     this.lateEntry=null;
     this.message=message;
@@ -145,8 +145,11 @@ class Gvg {
       const [,round,war,cross]=ready;
       if(this.lateEntry?.round!==round)this.lateEntry=null;
       const order=this.priority?.order||['autoCross','autoWar'];
-      const chosen=order.find(k=>(k==='autoCross'&&w.mode!=='war'&&cross==='1')||
+      const candidates=order.filter(k=>(k==='autoCross'&&w.mode!=='war'&&cross==='1')||
         (k==='autoWar'&&w.mode!=='cross'&&war==='1'));
+      // A manual skip only covers the selected event. Never retry an ambiguous
+      // dispatch or a confirmed admission through the other battlefield.
+      const chosen=candidates.find(k=>!this.history.get((k==='autoCross'?'cross:':'war:')+round)?.stopped)||candidates[0];
       const kind=chosen==='autoCross'?'cross':chosen==='autoWar'?'war':null;
       const key=kind+':'+round;
       if(!kind){this.priority?.finish('忍战','idle');this.message='当前不可进入';return;}

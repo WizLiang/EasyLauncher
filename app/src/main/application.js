@@ -491,6 +491,9 @@ function start({ app, paths, settings, resource }) {
               try { controller.bindMerchantPreference(qq, zoneId, merchantPotions.get(key), enabled => merchantPotions.set(key, enabled)); }
               catch (_) { log('商人体力药水：读取角色勾选状态失败'); }
             }
+            // Flash calls target the selected tab of a visible game window. Switching
+            // keyboard focus to another app should not discard an accepted escort.
+            // Input-driven boss jobs separately require activeGuest() in runActivity.
             const live=()=>roleActive&&!loginContext.revoked&&!loginContext.unverified.size&&
               loginContext.qq===qq&&loginContext.zone===zoneId&&!guest.isDestroyed()&&!win.isDestroyed()&&
               win.isVisible()&&!win.isMinimized()&&visibleGuests.get(win)===guest.id&&controller.hasAuthenticatedPlayer()&&

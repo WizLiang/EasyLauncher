@@ -398,3 +398,22 @@ test('stopping this fairy window disarms a pending action but continues monitori
  assert.deepEqual(actions,['query','query']);
  f.stop();
 });
+test('game-side auto entry reserves the daily boundary even when no signup or enter action is needed',async()=>{
+ const clock=makeClock(Date.parse('2026-12-15T19:30:00+08:00'));
+ const claims=[],actions=[];
+ const f=new FairyActivity({async sendCommand(_,args){
+  actions.push(parseAction(args.expression).action);
+  return {result:{value:{status:'ok',state:makeState()}}};
+ }},()=>[1],()=>{},clock);
+ f.priority={claim(label,valid,key,slot){claims.push({label,valid,key,slot});return false;},finish(){}};
+ f.start();
+ await clock.runNext();
+ assert.deepEqual(actions,['query']);
+ assert.equal(claims.length,1);
+ assert.equal(claims[0].key,'battlefield');
+ assert.equal(claims[0].slot,activityWindow(clock.now()).key);
+ assert.ok(claims[0].valid());
+ f.skipWindow(f.eventKey);
+ assert.equal(claims[0].valid(),false);
+ f.stop();
+});

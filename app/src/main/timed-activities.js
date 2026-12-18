@@ -4,7 +4,7 @@ const fs=require('fs');
 const {randomBytes}=require('crypto');
 const {atomicWrite}=require('./settings');
 const {activityWindow}=require('./fairy-activity');
-const {Gvg}=require('./gvg');
+const {Gvg,windowAt}=require('./gvg');
 const {ActivityPriority}=require('./activity-priority');
 const {escortSettings,legacyEscort,watchEscort,escortWindow}=require('./timed-escort');
 const beijingDate=now=>new Date(now+28800000).toISOString().slice(0,10);
@@ -45,6 +45,12 @@ class Activities{
   this.bindings.set(controller,binding);
   try{
    let value=this.read(key);
+   const stops=this.roles[key]?.stops;
+   if(stops?.day===beijingDate(Date.now())){
+    if(stops.capture)binding.captureStopped=stops.day;
+    if(Number.isFinite(stops.escortUntil))binding.escortStoppedUntil=stops.escortUntil;
+    if(typeof stops.fairy==='string')controller.fairyActivity.completed.add(stops.fairy);
+   }
    if(environment){
     const {ui,live,plans}=environment;
     binding.escortReserved=day=>this.roles[key]?.escortDay===day;
@@ -97,8 +103,14 @@ class Activities{
   const mode=value.autoWar?(value.autoCross?'both':'war'):value.autoCross?'cross':undefined;
   if(mode!==binding.gvg?.mode){
    binding.gvg?.stop();
-   if(mode&&!this.gvgHistory.has(binding.key))this.gvgHistory.set(binding.key,new Map());
+   const first=mode&&!this.gvgHistory.has(binding.key);
+   if(first)this.gvgHistory.set(binding.key,new Map());
    binding.gvg=mode?new Gvg(controller,mode,undefined,this.gvgHistory.get(binding.key),binding.notify,binding.bossBusy):null;
+   const stops=this.roles?.[binding.key]?.stops,now=Date.now();
+   if(first&&stops?.day===beijingDate(now)&&Array.isArray(stops.rounds)){
+    for(const key of stops.rounds)if(typeof key==='string'&&/^(war|cross):[0-9]+$/.test(key))
+     binding.gvg.skipRound(key,windowAt(now).day);
+   }
   }
   if(binding.gvg)binding.gvg.priority=binding.priority;
   watchEscort(controller,binding,()=>this.bindings.get(controller)===binding);
@@ -123,11 +135,36 @@ class Activities{
   return quiz.active || quiz.starting || quiz.stopping ||
    Object.values(controller.dailyQueue.services).some(task=>task.active||task.stopCount);
  }
- async stop(controller,request,cancelBattle){
+ // Stop records are local to a role and a Beijing day. Do not change which listeners are enabled.
+ rememberStop(b,owner,controller){
+  if(!this.roles||!this.file||owner.label==='九尾')return;
+  const day=beijingDate(Date.now()),role=this.roles[b.key];
+  const stops=role?.stops?.day===day?{...role.stops}:{day};
+  switch(owner.label){
+  case '组织通灵兽': stops.capture=true;break;
+  case '押镖': stops.escortUntil=owner.slot;break;
+  case '仙界': stops.fairy=owner.slot;break;
+  case '忍战':
+   stops.rounds=[...new Set([...(Array.isArray(stops.rounds)?stops.rounds:[]),owner.slot])];
+   break;
+  default:return;
+  }
+  const next={...this.roles,[b.key]:{...b.value,...role,stops}};
+  // Even if the disk is full, stop this run and keep the in-memory exclusion in this session.
+  this.roles=next;
+  try{atomicWrite(this.file,JSON.stringify(next));}
+  catch{
+   const warning='手动停止记录保存失败，重启后请核对限时设置';
+   controller.dailyQueue.add(warning,'error');
+   controller.log?.(warning);
+  }
+ }
+ async stop(controller,request,cancelRoundJob){
   const b=this.bindings.get(controller);
   if(!b?.priority)throw Error('角色状态已变化，请重新打开面板');
   return b.priority.stopControl(request,async owner=>{
    if(this.bindings.get(controller)!==b)return;
+   this.rememberStop(b,owner,controller);
    switch(owner.label){
    case '押镖':
     b.escortStoppedUntil=owner.slot;
@@ -143,10 +180,10 @@ class Activities{
    case '组织通灵兽':
     b.captureStopped=beijingDate(Date.now());
     b.captureStatus='已手动停止，今天不再自动抓捕';
-    cancelBattle();
+    cancelRoundJob();
     break;
    case '九尾':
-    cancelBattle();
+    cancelRoundJob();
     break;
    }
   });
@@ -160,7 +197,7 @@ class Activities{
   const now=Date.now();
   if(scheduled&&!this.canCapture(binding,now))throw Error('已过预约时间或今天已启动抓捕');
   const key=binding.key;
-  const next={...this.roles,[key]:{...binding.value,escortDay:this.roles[key]?.escortDay,captureDate:beijingDate(now)}};
+  const next={...this.roles,[key]:{...this.roles[key],...binding.value,captureDate:beijingDate(now)}};
   atomicWrite(this.file,JSON.stringify(next));this.roles=next;
  }
  state(controller,payload){
@@ -171,7 +208,7 @@ class Activities{
   if(payload!==undefined && payload!==null){
    if(payload.token!==binding.token)throw Error('角色或设置已变化，请重新打开活动页');
    value=validate(payload.value);
-   const next={...this.roles,[key]:{...value,escortDay:this.roles[key]?.escortDay,captureDate:this.roles[key]?.captureDate}};
+   const next={...this.roles,[key]:{...this.roles[key],...value}};
    atomicWrite(this.file,JSON.stringify(next));this.roles=next;
    for(const [c,b] of this.bindings)if(b.key===key)this.apply(c,b,value);
   }

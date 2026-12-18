@@ -113,8 +113,8 @@ class FairyActivity {
       this.eventKey = window.key; this.request = null; this.nextAction = 'query'; this.failures = 0; this.lastPhase = 0;
       for (const key of this.completed) if (Number(key.split(':')[1]) < now - DAY) this.completed.delete(key);
     }
-    if(this.priority&&this.nextAction!=='query'&&!this.request?.submitted&&
-       !this.priority.claim('仙界',()=>this.active&&epoch===this.epoch&&this.clock.now()<window.end&&!this.completed.has(window.key),window.kind,window.key)){
+    const claim=()=>this.priority.claim('仙界',()=>this.active&&epoch===this.epoch&&this.clock.now()<window.end&&!this.completed.has(window.key),window.kind,window.key);
+    if(this.priority&&this.nextAction!=='query'&&!this.request?.submitted&&!claim()){
       this.request=null;this.nextAction='query';
       this.schedule(3000);return;
     }
@@ -184,6 +184,9 @@ class FairyActivity {
       if (state.phase === 2 && progress.enterAttempts >= MAX_ENTER_ATTEMPTS) {
         return this.finish(window, '已补试进入 ' + MAX_ENTER_ATTEMPTS + ' 次仍未确认进场，停止本场自动重试，请手动检查');
       }
+      // Game-side auto-entry can move the player without a command from the launcher.
+      // Hold the daily boundary even if a previous session already set the checkbox.
+      if(this.priority&&action==='wait'&&state.player===1&&state.auto&&(state.phase===1||state.phase===2))claim();
       this.nextAction = action === 'wait' ? 'query' : action;
       if (action !== 'wait') {
         this.schedule(1000);

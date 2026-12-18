@@ -458,13 +458,16 @@ test('recheck quota after waiting for a daily task and skip an exhausted evening
  const b={priority,key:'a',value:escortSettings({autoEscort:true}),escortReserved:()=>false,recordEscort:assert.fail};
  const answers=['free:1','empty'];
  ui.checkEscort=async valid=>{assert.equal(valid(),true);assert.ok(answers.length);return answers.shift();};
- ui.read=assert.fail;
+ let reads=0;
+ ui.read=()=>{reads++;return 'village';};
+ ui.click=assert.fail;
  q.start();
  await tasks.shift()();
  await runEscort(c,b,()=>true,()=>hour(11));
  while(tasks.length)await tasks.shift()();
  assert.deepEqual(log,['wanted','survival']);
  assert.deepEqual(answers,[]);
+ assert.equal(reads,1);
  assert.match(b.escortStatus,/0\/3/);
  await runEscort(c,b,()=>true,()=>hour(18));
  assert.equal(priority.owner,null);
@@ -523,4 +526,115 @@ test('a paused queue never advances behind an unrecognized or blocked scene',asy
   assert.match(q.summary,/状态未确认/);
   assert.deepEqual(log,['wanted']);
  }
+});
+test('an uncertain or failed second escort check cannot resume a daily queue on an unverified map',async()=>{
+ for(const result of ['unknown','error']){
+  const {q,c,priority,ui,log,tasks}=fixture();
+  const plan={activeId:'default',configurations:[{id:'default',items:q.items}]};
+  await q.bindProfile({readProfile:()=>plan,hasCompleted:()=>false},'a');
+  const b={priority,key:'a',value:escortSettings({autoEscort:true}),escortReserved:()=>false,recordEscort:assert.fail};
+  let checks=0;
+  ui.checkEscort=async()=>{
+   if(!checks++)return 'free:1';
+   if(result==='error')throw Error('bridge lost');
+   return result;
+  };
+  ui.read=async()=>'unknown';
+  ui.click=assert.fail;
+  q.start();
+  await tasks.shift()();
+  const job=runEscort(c,b,()=>true,()=>hour(11));
+  if(result==='error')await assert.rejects(job,/bridge lost/);
+  else await job;
+  while(tasks.length)await tasks.shift()();
+  assert.equal(checks,2);
+  assert.equal(q.active,false);
+  assert.match(q.summary,/未确认/);
+  assert.deepEqual(log,['wanted']);
+ }
+});
+test('queued start during an expired admission checks the current scene before dispatch',async()=>{
+ for(const scene of ['unknown','village']){
+  const {q,priority,ui,log,tasks}=fixture();
+  ui.read=async()=>scene;
+  let requested=false;
+  await priority.run('忍战',()=>{
+   if(!priority.owner)return true;
+   if(!requested){requested=true;q.start();}
+   return false;
+  },assert.fail);
+  assert.ok(requested);
+  while(tasks.length)await tasks.shift()();
+  assert.deepEqual(log,scene==='village'?['wanted','survival']:[]);
+  assert.equal(priority.owner,null);
+ }
+});
+test('an existing escort delays a different activity without dropping the daily cursor',async()=>{
+ for(const last of ['village','unknown']){
+  const {q,priority,ui,log,tasks}=fixture();
+  const scenes=['escort','escort','busy',last];
+  ui.read=async()=>scenes.shift();
+  ui.click=assert.fail;
+  q.start();
+  await tasks.shift()();
+  const started=await priority.run('忍战',()=>true,assert.fail);
+  assert.equal(started,false);
+  assert.equal(scenes.length,0);
+  while(tasks.length)await tasks.shift()();
+  assert.deepEqual(log,last==='village'?['wanted','survival']:['wanted']);
+ }
+});
+test('manual stops survive a save and restart, expire and stay isolated by character',async t=>{
+ const dir=fs.mkdtempSync(require('path').join(require('os').tmpdir(),'el-stops-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=dir+'/timed.json';
+ let now=hour(19);
+ t.mock.method(Date,'now',()=>now);
+ const {c,q,ui}=fixture();
+ c.fairyActivity={stop(){},skipWindow(key){this.completed.add(key);}};
+ c.updateFairyActivity=()=>{};
+ const role='first',env={ui,live:()=>true,plans:{readProfile:()=>({})}};
+ const setup=(key=role)=>{
+  const a=new Activities(file,()=>false);
+  a.bind(c,key,null,null,null,env);
+  t.after(()=>a.release(c));
+  return a;
+ };
+ const a=setup();
+ const state=a.state(c);
+ Object.assign(state.value,{autoWar:true,beastCapture:true,autoEscort:true});
+ a.state(c,state);
+ let jobsCancelled=0;
+ const fairyKey='arena:'+hour(15);
+ for(const [label,slot] of [['组织通灵兽'],['九尾'],['忍战','war:1'],['押镖',hour(21)],['仙界',fairyKey]]){
+  const p=q.priority;
+  p.sleep=async()=>{};
+  await p.run(label,()=>true,async alive=>{
+   await a.stop(c,stopPayload(q,'activity'),()=>{jobsCancelled++;});
+   assert.equal(alive(),false);
+   return false;
+  },{slot});
+ }
+ assert.equal(jobsCancelled,2);
+ a.state(c,a.state(c));
+ a.release(c);
+ const again=setup(),b=again.bindings.get(c);
+ assert.equal(again.canCapture(b,now),false);
+ assert.match(again.state(c).captureStatus,/手动停止/);
+ assert.ok(b.gvg.history.get('war:1').stopped);
+ assert.equal(b.gvg.history.has('war:2'),false);
+ assert.equal(b.escortStoppedUntil,hour(21));
+ assert.ok(c.fairyActivity.completed.has(fairyKey));
+ assert.ok(b.value.autoWar&&b.value.autoEscort&&b.value.beastCapture);
+ again.release(c);
+ const other=setup('other');
+ assert.equal(other.bindings.get(c).captureStopped,undefined);
+ assert.ok(!c.fairyActivity.completed.has(fairyKey));
+ other.release(c);
+ now+=86400000;
+ const tomorrow=setup(),next=tomorrow.bindings.get(c);
+ assert.equal(tomorrow.canCapture(next,now),true);
+ assert.equal(next.gvg.history.size,0);
+ assert.equal(next.escortStoppedUntil,undefined);
+ assert.ok(!c.fairyActivity.completed.has(fairyKey));
 });

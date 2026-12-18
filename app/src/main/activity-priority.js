@@ -159,15 +159,18 @@ class ActivityPriority {
   const sameRole=()=>!owner.cancelled&&this.foreground()&&!this.closed&&this.owner===owner&&q.profile===profile&&this.c.hasAuthenticatedPlayer();
   const alive=()=>!owner.manualStop&&sameRole();
   const ready=()=>alive()&&valid()&&this.live()&&(epoch===q.epoch||owner.dailyStopped)&&!q.stopping;
-  let safe=true;
+  const canResume=async()=>alive()&&this.live()&&['ready','village'].includes(await this.ui.read())&&alive()&&this.live();
+  // A skipped or failed admission has not established that the daily queue can run.
+  let safe=false;
   try{
    while(ready()&&q.active&&!q.paused)await this.sleep();
    if(owner.dailyStopped&&q.stopping)await q.stopWork;
-   if(!alive()){safe=false;return false;}
-   if(!ready()||(wasRunning&&!q.active&&!owner.dailyStopped))return false;
-   if(wasRunning&&confirm&&(!await confirm(ready)||!ready()))return false;
+   if(!ready()||(wasRunning&&!q.active&&!owner.dailyStopped)||
+      (wasRunning&&confirm&&(!await confirm(ready)||!ready()))){
+    if(q.paused||owner.queued)safe=await canResume();
+    return false;
+   }
    owner.waiting=false;
-   safe=false;
    const trust=q.services.trusteeship;
    if(Object.values(q.services).some(s=>s!==trust&&(s.active||s.stopCount)))return false;
    if(trust?.active){
@@ -175,14 +178,21 @@ class ActivityPriority {
     owner.restore=true;
    }
    if(trust?.stopCount||!ready())return false;
-   if(!await this.prepare(ready,owner)||!ready())return false;
+   if(!await this.prepare(ready,owner)||!ready()){
+    // An escort accepted outside the scheduler owns the map until a verified return.
+    // Drop this admission and let the listener recheck eligibility after that.
+    if(owner.scene==='escort'&&label!=='押镖'&&alive()&&(q.paused||owner.queued)){
+     safe=await this.waitForVillage(owner,alive,'已有押镖任务');
+    }
+    return false;
+   }
    if(owner.id)q.add('开始执行'+title,'running');
    safe=await work(alive)&&alive();
    if(owner.id&&safe)q.add(title+'已结束','success');
    else if(owner.id&&!owner.manualStop&&sameRole())q.add(title+'未确认完成，请检查游戏状态','stopped');
    if(safe&&(wasRunning||owner.queued)){
     safe=false; // A rejected scene read must never preserve the successful work result.
-    safe=alive()&&this.live()&&['ready','village'].includes(await this.ui.read())&&alive()&&this.live();
+    safe=await canResume();
    }
    if(restore&&safe&&!owner.queued&&owner.restore&&alive()&&epoch===q.epoch&&!q.active&&!q.stopping&&this.live()&&
       await this.ui.read()==='village'&&alive()&&!owner.queued&&epoch===q.epoch&&this.live()){
@@ -195,7 +205,7 @@ class ActivityPriority {
    await this.release(owner,epoch,safe,sameRole);
   }
  }
- async waitForVillage(owner,sameRole){
+ async waitForVillage(owner,sameRole,reason=owner.title+'自动操作已停止'){
   // Cancelling automation does not abandon an accepted escort or exit a battle.
   owner.returning=true;
   const waiting=()=>this.q.paused||owner.queued;
@@ -203,7 +213,7 @@ class ActivityPriority {
    const scene=await this.ui.read();
    if(scene==='village')return sameRole()&&this.live();
    if(!['ready','busy','escort'].includes(scene))break;
-   if(i===0)this.q.add(owner.title+'自动操作已停止，等待返回木叶后运行日常');
+   if(i===0)this.q.add(reason+'，等待返回木叶后运行日常');
    await this.sleep();
   }
   return false;

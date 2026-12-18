@@ -24,7 +24,7 @@
           timedSaves++;
         }
         const w={start:Date.now()+60000,end:Date.now()+120000};
-        return {token:'mixed',windows:{arena:w,battlefield:w},value:{arena:false,battlefield:true}};
+        return {token:'mixed',escort:{status:'<b>剩余 0/3</b>'},windows:{arena:w,battlefield:w},value:{arena:false,battlefield:true}};
       }
       if (action === 'stop') stopped = payload;
       if (action === 'start' && state.timed) state.queued = true;
@@ -88,6 +88,7 @@
       get('[data-library=timed]').click();
       check(get('.daily-shelf-cards').hidden&&get('[data-timed=fox]').textContent.includes('手动启动'),'timed library');
       get('[data-timed=autoEscort]').click();
+      check(get('[data-escort]').textContent==='<b>剩余 0/3</b>'&&!get('[data-escort] b'),'game messages are plain text');
       check(!get('[name=autoEscort]').checked,'escort opt-in');
       get('[name=autoEscort]').click();
       get('[name=escortFormation]').value='2';

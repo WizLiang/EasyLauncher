@@ -236,3 +236,23 @@ test('stopping an admission ignores late replies while the next round remains el
  await step('ready:2:10','sent');
  assert.equal(events.filter(x=>x.action==='enter').length,2);
 });
+test('manual skip of a higher priority war leaves the other eligible event available',async()=>{
+ for(const [first,second] of [['war','cross'],['cross','war']]){
+  const {g,step,events}=fixture();
+  const order=first==='war'?['autoWar','autoCross']:['autoCross','autoWar'];
+  let firstClaim=true;
+  g.priority={order,claim(label,valid,k,slot){
+   assert.equal(valid(),true);
+   if(!firstClaim)return true;
+   firstClaim=false;
+   assert.equal(slot,first+':1');
+   g.skipRound(slot);
+   return false;
+  }};
+  await step('pending');
+  await step('ready:1:11');
+  await step('pending');
+  await step('ready:1:11','sent');
+  assert.deepEqual(events.filter(e=>e.action==='enter').map(e=>e.kind),[second]);
+ }
+});
