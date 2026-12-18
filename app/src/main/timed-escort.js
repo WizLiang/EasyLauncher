@@ -29,16 +29,69 @@ async function runEscort(c,b,valid,now=Date.now){
  const day=q.day(),{store,key}=profile;
  const item={type:'escort',options:{formation:b.value.escortFormation,afterFree:b.value.escortAfterFree}};
  const done=()=>store.hasCompleted(key,day,item)||store.hasCompleted(key,day,{type:'escort',options:{}});
- if(b.escortDay!==day){b.escortDay=day;b.escortStatus='';}
- if(done()){b.escortStatus='今日已完成';return;}
+ if(b.escortDay!==day){b.escortDay=day;b.escortStatus='';b.escortCompleted='';b.lastCheck='';}
+ const current=()=>valid()&&now()<window.end&&q.profile===profile&&b.escortStoppedUntil!==window.end;
+ if(done()){
+  // A previous launch may have finished the task. Refresh the displayed count once,
+  // but never repeat a completed dispatch, even if a different plan is now active.
+  b.escortStatus=b.escortCompleted||'今日已完成';
+  if(!b.escortCompleted&&b.priority.ui.checkEscort&&b.priority.live()&&current()){
+   const check=()=>current()&&b.priority.live()&&done();
+   const state=await b.priority.ui.checkEscort(check);
+   if(check()){
+    const n=state==='empty'?'0':/^(?:free|coins):([1-3])$/.exec(state)?.[1];
+    if(n!==undefined){
+     b.escortStatus+='，剩余 '+n+'/3';
+     c.log?.('押镖：'+b.escortStatus);
+    }
+    b.escortCompleted=b.escortStatus;
+   }
+  }
+  return;
+ }
+ if(b.exhaustedDay===day){b.escortStatus='今日押镖次数已用完（0/3）';return;}
+ if(b.escortStoppedUntil===window.end){b.escortStatus='已手动停止，本时段不再自动押镖';return;}
  if(store.historyUnavailable||store.interrupted?.get(key)?.type==='escort'&&store.interrupted.get(key).day===day){
   b.escortStatus='记录待核对，暂停自动押镖';return;
  }
  if(b.escortReserved(day)){
   b.escortStatus='本日已启动，请核对押镖结果';return;
  }
- const current=()=>valid()&&now()<window.end&&q.profile===profile;
+ const report=message=>{
+  if(b.lastCheck!==message){
+   c.log?.('押镖：'+message);
+   q.add('押镖：'+message);
+   b.lastCheck=message;
+  }
+ };
+ async function confirm(validNow){
+  if(!b.priority.ui.checkEscort)return true;
+  if(!b.priority.live()){b.escortStatus='等待角色处于前台并就绪';return false;}
+  const check=()=>validNow()&&current()&&b.priority.live()&&!b.escortReserved(day);
+  const state=await b.priority.ui.checkEscort(check);
+  if(!check()||done())return false;
+  if(state==='empty')b.exhaustedDay=day;
+  const reasons={empty:'今日押镖次数已用完（0/3）',busy:'等待战斗或副本结束',closed:'游戏中押镖尚未开放',guild:'尚未加入组织'};
+  const ready=/^(free|coins):([1-3])$/.exec(state);
+  if(ready?.[1]==='coins'){
+   if(item.options.afterFree==='stop'){b.escortStatus='免费次数已用完，按设置停止';report(b.escortStatus);return false;}
+  }
+  if(!ready&&state!=='ongoing'){
+   b.escortStatus=Object.prototype.hasOwnProperty.call(reasons,state)?reasons[state]:'押镖次数未确认，稍后重试';
+   report(b.escortStatus);
+   return false;
+  }
+  report(ready?'剩余 '+ready[2]+'/3':'已有押镖任务');
+  return true;
+ }
+ if(!await confirm(current))return;
+ if(q.active)b.escortStatus='等待当前日常结束';
+ else if(b.priority.owner)b.escortStatus='等待其他限时活动结束';
+ else if(!b.priority.live())b.escortStatus='等待角色处于前台并就绪';
+ else b.escortStatus='正在确认游戏场景';
+ let dispatched=false;
  await b.priority.run('押镖',current,async alive=>{
+  dispatched=true;
   if(!current()||done()||store.historyUnavailable||b.escortReserved(day))return true;
   b.escortStatus='正在押镖';
   // Reserve before dispatch so another tab or a restart cannot repeat a possibly accepted run.
@@ -54,36 +107,51 @@ async function runEscort(c,b,valid,now=Date.now){
    throw error;
   }
   while(c.escort.active||c.escort.stopCount){
+   if(b.priority.owner.manualStop)return false;
    if(!alive()||!b.priority.live()||q.profile!==profile){
     b.priority.stopEscort();
     b.escortStatus='角色已切换，已停止自动押镖';
     return false;
    }
+   const progress=c.escort.state?.();
+   if(progress?.summary&&progress.summary!==b.escortProgress){
+    b.escortProgress=progress.summary;
+    q.add('押镖：'+progress.summary,'running');
+   }
    await b.priority.sleep();
   }
   if(!alive()||q.profile!==profile)return false;
-  const reason=c.escort.state().summary;
+  const {summary:reason,remaining}=c.escort.state();
   b.escortStatus=reason;
   if(reason===CLOSED){b.recordEscort(null);return true;}
-  if(reason!==COMPLETED)return false;
+  if(reason!==COMPLETED){q.add('押镖：'+reason,'stopped');return false;}
   store.markCompleted(key,day,item);
   store.markCompleted(key,day,{type:'escort',options:{}});
-  b.escortStatus='今日已完成';
+  const count=Number.isInteger(remaining)&&remaining>=0&&remaining<=3?'，剩余 '+remaining+'/3':'';
+  b.escortStatus=b.escortCompleted='今日已完成'+count;
+  report(reason+count);
   return true;
- });
+ },{key:'autoEscort',slot:window.end,confirm});
+ if(!dispatched&&current()&&b.priority.lastWait)b.escortStatus=b.priority.lastWait;
 }
 
-function watchEscort(c,b,current){
- clearTimeout(b.escortTimer);
+function watchEscort(c,b,current,clock={now:Date.now,setTimeout,clearTimeout}){
+ clock.clearTimeout(b.escortTimer);
  if(!b.value.autoEscort||!b.priority)return;
  const token=b.token;
  const valid=()=>current()&&token===b.token;
  async function tick(){
   if(!valid())return;
-  try{await runEscort(c,b,valid);}
-  catch{b.escortStatus='押镖异常，请检查游戏和完成记录';}
-  finally{if(valid())b.escortTimer=setTimeout(tick,30000);}
+  try{await runEscort(c,b,valid,clock.now);}
+  catch{b.escortStatus='押镖异常，请检查游戏和完成记录';c.log?.(b.escortStatus);}
+  finally{
+   if(valid()){
+    const now=clock.now(),window=escortWindow(now);
+    b.escortTimer=clock.setTimeout(tick,window.active?30000:Math.min(30000,window.start-now));
+   }
+  }
  }
- b.escortTimer=setTimeout(tick,3000);
+ const now=clock.now(),window=escortWindow(now);
+ b.escortTimer=clock.setTimeout(tick,window.active?3000:Math.min(3000,window.start-now));
 }
 module.exports={escortWindow,escortSettings,legacyEscort,runEscort,watchEscort};

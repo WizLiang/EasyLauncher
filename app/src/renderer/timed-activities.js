@@ -1,5 +1,5 @@
 'use strict';
-window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
+window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onControl){
  const events={autoEscort:'押镖',battlefield:'仙界战场',arena:'仙界竞技场',autoWar:'忍界大战',autoCross:'跨服忍战',beast:'组织通灵兽',fox:'九尾入侵'};
  const wars=['autoWar','autoCross'];
  const toggles=['battlefield','arena','autoEscort',...wars];
@@ -30,17 +30,17 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
     '<small class="activity-hint">每天 11:00–14:00、18:00–21:00 检查。优先免费 SS，可能使用免费刷新。今日已完成则跳过。</small><small data-escort></small>':
    wars.includes(k)?
     '<label><span>有资格时自动进场 · 实验性</span><input type="checkbox" name="'+k+'"></label>'+
-    '<small class="activity-hint">每天 19:00–23:00 检查，可能打开组织页面。两项都开时优先跨服。请自行报名和战斗。识别人满就停止本轮，请手动鼓舞（自动鼓舞待开发）。未确认进场最多重试 3 次。</small>'+
+    '<small class="activity-hint">普通忍战周三、周六，跨服忍战每天，19:00–23:00 检查，可能打开组织页面。两项均可进场时按列表顺序选择。请自行报名和战斗。识别人满就停止本轮，请手动鼓舞（自动鼓舞待开发）。未确认进场最多重试 3 次。</small>'+
     '<small data-gvg></small>':
    '<label><span>到点自动报名并尝试进场</span><input type="checkbox" name="'+k+'"></label>';
-  return '<details class="timed-row" data-activity="'+k+'"><summary><strong>'+events[k]+
+  return '<details class="timed-row" data-activity="'+k+'"><summary><span draggable="true" class="timed-grip" title="拖动调整优先级，或按 Alt + 上下键" tabindex="0">⠿</span><strong>'+events[k]+
    (k==='fox'?' · 待实服验证':'')+'</strong><span data-timing></span><small data-state></small></summary>'+
    '<div class="timed-options">'+content+'</div></details>';
  }
  // Only the fixed activity catalog and numeric indices are used in this template.
  // Keep all role settings and runtime messages in .value and .textContent below.
  root.innerHTML='<h4 class="task-heading">限时活动 <span>'+keys.length+' 项</span><small>本角色共用 · 北京时间</small></h4>'+
-  '<form><fieldset disabled><small class="activity-hint">限时活动优先。请保持角色在前台。当前日常结束后暂停队列，可能退出托管、温泉和家园，离开温泉会失去加成。</small>'+keys.map(row).join('')+
+  '<form><fieldset disabled><small class="activity-hint">拖动 ⠿ 排序，越靠上优先级越高。请保持角色在前台。当前日常结束后暂停队列，可能退出托管、温泉和家园，离开温泉会失去加成。</small>'+keys.map(row).join('')+
   '<div class="timed-save"><p role="status">正在读取角色设置…</p><button type="submit">保存限时设置</button></div></fieldset></form>';
  shelf.innerHTML=keys.map(k=>'<button type="button" class="daily-available" data-timed="'+k+'">'+events[k]+
   '<span>'+(k==='fox'?'手动启动':'设置')+'</span></button>').join('');
@@ -68,6 +68,40 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
  form.elements.beastCapture.onchange=showSchedule;
  for(const mode of form.querySelectorAll('[name=beastMode]'))mode.onchange=showSchedule;
  const dirty=new Set();
+ let order=keys.slice(),dragging;
+ function arrange(next){
+  order=next.slice();
+  for(const key of order){
+   fields.insertBefore(rows[key],fields.querySelector('.timed-save'));
+   shelf.appendChild(shelf.querySelector('[data-timed="'+key+'"]'));
+  }
+ }
+ function move(key,to){
+  if(!data||fields.disabled||to<0||to>=order.length||order.indexOf(key)===to)return;
+  order.splice(order.indexOf(key),1);
+  order.splice(to,0,key);
+  arrange(order);
+  dirty.add('order');
+  status.textContent='优先级已调整，请保存限时设置';
+ }
+ for(const key of keys){
+  const row=rows[key],grip=row.querySelector('.timed-grip');
+  grip.ondragstart=e=>{
+   e.stopPropagation();dragging=key;e.dataTransfer.setData('text/plain',key);e.dataTransfer.effectAllowed='move';
+  };
+  grip.ondragend=()=>{dragging=null;};
+  row.ondragover=e=>{if(dragging){e.stopPropagation();e.preventDefault();e.dataTransfer.dropEffect='move';}};
+  row.ondrop=e=>{
+   if(!dragging)return;
+   e.stopPropagation();e.preventDefault();move(dragging,order.indexOf(key));dragging=null;
+  };
+  grip.onkeydown=e=>{
+   if(e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)){
+    e.preventDefault();move(key,order.indexOf(key)+(e.key==='ArrowUp'?-1:1));grip.focus();
+   }
+  };
+ }
+
  form.addEventListener('input',event=>{
   const key=event.target.closest('[data-activity]')?.dataset.activity;
   if(!data||!key||key==='fox')return;
@@ -108,7 +142,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
     finished?'本场检查结束':'监测中',finished);
   }
   for(const k of wars){
-   display(k,'每天 19:00–23:00',next(days,19,0,23),value[k],'监测中');
+   display(k,(k==='autoWar'?'周三、周六':'每天')+' 19:00–23:00',next(k==='autoWar'?[3,6]:days,19,0,23),value[k],'监测中');
    rows[k].querySelector('[data-gvg]').textContent=value[k]?data.gvg||'':'';
   }
   const manual=value.beastMode==='manual',week=manual?value.captureDays:days;
@@ -120,7 +154,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
   display('beast',label,start,value.beastCapture,data.captureStatus||'等待前台检查',reserved&&start<=now);
   const fox=next([4],20,10,21);
   display('fox','周四 20:10 进场 · 20:20 开战',fox,false,now<fox+600000?'开战前 '+countdown(fox+600000-now):'手动启动');
-  upcoming.sort((a,b)=>a.start-b.start);
+  upcoming.sort((a,b)=>Math.max(now,a.start)-Math.max(now,b.start)||order.indexOf(a.k)-order.indexOf(b.k));
   const first=upcoming.find(item=>!item.finished);
   overview.textContent='限时活动 · 已开启 '+upcoming.length+' 项'+(first?'　'+events[first.k]+' '+(first.remaining||first.live):'')+'　›';
  }
@@ -132,6 +166,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
   const value={};
   for(const k of toggles)value[k]=form.elements[k].checked;
   if(save){
+   value.activityOrder=order.slice();
    value.escortFormation=Number(form.elements.escortFormation.value);
    value.escortAfterFree=form.elements.escortAfterFree.value;
    value.beastCapture=form.elements.beastCapture.checked;
@@ -156,6 +191,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
    form.querySelector('[data-capture]').textContent=next.captureStatus||'';
    if(!data||save){
     dirty.clear();
+    arrange(next.value.activityOrder||keys);
     form.elements.escortFormation.value=String(next.value.escortFormation||0);
     form.elements.escortAfterFree.value=next.value.escortAfterFree||'stop';
     form.elements.beastCapture.checked=!!next.value.beastCapture;
@@ -167,6 +203,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
     status.textContent=save?'设置已保存':'';
    }
    data=next;draw();
+   if(onControl&&next.control)onControl(next.control);
   }catch(e){if(!closed&&inFlight===request)status.textContent=e.message;}
   finally{if(inFlight===request){inFlight=null;fields.disabled=!data;}}
  }
@@ -185,7 +222,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal){
  }
  form.onsubmit=e=>{e.preventDefault();if(data)sync(true);};
  let ticks=0;
- interval=setInterval(()=>{if(data)draw();if(++ticks%15===0)sync(false);},1000);
+ interval=setInterval(()=>{if(data)draw();if(onControl||++ticks%3===0)sync(false);},1000);
  sync(false);
  return {count:keys.length,dispose(){closed=true;clearInterval(interval);}};
 };

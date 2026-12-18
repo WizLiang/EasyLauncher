@@ -10,10 +10,12 @@ function callGvg(action,id,mode) {
   return movies.length===1 ? movies[0].easyGvg(action,id,mode) : 'unavailable';
 }
 
-function windowAt(now) {
+function windowAt(now,mode='war') {
   const day = Math.floor((now+28800000)/86400000);
   const start = day*86400000+11*3600000;
-  return {day,active:now>=start && now<start+14400000};
+  const weekday=new Date(now+28800000).getUTCDay();
+  const warDay=weekday===3||weekday===6;
+  return {day,mode:warDay?mode:'cross',active:(warDay||mode!=='war')&&now>=start && now<start+14400000};
 }
 
 class Gvg {
@@ -26,6 +28,14 @@ class Gvg {
     this.notify=notify;
     this.bossBusy=bossBusy;
     this.schedule(3000);
+  }
+  skipRound(key) {
+    const [kind,round]=key.split(':');
+    const message=(kind==='cross'?'跨服忍战':'忍界大战')+'第 '+round+' 轮已手动停止';
+    this.history.set(key,{kind,round,day:this.day,message});
+    this.attempt=null;
+    this.lateEntry=null;
+    this.message=message;
   }
   stop() {
     this.priority?.finish('忍战','cancelled');
@@ -51,11 +61,11 @@ class Gvg {
     this.message=entry.message;
   }
   async tick() {
-    const c=this.controller, w=windowAt(this.clock.now());
+    const c=this.controller, w=windowAt(this.clock.now(),this.mode);
     if(this.stopped)return;
     if(!w.active || !c.hasAuthenticatedPlayer() || c.readyContexts.size!==1) {
       this.request=null;
-      this.message=w.active?'等待角色就绪':'等待北京时间 19:00';
+      this.message=w.active?'等待角色就绪':this.mode==='war'?'等待周三、周六北京时间 19:00':'等待北京时间 19:00';
       this.schedule(w.active?10000:30000);
       return;
     }
@@ -67,7 +77,7 @@ class Gvg {
     }
     const [contextId]=c.readyContexts;
     const valid=()=>{
-      const current=windowAt(this.clock.now());
+      const current=windowAt(this.clock.now(),this.mode);
       return !this.stopped && !this.bossBusy?.() && current.active && current.day===w.day && c.hasAuthenticatedPlayer() &&
         c.readyContexts.size===1 && c.readyContexts.has(contextId);
     };
@@ -110,7 +120,7 @@ class Gvg {
         return;
       }
       const {id}=this.request;
-      const result=await call(poll?'poll':'query',this.mode,id);
+      const result=await call(poll?'poll':'query',w.mode,id);
       if(!valid()){this.request=null;return;}
       if(result==='pending' && this.clock.now()-now<9000) {
         this.message='正在查询忍战资格';
@@ -134,7 +144,10 @@ class Gvg {
       }
       const [,round,war,cross]=ready;
       if(this.lateEntry?.round!==round)this.lateEntry=null;
-      const kind=this.mode!=='war' && cross==='1'?'cross':this.mode!=='cross' && war==='1'?'war':null;
+      const order=this.priority?.order||['autoCross','autoWar'];
+      const chosen=order.find(k=>(k==='autoCross'&&w.mode!=='war'&&cross==='1')||
+        (k==='autoWar'&&w.mode!=='cross'&&war==='1'));
+      const kind=chosen==='autoCross'?'cross':chosen==='autoWar'?'war':null;
       const key=kind+':'+round;
       if(!kind){this.priority?.finish('忍战','idle');this.message='当前不可进入';return;}
       const entry=this.history.get(key) || {kind,round,day:w.day,count:0};
@@ -144,7 +157,7 @@ class Gvg {
         delay=RETRY_MS-(now-entry.at);
         return;
       }
-      if(this.priority&&!this.priority.claim('忍战',valid)){
+      if(this.priority&&!this.priority.claim('忍战',valid,chosen,key)){
         this.message='等待当前任务收尾，重新确认忍战资格';
         delay=3000;
         return;

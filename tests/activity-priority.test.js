@@ -240,26 +240,28 @@ test('fox scene check rejects stale contexts and role changes during the Flash r
    if(change==='role')eligible=false;
    if(change==='invalid')valid=false;
    return {result:{value:'inside:12'}};
-  }}},{},()=>eligible);
+  }}},()=>eligible);
   assert.equal(await ui.insideFox(()=>valid),change==='none',change);
  }
 });
-test('viewport changing during scene confirmation prevents input',async()=>{
- const {sceneUI,target}=require('../app/src/main/priority-scene');
- const data=Buffer.alloc(1440*810*4);
- function fill(x,y,w,h,colour){
-  for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)data.writeUInt32LE(colour,4*(1440*j+i));
+test('missing Flash control, stale role or changing context never fall back to screen input',async()=>{
+ const {sceneUI}=require('../app/src/main/priority-scene');
+ const vm=require('node:vm');
+ for(const change of ['missing','context','role','cancelled','different scene']){
+  const readyContexts=new Set([1]);
+  let eligible=true,valid=true,calls=0;
+  const movie={easyPriorityScene:()=>'trust'};
+  if(change!=='missing')movie.easyPriorityExit=()=>{calls++;return change==='context'?'sent':'blocked';};
+  const ui=sceneUI({readyContexts,api:{sendCommand:async(_,params)=>{
+   const value=vm.runInNewContext(params.expression,{document:{querySelectorAll:()=>[movie]}});
+   if(change==='context'){readyContexts.clear();readyContexts.add(2);}
+   return {result:{value}};
+  }}},()=>eligible);
+  if(change==='role')eligible=false;
+  if(change==='cancelled')valid=false;
+  assert.equal(await ui.click('trust',()=>valid),false);
+  assert.equal(calls,['different scene','context'].includes(change)?1:0);
  }
- fill(20,467,79,34,0x0066ff);fill(117,467,81,34,0x0066ff);fill(126,474,30,10,0xffffff);
- assert.deepEqual(target('trust',data),[159,486]);
- const size={width:1440,height:810};
- let checks=0;
- const guest={getZoomFactor:()=>1,executeJavaScript:async()=>++checks===1?{width:720,height:405}:size,
-  capturePage:async()=>({getSize:()=>size,isEmpty:()=>false,resize:()=>({toBitmap:()=>data})}),
-  sendInputEvent:()=>assert.fail('stale coordinates')};
- const ui=sceneUI({readyContexts:new Set([1]),api:{sendCommand:async()=>({result:{value:'trust'}})}},guest,()=>true);
- assert.equal(await ui.click('trust',()=>true),false);
- assert.equal(checks,2);
 });
 test('a rejected final scene check cannot resume the daily queue',async()=>{
  const {q,priority,ui,tasks,log}=fixture();
@@ -273,4 +275,237 @@ test('a rejected final scene check cannot resume the daily queue',async()=>{
  assert.equal(priority.owner,null);
  assert.equal(q.active,false);
  assert.deepEqual(log,[]);
+});
+
+test('escort timer at Beijing opening yields running daily or exits hosting, then resumes once',async()=>{
+ const {watchEscort}=require('../app/src/main/timed-escort');
+ for(const hosting of [false,true]){
+  const {q,log,tasks,c,priority,ui}=fixture();
+  let time=hour(hosting?18:11)-10000,reserved,scheduled;
+  const clock={now:()=>time,clearTimeout(){},setTimeout(fn,delay){scheduled={fn,delay};}};
+  const done=new Set();
+  q.profile={key:'a',store:{readProfile:()=>q.profileData,hasCompleted:(k,d,i)=>done.has(i.type),markCompleted:(k,d,i)=>done.add(i.type)}};
+  const b={priority,key:'a',value:escortSettings({autoEscort:true}),escortReserved:d=>reserved===d,recordEscort:d=>{reserved=d;}};
+  c.escort={start(){assert.equal(time,hour(hosting?18:11));log.push('escort');},state:()=>({summary:COMPLETED})};
+  const scenes=hosting?['trust','stop','spring','leave','home','exit','village']:[];
+  ui.read=async()=>scenes.shift()||'village';
+  ui.click=async name=>{log.push(name);return true;};
+  watchEscort(c,b,()=>true,clock);
+  time+=scheduled.delay;await scheduled.fn();
+  assert.equal(scheduled.delay,7000);
+  if(!hosting){q.start();await tasks.shift()();}
+  time+=scheduled.delay;await scheduled.fn();
+  while(tasks.length)await tasks.shift()();
+  time+=scheduled.delay;await scheduled.fn();
+  assert.deepEqual(log,hosting?['trust','stop','spring','leave','home','exit','escort','restore']:['wanted','escort','survival']);
+  assert.equal(b.escortStatus,'今日已完成');
+ }
+});
+test('ineligible escort never claims a daily boundary or leaves trust',async()=>{
+ for(const state of ['empty','closed','busy','guild','unknown','coins:2','free:4']){
+  const {q,c,priority,ui}=fixture();
+  q.profile={key:'a',store:{hasCompleted:()=>false}};
+  ui.checkEscort=async()=>state;
+  ui.read=()=>assert.fail();
+  const b={priority,key:'a',value:escortSettings({autoEscort:true}),escortReserved:()=>false};
+  await runEscort(c,b,()=>true,()=>hour(11));
+  assert.ok(b.escortStatus);
+  assert.ok(!priority.owner);
+ }
+});
+test('simultaneous eligible activities use role order and skip invalid candidates',async()=>{
+ const {priority}=fixture();
+ priority.order=['autoWar','beast','autoEscort'];
+ const replies=['autoEscort','beast','autoWar'].map(key=>priority.offer(key,()=>key!=='autoWar'));
+ priority.choose();
+ assert.deepEqual(await Promise.all(replies),[false,true,false]);
+});
+
+function stopPayload(q,scope){
+ const {timed,epoch,queued}=q.controlState();
+ return {scope,id:timed?.id??null,epoch,queued};
+}
+test('starting during a timed activity queues once, starts after verification and precedes trust restoration',async()=>{
+ const {q,priority,log,tasks}=fixture();
+ await priority.run('押镖',()=>true,async()=>{
+  priority.owner.restore=true;
+  const state=q.start();
+  assert.ok(state.queued&&!state.active);
+  assert.equal(state.timed.title,'押镖');
+  assert.match(state.summary,/等待押镖完成后开始/);
+  assert.equal(q.start().activity.filter(e=>e.message.includes('已加入队列')).length,1);
+  assert.equal(tasks.length,0);
+  assert.throws(()=>q.save([]),/停止队列/);
+  return true;
+ });
+ assert.equal(q.active,true);
+ assert.equal(q.state().timed,null);
+ while(tasks.length)await tasks.shift()();
+ assert.deepEqual(log,['wanted','survival']);
+});
+test('queued daily is discarded after failure, changed plan, disabled daily or role release',async()=>{
+ for(const why of ['failed','changed','disabled','logout','scene','cancel']){
+  const {q,priority,ui,log,tasks}=fixture();
+  await priority.run('忍战',()=>true,async()=>{
+   q.start();
+   if(why==='changed')q.planRevision++;
+   if(why==='disabled')priority.allowDaily=()=>false;
+   if(why==='logout')priority.close();
+   if(why==='scene')ui.read=async()=>'unknown';
+   if(why==='cancel')await q.stop();
+   return why!=='failed';
+  });
+  assert.equal(q.active,false,why);
+  assert.equal(q.state().queued,false);
+  assert.equal(tasks.length,0);
+  assert.deepEqual(log,[]);
+ }
+});
+test('one stop control targets only the chosen work, both before and after the first daily task',async()=>{
+ for(const paused of [false,true])for(const scope of ['daily','activity','all']){
+  const {q,priority,ui,c,tasks,log}=fixture();
+  const a=new Activities('',()=>false);
+  a.bindings.set(c,{priority});
+  if(paused){q.start();await tasks.shift()();}
+  let stops=0;
+  await priority.run('九尾',()=>true,async alive=>{
+   if(paused)assert.ok(q.paused);
+   else q.start();
+   await a.stop(c,stopPayload(q,scope),()=>{stops++;});
+   assert.equal(alive(),scope==='daily');
+   const scenes=['busy','village'];
+   ui.read=async()=>scenes.shift()||'village';
+   return true;
+  });
+  while(tasks.length)await tasks.shift()();
+  const expected=paused?['wanted']:[];
+  if(scope==='activity')expected.push(...(paused?['survival']:['wanted','survival']));
+  assert.deepEqual(log,expected,scope);
+  assert.equal(stops,scope==='daily'?0:1);
+  assert.equal(priority.owner,null);
+ }
+});
+test('a stale stop dialog cannot stop the next run or cancel newly queued daily work',async()=>{
+ const {q,priority}=fixture();
+ let stale;
+ await priority.run('押镖',()=>true,async()=>{
+  stale=stopPayload(q,'activity');
+  q.start();
+  await assert.rejects(priority.stopControl(stale,assert.fail),/状态已变化/);
+  await q.stop();
+  return true;
+ });
+ await priority.run('押镖',()=>true,async alive=>{
+  await assert.rejects(priority.stopControl(stale,assert.fail),/状态已变化/);
+  assert.equal(alive(),true);
+  return true;
+ });
+});
+test('manual stop interrupts an escort, preserves preferences and blocks another automatic attempt',async()=>{
+ const {q,c,priority,ui}=fixture();
+ let reserved,starts=0,stops=0;
+ const plan={activeId:'default',configurations:[{id:'default',items:[]}]};
+ await q.bindProfile({readProfile:()=>plan,hasCompleted:()=>false},'a');
+ const b={priority,key:'a',value:escortSettings({autoEscort:true}),escortReserved:d=>reserved===d,recordEscort:d=>{reserved=d;}};
+ const a=new Activities('',()=>false);
+ a.bindings.set(c,b);
+ ui.checkEscort=async()=>'free:3';
+ c.escort={start(){starts++;this.active=true;},stop(){stops++;this.active=false;},state:()=>({summary:'押送中'})};
+ priority.sleep=async()=>{await a.stop(c,stopPayload(q,'activity'),assert.fail);};
+ await runEscort(c,b,()=>true,()=>hour(11));
+ await runEscort(c,b,()=>true,()=>hour(12));
+ assert.deepEqual([starts,stops,reserved],[1,1,q.day()]);
+ assert.equal(b.value.autoEscort,true);
+ assert.match(b.escortStatus,/手动停止/);
+ assert.equal(priority.owner,null);
+});
+test('priority order must be a complete permutation and survives a role-specific save',t=>{
+ const dir=fs.mkdtempSync(require('path').join(require('os').tmpdir(),'el-order-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=dir+'/timed.json',a=new Activities(file,()=>false);
+ const {c}=fixture();
+ c.fairyActivity={stop(){}};
+ c.updateFairyActivity=()=>{};
+ a.bind(c,'a');
+ t.after(()=>a.release(c));
+ const s=a.state(c);
+ const order=['autoEscort','battlefield','arena','autoWar','autoCross','beast','fox'];
+ assert.deepEqual(s.value.activityOrder,order);
+ for(const bad of [order.slice(1),order.map(()=>order[0]),[...order,'bad']]){
+  assert.throws(()=>a.state(c,{token:s.token,value:{...s.value,activityOrder:bad}}),/顺序无效/);
+ }
+ s.value.activityOrder.reverse();
+ a.state(c,s);
+ assert.deepEqual(new Activities(file,()=>false).read('a').activityOrder,s.value.activityOrder);
+ assert.deepEqual(a.read('b').activityOrder,order);
+});
+test('daily start during ranking waits for the selected activity instead of racing it',async()=>{
+ const {q,priority,log,tasks}=fixture();
+ priority.order=['battlefield','autoEscort'];
+ const activity=priority.run('押镖',()=>true,async()=>{log.push('escort');return true;},{key:'autoEscort'});
+ q.start();
+ await tasks.shift()();
+ assert.deepEqual(log,[]);
+ priority.choose();
+ await activity;
+ while(tasks.length)await tasks.shift()();
+ assert.deepEqual(log,['escort','wanted','survival']);
+});
+test('recheck quota after waiting for a daily task and skip an exhausted evening without leaving trust',async()=>{
+ const {q,c,priority,ui,log,tasks}=fixture();
+ const plan={activeId:'default',configurations:[{id:'default',items:q.items}]};
+ await q.bindProfile({readProfile:()=>plan,hasCompleted:()=>false},'a');
+ const b={priority,key:'a',value:escortSettings({autoEscort:true}),escortReserved:()=>false,recordEscort:assert.fail};
+ const answers=['free:1','empty'];
+ ui.checkEscort=async valid=>{assert.equal(valid(),true);assert.ok(answers.length);return answers.shift();};
+ ui.read=assert.fail;
+ q.start();
+ await tasks.shift()();
+ await runEscort(c,b,()=>true,()=>hour(11));
+ while(tasks.length)await tasks.shift()();
+ assert.deepEqual(log,['wanted','survival']);
+ assert.deepEqual(answers,[]);
+ assert.match(b.escortStatus,/0\/3/);
+ await runEscort(c,b,()=>true,()=>hour(18));
+ assert.equal(priority.owner,null);
+});
+test('a completed role refreshes quota once without repeating the escort or reserving a boundary',async()=>{
+ const {q,c,priority,ui}=fixture();
+ q.profile={key:'a',store:{hasCompleted:()=>true}};
+ const b={priority,key:'a',value:escortSettings({autoEscort:true}),escortReserved:assert.fail,recordEscort:assert.fail};
+ let checks=0;
+ ui.checkEscort=async()=>{checks++;return 'empty';};
+ for(const n of [11,12,18,19])await runEscort(c,b,()=>true,()=>hour(n));
+ assert.equal(checks,1);
+ assert.match(b.escortStatus,/0\/3/);
+});
+test('escort verifies quota before formation changes, even when a last delivery is awaiting reward',async()=>{
+ const {Escort}=require('../app/src/main/escort');
+ for(const [remaining,free,open,tasks,expected] of [
+  [0,0,true,[],'finish'],[2,0,true,[],'finish'],[2,1,false,[],'stop'],
+  [0,0,true,[{id:7,state:2}],'reward'],[1,1,true,[],'formation']
+ ]){
+  const escort=new Escort({},()=>[],()=>{});
+  Object.assign(escort,{active:true,options:{formation:1,afterFree:'stop'},phase:'query',deadline:Infinity});
+  escort.call=async()=>({status:'ok',command:'ok',remaining,free,open,tasks});
+  const actions=[];
+  escort.schedule=()=>actions.push('pending');
+  escort.request=action=>actions.push(action);
+  escort.finish=()=>actions.push('finish');
+  escort.stop=()=>actions.push('stop');
+  await escort.tick();
+  assert.deepEqual(actions,[expected]);
+ }
+});
+test('native Flash callback handles leaving home without consulting viewport size or capturing input',async()=>{
+ const {sceneUI}=require('../app/src/main/priority-scene');
+ const vm=require('node:vm');
+ const calls=[];
+ const movie={easyPriorityScene:()=>'home',easyPriorityExit:state=>{calls.push(state);return 'sent';}};
+ const c={readyContexts:new Set([1]),api:{sendCommand:async(_,params)=>({result:{
+  value:vm.runInNewContext(params.expression,{document:{querySelectorAll:()=>[movie]}})
+ }})}};
+ const ui=sceneUI(c,()=>true);
+ assert.equal(await ui.click('home',()=>true),true);
+ assert.deepEqual(calls,['home']);
 });

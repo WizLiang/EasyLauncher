@@ -832,7 +832,7 @@
 .daily-priority-field button { margin-left:5px; padding:1px 7px; border:1px solid var(--btnBorder); border-radius:4px; background:var(--bg1); color:var(--accent); }
 .daily-monitor { display:flex; flex-direction:column; min-height:0; min-width:0; border:1px solid var(--border); background:var(--bg1); border-radius:10px; }
 .daily-run-controls { padding:17px; border-bottom:1px solid var(--border); }
-.daily-run-status { font-size:13px; line-height:1.6; overflow-wrap:anywhere; margin-bottom:12px !important; }
+.daily-run-status { white-space:pre-line; font-size:13px; line-height:1.6; overflow-wrap:anywhere; margin-bottom:12px !important; }
 .daily-run-buttons { display:flex; gap:9px; }
 .daily-run-buttons button { padding:9px 14px; border:1px solid var(--btnBorder); color:var(--text); background:var(--bg1); border-radius:7px; font-size:13px; }
 .daily-run-buttons .daily-run { flex:1; background:var(--accent); border-color:var(--accent); color:var(--on-accent,#fff); }
@@ -855,6 +855,7 @@
 .daily-info-dialog button { border:0; background:transparent; color:var(--accent); padding:3px 8px; font-size:24px; border-radius:5px; cursor:pointer; }
 .daily-config-dialog label { display:grid; gap:7px; font-size:13px; }
 .daily-config-name { width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid var(--btnBorder); border-radius:6px; background:var(--bg1); color:var(--text); font:inherit; }
+.daily-stop-dialog .daily-config-dialog-actions { flex-wrap:wrap; }
 .daily-config-dialog-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:18px; }
 .daily-config-dialog-actions button { padding:7px 12px; border:1px solid var(--btnBorder); font-size:13px; }
 .daily-config-dialog-actions button[type="submit"] { background:var(--accent); border-color:var(--accent); color:var(--on-accent,#fff); }
@@ -920,6 +921,7 @@
 }
 .timed-row{border:1px solid var(--border);border-radius:9px;background:var(--bg1);margin-bottom:8px;font-size:13px}
 .timed-row summary{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;cursor:pointer;padding:14px}
+.timed-row summary .timed-grip{cursor:grab;font-size:18px;padding:0 4px;user-select:none}
 .timed-row summary::-webkit-details-marker{display:none}
 .timed-row summary:before{content:"";width:6px;height:6px;border:solid var(--sub);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
 .timed-row[open] summary:before{transform:rotate(45deg)}

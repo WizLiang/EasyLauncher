@@ -59,7 +59,7 @@ window.EasyDailyPanel=(()=>{
   const shelfCards=query('.daily-shelf-cards'),error=query('.daily-error'),feed=query('.daily-feed');
   let closed=false,pending=false,state=null,timer=null,request=0,shelfOpen=false,initialized=false,dragType=null,info=null;
   let queueKey='',feedKey='',shelfKey='',configurationKey='';const expanded=new Set();
-  const locked=()=>pending || !!state?.active || !!state?.stopping;
+  const locked=()=>pending || !!state?.queued || !!state?.active || !!state?.stopping;
   function showError(message){error.textContent=message;error.hidden=!message;}
   function render(){
    const items=state?.items || [],disabled=locked();
@@ -85,10 +85,25 @@ window.EasyDailyPanel=(()=>{
       ' · 失败 '+counts.error+' · 停止 '+counts.stopped+' · 待执行 '+counts.waiting+' · 运行中 '+counts.running;
     query('.daily-retry').hidden=!canEdit || !counts.retryable;
    }
-   query('.daily-run').disabled=!canEdit || !guestId || !items.some(item=>item.enabled);
-   query('.daily-stop').disabled=pending || !state?.active;
+   const timed=state?.timed;
+   if(activitiesOnly)query('.daily-run-controls').hidden=!timed;
+   const running=state?.active||state?.queued;
+   query('.daily-run').textContent=running?'正在运行':'▷ 开始运行';
+   query('.daily-stop').textContent='停止';
+   query('.daily-run').disabled=!canEdit || !guestId || !!timed?.stopping || !items.some(item=>item.enabled);
+   query('.daily-stop').disabled=pending || !!state?.stopping || (!running&&(!timed||timed.stopping));
    query('.daily-clear').disabled=pending || !state?.activity.length;
-   query('.daily-run-status').textContent=state?.configurationId?state.summary:state?'请先进入角色':guestId?'正在读取队列…':'请先选择游戏标签页';
+   let summary=state?.configurationId?state.summary:state?'请先进入角色':guestId?'正在读取队列…':'请先选择游戏标签页';
+   if(timed){
+    if(timed.stopping)summary=timed.returning?'已停止'+timed.title+'自动操作，等待返回木叶后运行日常':'正在停止'+timed.title;
+    else if(timed.waiting&&state.active&&!state.paused)summary+='\n当前任务完成后参加'+timed.title;
+    else{
+     summary='正在运行 · '+timed.title;
+     if(state.queued)summary+='\n日常已排队，等待'+timed.title+'完成后开始';
+     else if(state.paused)summary+='\n日常已暂停，等待'+timed.title+'完成后继续';
+    }
+   }
+   query('.daily-run-status').textContent=summary;
    const nextKey=JSON.stringify([items,state?.results,state?.current,disabled,[...expanded]]);
    if(queueKey!==nextKey){queueKey=nextKey;renderQueue(items,disabled);}
    renderFeed();
@@ -188,7 +203,7 @@ window.EasyDailyPanel=(()=>{
    const focusKey=document.activeElement?.getAttribute('data-focus');
    request++;pending=true;showError('');render();
    try{const next=await invoke('daily-queue',action,guestId,payload);if(!closed)apply(next);}
-   catch(e){if(!closed)showError(e.message || '操作失败，请重试');}
+   catch(e){if(!closed)showError(e.message?.replace(/^.*?Error invoking remote method 'daily-queue': (?:Error: )?/,'') || '操作失败，请重试');}
    finally{
     if(!closed){
      pending=false;render();
@@ -420,7 +435,33 @@ window.EasyDailyPanel=(()=>{
    if(!locked() && state?.report?.retryable)
     command('start',{retry:true,expectedId:state.configurationId,expectedRevision:state.planRevision});
   };
-  query('.daily-run').onclick=()=>command('start',{expectedId:state?.configurationId,expectedRevision:state?.planRevision});query('.daily-stop').onclick=()=>command('stop');query('.daily-clear').onclick=()=>command('clearActivity');
+  query('.daily-run').onclick=()=>command('start',{expectedId:state?.configurationId,expectedRevision:state?.planRevision});query('.daily-stop').onclick=stopControl;query('.daily-clear').onclick=()=>command('clearActivity');
+  function stopControl(){
+   if(!state||pending||info)return;
+   const {timed,epoch,active,queued}=state;
+   const stop=scope=>command('stop',{scope,id:timed?.id??null,epoch,queued:!!queued});
+   if(!timed||timed.stopping)return stop('daily');
+   if(!active&&!queued)return stop('activity');
+   // Capture this exact run. Polling may show a different owner before the user chooses.
+   info=document.createElement('div');info.className='daily-info-overlay';
+   info.innerHTML=`<section class="daily-info-dialog daily-stop-dialog" role="dialog" aria-modal="true" aria-labelledby="dailyStopTitle">
+    <header><h3 id="dailyStopTitle">要停止哪些任务？</h3><button type="button" aria-label="取消">×</button></header>
+    <p></p><p>仅停止当前自动操作，不会放弃已接任务或退出战斗。后续活动仍按设置监听。</p>
+    <div class="daily-config-dialog-actions">
+     <button type="button" data-stop="activity">仅停止限时活动</button>
+     <button type="button" data-stop="daily">仅停止日常</button>
+     <button type="button" data-stop="all">全部停止</button>
+    </div></section>`;
+   info.querySelector('p').textContent=timed.waiting?'当前日常结束后将参加'+timed.title+'。':
+    '正在执行'+timed.title+'，日常'+(queued?'已排队。':'已暂停。');
+   const dismissDialog=()=>{info.remove();info=null;query('.daily-stop').focus({preventScroll:true});};
+   info.querySelector('header button').onclick=dismissDialog;
+   info.onclick=event=>{if(event.target===info)dismissDialog();};
+   for(const button of info.querySelectorAll('[data-stop]')){
+    button.onclick=()=>{dismissDialog();stop(button.dataset.stop);};
+   }
+   overlay.appendChild(info);info.querySelector('header button').focus();
+  }
   function close(){
    if(closed)return;closed=true;request++;clearTimeout(timer);activity.dispose();overlay.remove();
    if(currentPanel?.close===close)currentPanel=null;restoreFocus?.focus();
@@ -460,12 +501,18 @@ window.EasyDailyPanel=(()=>{
   });
   if(activitiesOnly){
    query('.daily-page').classList.add('timed-only');
+   const controls=query('.daily-run-controls');
+   query('.daily-run').hidden=true;
+   query('.task-scroll').insertBefore(controls,query('.activity-view'));
    query('#dailyTitle').textContent='限时活动';
    query('.daily-header p').textContent='当前角色的所有配置共用，按北京时间显示。';
    query('.daily-footer').textContent='通灵兽自动抓捕仅在当前角色处于前台且空闲时运行。切换标签可停止。';
   }
   const activity=window.mountTimedActivities(query('.activity-view'),invoke,guestId,
-   query('.timed-shelf-cards'),query('.timed-overview'),revealActivity);
+   query('.timed-shelf-cards'),query('.timed-overview'),revealActivity,
+   activitiesOnly?control=>{
+    if(!closed&&!pending)apply({...control,activity:[],items:[],configurations:[]});
+   }:null);
   currentPanel={close,dismiss};document.body.appendChild(overlay);query('.daily-close').focus();render();
   if(!activitiesOnly)refresh();
  }

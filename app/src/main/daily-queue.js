@@ -49,10 +49,14 @@ class DailyQueue {
   counts.unavailable=!!this.profile?.store.historyUnavailable;
   return counts;
  }
+ controlState(){
+  return {timed:this.priority?.status?.()||null,epoch:this.epoch,paused:!!this.paused,
+   queued:!!this.priority?.owner?.queued,active:this.active,stopping:this.stopping};
+ }
  state(){
   this.syncProfile();
   const configurations=this.profileData?.configurations.map(({id,name})=>({id,name})) || [];
-  return JSON.parse(JSON.stringify({report:this.report(),configurations,configurationId:this.profileData?.activeId || null,items:this.items,planRevision:this.planRevision,skippedItems:this.skippedItems,trustAfter:this.trustAfter,skipDone:this.skipDone,activity:this.activity,results:this.results,active:this.active,stopping:this.stopping,summary:this.summary,current:this.current?.type || null,revision:this.revision}));
+  return JSON.parse(JSON.stringify({...this.controlState(),report:this.report(),configurations,configurationId:this.profileData?.activeId || null,items:this.items,planRevision:this.planRevision,skippedItems:this.skippedItems,trustAfter:this.trustAfter,skipDone:this.skipDone,activity:this.activity,results:this.results,summary:this.summary,current:this.current?.type || null,revision:this.revision}));
  }
  add(message,kind='info',type=null){
   const last=this.activity[this.activity.length-1];
@@ -64,7 +68,7 @@ class DailyQueue {
  record(type,message){if(this.active && this.current?.type===type)this.add(message,'info',type);}
  unbindProfile(){
   this.profileGeneration++;
-  const stopped=this.active || this.stopping ? this.stop('角色已切换，任务队列已停止') : Promise.resolve();
+  const stopped=this.active || this.stopping || this.priority?.owner?.queued ? this.stop('角色已切换，任务队列已停止') : Promise.resolve();
   this.profile=null;this.profileData=null;this.activity=[];this.summary='未运行';
   this.setPlan([],false);
   return stopped;
@@ -72,7 +76,7 @@ class DailyQueue {
  async bindProfile(store,key){
   if(this.profile?.key===key)return;
   const generation=++this.profileGeneration;
-  if(this.active || this.stopping)await this.stop('角色已切换，任务队列已停止');
+  if(this.active || this.stopping || this.priority?.owner?.queued)await this.stop('角色已切换，任务队列已停止');
   if(generation!==this.profileGeneration)return;
   const data=store.readProfile(key);
   this.loadProfile(data);
@@ -104,7 +108,7 @@ class DailyQueue {
  save(items,trustAfter=this.trustAfter,expectedId,expectedRevision,skipDone=this.skipDone){
   if(typeof skipDone!=='boolean')throw Error('无效的跳过设置');
   if(typeof trustAfter!=='boolean')throw Error('无效的完成后托管设置');
-  if(this.active || this.stopping)throw Error('请先停止队列再修改任务');
+  if(this.active || this.stopping || this.priority?.owner?.queued)throw Error('请先停止队列再修改任务');
   this.checkSelection(expectedId,expectedRevision);
   const next=normalizeItems(items);
   if(this.profile){
@@ -118,7 +122,7 @@ class DailyQueue {
  }
  configure(action,{id,name,expectedId,expectedRevision}={}){
   if(!this.profile)throw Error('请先进入角色');
-  if(this.active || this.stopping)throw Error('请先停止队列再管理配置');
+  if(this.active || this.stopping || this.priority?.owner?.queued)throw Error('请先停止队列再管理配置');
   this.checkSelection(expectedId,expectedRevision);
   let {activeId,configurations}=this.profileData;
   if(action==='create'){
@@ -149,10 +153,19 @@ class DailyQueue {
  }
  clearActivity(){this.activity=[];this.revision++;return this.state();}
  start(expectedId,expectedRevision,retry=false){
-  if(this.priority?.owner)throw Error('限时活动正在运行');
+  const owner=this.priority?.owner;
   if(this.active || this.stopping)throw Error('队列正在运行或停止');
   this.checkSelection(expectedId,expectedRevision);
   if(!this.items.some(item=>item.enabled))throw Error('请先添加并勾选至少一个任务');
+  if(owner){
+   if(!owner.id||owner.restoring||owner.manualStop||owner.cancelled)throw Error('活动正在收尾，请稍后再试');
+   if(!owner.queued){
+    owner.queued={expectedId:this.profileData?.activeId,expectedRevision:this.planRevision,retry,profile:this.profile,epoch:this.epoch};
+    this.summary='等待'+owner.title+'完成后开始日常';
+    this.add('当前正在执行'+owner.title+'，自动日常已加入队列');
+   }
+   return this.state();
+  }
   if(Object.values(this.services).some(service=>service.active || service.state().stopping))throw Error('请先停止当前标签页正在执行的日常任务');
   const selected=this.items.filter(item=>item.enabled && (!retry || this.results[item.type]==='error' || (this.retry && this.results[item.type]==='stopped')));
   if(!selected.length)throw Error('没有可重试的失败任务');
@@ -167,12 +180,17 @@ class DailyQueue {
  day(time=this.clock.now()){return Math.floor((time+8*3600000)/86400000);}
  async next(epoch){
   if(!this.active || epoch!==this.epoch)return;
+  // No new task (or trust handoff) while eligible activities are being ranked.
+  if(this.priority?.pending?.size&&!this.priority.owner){
+   this.schedule(()=>this.next(epoch),250);
+   return;
+  }
   // Keep the index, runItems snapshot and results intact until the activity releases us.
   if(this.priority?.owner){
    this.current=null;
    this.paused=true;
-   this.summary='暂停日常，等待'+this.priority.owner.label;
-   this.add(this.summary);
+   this.summary='等待'+this.priority.owner.title+'完成后继续日常';
+   if(!this.priority.owner.pauseLogged){this.priority.owner.pauseLogged=true;this.add(this.summary);}
    this.schedule(()=>this.next(epoch));
    return;
   }
@@ -272,6 +290,12 @@ class DailyQueue {
   return this.stop('游戏异常退出，日常已停止，请核对进度');
  }
  stop(reason='已停止任务队列'){
+  if(this.priority?.owner?.queued){
+   delete this.priority.owner.queued;
+   this.summary='已取消日常排队';
+   this.add(this.summary);
+   return Promise.resolve(this.state());
+  }
   if(this.stopping)return this.stopWork;
   if(!this.active)return Promise.resolve(this.state());
   this.settleBeforeStop();
@@ -293,7 +317,7 @@ class DailyQueue {
       }else this.results[current.type]='stopped';
       await service.stop();
      }
-    }else if(this.services.trusteeship)await this.services.trusteeship.stop();
+    }else if(!this.priority?.owner&&this.services.trusteeship)await this.services.trusteeship.stop();
    }
    finally{this.stopping=false;this.summary=reason;this.add(reason,'stopped');}
    return this.state();

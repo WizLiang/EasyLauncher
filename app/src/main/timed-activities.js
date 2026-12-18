@@ -8,7 +8,11 @@ const {Gvg}=require('./gvg');
 const {ActivityPriority}=require('./activity-priority');
 const {escortSettings,legacyEscort,watchEscort,escortWindow}=require('./timed-escort');
 const beijingDate=now=>new Date(now+28800000).toISOString().slice(0,10);
+const defaultOrder=['autoEscort','battlefield','arena','autoWar','autoCross','beast','fox'];
 function validate(value){
+ const order=value?.activityOrder??defaultOrder;
+ if(!Array.isArray(order)||order.length!==defaultOrder.length||!defaultOrder.every(k=>order.includes(k)))
+  throw Error('限时活动顺序无效');
  const result={};
  for(const key of ['battlefield','arena']){
   if(typeof value?.[key]!=='boolean')throw Error('仙界开关无效');
@@ -18,7 +22,7 @@ function validate(value){
   if(value[key]!==undefined && typeof value[key]!=='boolean')throw Error('忍战开关无效');
   result[key]=value[key]===true;
  }
- return {...result,...schedule(value),...escortSettings(value)};
+ return {...result,activityOrder:[...order],...schedule(value),...escortSettings(value)};
 }
 class Activities{
  constructor(file,legacy){
@@ -50,6 +54,7 @@ class Activities{
     };
     binding.priority=new ActivityPriority(controller,ui,live);
     binding.priority.foreground=environment.foreground||live;
+    binding.priority.allowDaily=environment.allowDaily;
     controller.fairyActivity.priority=binding.priority;
     if(this.roles[key]?.autoEscort===undefined){
      let old;
@@ -88,6 +93,7 @@ class Activities{
   binding.token=randomBytes(16).toString('hex');
   const previous=binding.value;
   binding.value=value;
+  if(binding.priority)binding.priority.order=value.activityOrder;
   const mode=value.autoWar?(value.autoCross?'both':'war'):value.autoCross?'cross':undefined;
   if(mode!==binding.gvg?.mode){
    binding.gvg?.stop();
@@ -112,13 +118,41 @@ class Activities{
   const fairy=controller.fairyActivity;
   const window=activityWindow(now);
   // An armed timer can be waiting for next week. Only reserve this event's live window.
-  if(fairy.active && window.active && fairy.allowed(window.kind) && !fairy.completed.has(window.key))return true;
+  if(!controller.dailyQueue?.priority && fairy.active && window.active && fairy.allowed(window.kind) && !fairy.completed.has(window.key))return true;
   const quiz=controller.meowQuiz.state();
   return quiz.active || quiz.starting || quiz.stopping ||
    Object.values(controller.dailyQueue.services).some(task=>task.active||task.stopCount);
  }
+ async stop(controller,request,cancelBattle){
+  const b=this.bindings.get(controller);
+  if(!b?.priority)throw Error('角色状态已变化，请重新打开面板');
+  return b.priority.stopControl(request,async owner=>{
+   if(this.bindings.get(controller)!==b)return;
+   switch(owner.label){
+   case '押镖':
+    b.escortStoppedUntil=owner.slot;
+    b.escortStatus='已手动停止，本时段不再自动押镖';
+    if(owner.escortStarted)await controller.escort.stop('已手动停止自动押镖，请核对已接任务');
+    break;
+   case '忍战':
+    b.gvg?.skipRound(owner.slot);
+    break;
+   case '仙界':
+    controller.fairyActivity.skipWindow(owner.slot);
+    break;
+   case '组织通灵兽':
+    b.captureStopped=beijingDate(Date.now());
+    b.captureStatus='已手动停止，今天不再自动抓捕';
+    cancelBattle();
+    break;
+   case '九尾':
+    cancelBattle();
+    break;
+   }
+  });
+ }
  canCapture(binding,now){
-  return due(binding.value,now)&&this.roles?.[binding.key]?.captureDate!==beijingDate(now);
+  return binding.captureStopped!==beijingDate(now)&&due(binding.value,now)&&this.roles?.[binding.key]?.captureDate!==beijingDate(now);
  }
  // Reserve before entry. A restart, cancellation or ambiguous settlement must
  // never restart a sequence that may already have consumed an attempt.
@@ -147,8 +181,9 @@ class Activities{
    windows[kind]={start:w.start,end:w.end,finished:controller.fairyActivity.completed.has(w.key)};
   }
   const escortStatus=binding.escortDay===controller.dailyQueue?.day?.()?binding.escortStatus:'';
-  const captureStatus=this.roles[key]?.captureDate===beijingDate(now)?'今日已启动，不再自动重试':binding.captureStatus;
-  return {token:binding.token,value,windows,escort:{...escortWindow(now),status:escortStatus},captureStatus,gvg:binding.gvg?.message||'自动进场未开启'};
+  const captureStatus=binding.captureStopped===beijingDate(now)?'已手动停止，今天不再自动抓捕':
+   this.roles[key]?.captureDate===beijingDate(now)?'今日已启动，不再自动重试':binding.captureStatus;
+  return {token:binding.token,value,control:controller.dailyQueue?.controlState?.(),windows,escort:{...escortWindow(now),status:escortStatus},captureStatus,gvg:binding.gvg?.message||'自动进场未开启'};
  }
 }
 module.exports={Activities,validate};

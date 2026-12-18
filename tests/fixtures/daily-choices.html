@@ -13,18 +13,21 @@
     const state = {configurationId: 'default', configurations: [{id:'default', name:'测试'}],
       planRevision: 1, items: ['double-arena', 'wanted', 'survival', 'team-dungeon'].map(type => ({type, enabled: true,
         options: window.EasyDailyTasks.normalize(type)})), results: {}, activity: []};
-    let saves = 0, timedSaves = 0, deletion;
+    let saves = 0, timedSaves = 0, deletion, stopped;
     async function invoke(channel, action, id, payload) {
       if(channel==='timed-activities'){
         if(id?.value){
           check(id.token==='mixed'&&!('items' in id.value),'no queue data in activity settings');
           check(id.value.autoWar&&!id.value.autoCross,'save separate gvg toggles');
           check(id.value.autoEscort&&id.value.escortFormation===2&&id.value.escortAfterFree==='coins','timed escort typed choices');
+          check(id.value.activityOrder.join()==='autoWar,autoEscort,battlefield,arena,autoCross,beast,fox','drag order saved independently');
           timedSaves++;
         }
         const w={start:Date.now()+60000,end:Date.now()+120000};
         return {token:'mixed',windows:{arena:w,battlefield:w},value:{arena:false,battlefield:true}};
       }
+      if (action === 'stop') stopped = payload;
+      if (action === 'start' && state.timed) state.queued = true;
       if (action === 'targets') return {templates:[{id:'sample',name:'模板'}], targets:[]};
       if (action === 'delete') deletion = payload;
       if (action === 'save') {
@@ -100,6 +103,14 @@
       get('[name=battlefield]').click();
       check(get('[data-activity=battlefield] [data-state]').textContent==='待保存','staged settings labelled');
       check(get('.timed-overview').textContent.includes('已开启 1 项'),'draft must not alter saved status');
+      const grip=get('[data-activity=autoWar] .timed-grip');
+      const dataTransfer=new DataTransfer();
+      check(grip.dispatchEvent(new DragEvent('dragstart',{dataTransfer,bubbles:true,cancelable:true})),'daily drag handler did not cancel timed drag');
+      get('[data-activity=autoEscort]').dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true}));
+      check(get('.timed-row').dataset.activity==='autoWar' && get('[data-timed]').dataset.timed==='autoWar','activity list and shelf move together');
+      grip.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true,cancelable:true}));
+      check(get('.timed-row').dataset.activity==='autoEscort','keyboard priority down');
+      grip.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,bubbles:true,cancelable:true}));
       get('.activity-view button[type=submit]').click();
       await tick();
       check(timedSaves===1&&saves===0,'activity save isolated from daily queue');
@@ -159,6 +170,33 @@
       checkAction('.daily-stop', true);
       check(!get('.daily-add-toggle').disabled,'timed library remains available during a run');
       check(!get('.daily-choice') && !!get('.daily-choice-disabled:disabled'), 'running queue locks fields');
+      state.active=false;
+      state.epoch=42;
+      state.timed={title:'押镖',id:'escort-A'};
+      await open('wanted');
+      checkAction('.daily-stop',true);
+      get('.daily-stop').click();
+      await tick();
+      check(stopped.scope==='activity' && stopped.id==='escort-A','timed only stop');
+      get('.daily-run').click();
+      await tick();
+      check(get('.daily-run').disabled && get('.daily-run').textContent==='正在运行','queued start locks repeat clicks');
+      check(get('.daily-run-status').textContent.includes('等待押镖完成后开始'),'queued explanation');
+      get('.daily-stop').click();
+      check(document.querySelectorAll('[data-stop]').length===3,'stop scope options');
+      key(get('.daily-stop-dialog button'),'Escape');
+      check(!get('.daily-stop-dialog') && get('.daily-stop'),'dismiss with no action');
+      for(const scope of ['daily','activity','all']){
+        get('.daily-stop').click();
+        get('[data-stop="'+scope+'"]').click();
+        await tick();
+        check(stopped.scope===scope && stopped.queued && stopped.epoch===42 && stopped.id==='escort-A','stop acts on current owner and queue');
+      }
+      state.active=true;
+      state.queued=false;
+      state.paused=true;
+      await open('wanted');
+      check(get('.daily-run-status').textContent.includes('等待押镖完成后继续'),'paused explanation');
       let saved, poll, finishRead, blockRead=false;
       const realInterval=window.setInterval;
       window.setInterval=(callback,ms,...args)=>{

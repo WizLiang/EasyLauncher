@@ -187,6 +187,8 @@ class Escort extends NinjaQuiz {
       if (this.phase === 'refresh' && state.refreshes >= this.refreshesBefore) return this.schedule();
       if (this.phase === 'formation') this.formationReady = true;
       if (this.phase === 'receive' && !ongoing) return this.schedule();
+      if (!ongoing && !state.open) return this.completed ? await this.finish(state, epoch) : await this.stop(CLOSED);
+      if (!ongoing && (state.remaining <= 0 || (state.free <= 0 && this.options.afterFree === 'stop'))) return await this.finish(state, epoch);
       if (!this.formationReady && (!ongoing || ongoing.state === RECEIVED)) {
         return await this.request('formation', 'formation', '正在切换押镖出战编队', epoch);
       }
@@ -198,8 +200,6 @@ class Escort extends NinjaQuiz {
         this.retried = false;
         return await this.navigate(ongoing, epoch);
       }
-      if (!state.open) return this.completed ? await this.finish(state, epoch) : await this.stop(CLOSED);
-      if (state.remaining <= 0 || (state.free <= 0 && this.options.afterFree === 'stop')) return await this.finish(state, epoch);
       if (!state.inGuild) return await this.request('enterGuild', 'enteringGuild', '正在进入组织基地接镖', epoch);
       if (!state.panelOpen) return await this.request('openPanel', 'opening', '正在打开押镖面板', epoch, PANEL_TIMEOUT);
 

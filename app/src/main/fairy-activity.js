@@ -77,6 +77,15 @@ class FairyActivity {
     this.active = true; this.request = null; this.nextAction = 'query'; this.failures = 0; this.lastPhase = 0;
     this.schedule(5000);
   }
+  skipWindow(key) {
+    // Drop even a pending signup reply, but keep the listener armed for the next window.
+    this.completed.add(key);
+    if (!this.active || this.eventKey !== key) return;
+    this.epoch++;
+    this.request = null;
+    this.nextAction = 'query';
+    this.schedule(1000);
+  }
   stop() {
     this.priority?.finish('仙界','cancelled');
     this.active = false; this.epoch++; this.request = null; this.nextAction = 'query'; this.failures = 0; this.lastPhase = 0;
@@ -104,7 +113,9 @@ class FairyActivity {
       this.eventKey = window.key; this.request = null; this.nextAction = 'query'; this.failures = 0; this.lastPhase = 0;
       for (const key of this.completed) if (Number(key.split(':')[1]) < now - DAY) this.completed.delete(key);
     }
-    if(this.priority&&!this.priority.claim('仙界',()=>this.active&&epoch===this.epoch&&this.clock.now()<window.end)){
+    if(this.priority&&this.nextAction!=='query'&&!this.request?.submitted&&
+       !this.priority.claim('仙界',()=>this.active&&epoch===this.epoch&&this.clock.now()<window.end&&!this.completed.has(window.key),window.kind,window.key)){
+      this.request=null;this.nextAction='query';
       this.schedule(3000);return;
     }
     const progress = this.progressFor(window.key);

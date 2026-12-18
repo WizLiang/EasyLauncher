@@ -377,3 +377,24 @@ test('stop during in-flight evaluation ignores late response and schedules nothi
   assert.equal(clock.pending().length, 0);
   assert.equal(fairy.completed.size, 0);
 });
+
+test('stopping this fairy window disarms a pending action but continues monitoring the next event',async()=>{
+ const clock=makeClock(Date.parse('2026-12-15T19:30:00+08:00'));
+ const actions=[];
+ const f=new FairyActivity({async sendCommand(_,args){
+  actions.push(parseAction(args.expression).action);
+  return {result:{value:{status:'ok',state:makeState({player:0})}}};
+ }},()=>[1],()=>{},clock);
+ f.allowed=()=>true;
+ f.start();
+ await clock.runNext();
+ assert.equal(f.nextAction,'signup');
+ f.skipWindow(f.eventKey);
+ await clock.runNext();
+ assert.deepEqual(actions,['query']);
+ assert.ok(f.active);
+ assert.ok(clock.pending()[0].at>activityWindow(clock.now()).end);
+ await clock.runNext();
+ assert.deepEqual(actions,['query','query']);
+ f.stop();
+});
