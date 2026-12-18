@@ -417,3 +417,25 @@ test('game-side auto entry reserves the daily boundary even when no signup or en
  assert.equal(claims[0].valid(),false);
  f.stop();
 });
+test('a stop during a delayed fairy admission reports the outstanding request and ignores its late reply',async()=>{
+ const clock=makeClock(Date.parse('2026-12-15T19:42:00+08:00'));
+ const actions=[];
+ let reply;
+ const f=new FairyActivity({async sendCommand(_,args){
+  const {action}=parseAction(args.expression);
+  actions.push(action);
+  if(action==='enter')return new Promise(resolve=>{reply=resolve;});
+  return {result:{value:{status:'ok',state:makeState({phase:2})}}};
+ }},()=>[1],()=>{},clock);
+ f.start();
+ await clock.runNext();
+ await clock.runNext();
+ assert.deepEqual(actions,['query','enter']);
+ assert.equal(f.skipWindow(f.eventKey),true);
+ reply({result:{value:{status:'entered'}}});
+ await new Promise(resolve=>setImmediate(resolve));
+ await clock.runNext();
+ assert.deepEqual(actions,['query','enter']);
+ assert.ok(clock.pending()[0].at>activityWindow(clock.now()).end);
+ f.stop();
+});

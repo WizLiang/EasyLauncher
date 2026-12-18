@@ -245,7 +245,11 @@ class ActivityPriority {
    safe=false;
    try{
     await owner.cleanup;
-    if((owner.queued||q.paused)&&(owner.queued?.epoch??epoch)===q.epoch)safe=await this.waitForVillage(owner,sameRole);
+    if(owner.unconfirmed){
+     q.add(owner.title+'进场请求已发送，结果未确认，请检查战场后重新运行日常','stopped');
+    }else if((owner.queued||q.paused)&&(owner.queued?.epoch??epoch)===q.epoch){
+     safe=await this.waitForVillage(owner,sameRole);
+    }
    }catch{this.c.log?.(owner.title+'停止状态未确认');}
   }
   // Release even when stop() or the final role check fails. Never run two queues.

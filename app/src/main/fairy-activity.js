@@ -80,13 +80,17 @@ class FairyActivity {
   skipWindow(key) {
     // Drop even a pending signup reply, but keep the listener armed for the next window.
     this.completed.add(key);
-    if (!this.active || this.eventKey !== key) return;
+    if (!this.active || this.eventKey !== key) return false;
+    const unconfirmed=this.entering===key;
+    this.entering=null;
     this.epoch++;
     this.request = null;
     this.nextAction = 'query';
     this.schedule(1000);
+    return unconfirmed;
   }
   stop() {
+    this.entering=null;
     this.priority?.finish('仙界','cancelled');
     this.active = false; this.epoch++; this.request = null; this.nextAction = 'query'; this.failures = 0; this.lastPhase = 0;
     if (this.timer !== null) this.clock.clearTimeout(this.timer);
@@ -135,6 +139,7 @@ class FairyActivity {
         // Count every newly dispatched enter attempt once (not on follow-up state polls)
         // so failed, timed-out, or thrown enter attempts cannot bypass MAX_ENTER_ATTEMPTS.
         if (sending === 'enter' && !request.counted) {
+          this.entering=window.key;
           request.counted = true;
           progress.enterAttempts++;
           if (progress.enterAttempts === 1) {
@@ -225,6 +230,7 @@ class FairyActivity {
       // A different owner or a hidden tab may still be busy. Keep checking this window.
       this.request=null;this.nextAction='query';this.schedule(3000);return;
     }
+    this.entering=null;
     this.log('仙界自动参加：' + (window.kind === 'arena' ? '仙界竞技场，' : '仙界战场，') + reason);
     if(!entered)this.priority?.finish('仙界','idle');
     this.completed.add(window.key); this.request = null; this.nextAction = 'query'; this.lastPhase = 0;

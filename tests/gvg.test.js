@@ -256,3 +256,52 @@ test('manual skip of a higher priority war leaves the other eligible event avail
   assert.deepEqual(events.filter(e=>e.action==='enter').map(e=>e.kind),[second]);
  }
 });
+test('stopping an in-flight admission never mistakes the pre-entry village for a safe return',async()=>{
+ const {ActivityPriority}=require('../app/src/main/activity-priority');
+ const {DailyQueue}=require('../app/src/main/daily-queue');
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ for(const queued of [false,true]){
+  const {g,c,step,events}=fixture();
+  const timers=[],waits=[],actions=[];
+  const q=c.dailyQueue=new DailyQueue({wanted:{start(){actions.push('daily');},state(){return {};}}},
+   {now:()=>start,setTimeout:fn=>timers.push(fn),clearTimeout(){}});
+  q.save([{type:'wanted',enabled:true}]);
+  const priority=g.priority=new ActivityPriority(c,{read:async()=>'village'},()=>true,
+   ()=>new Promise(resolve=>waits.push(resolve)));
+  const a=new Activities('',()=>false);
+  a.bindings.set(c,{priority,gvg:g,key:'one'});
+  if(!queued)q.start();
+  await step('pending');
+  await step('ready:1:11');
+  if(queued)q.start();
+  else{
+   await timers.shift()();
+   assert.equal(q.paused,true);
+   waits.shift()();
+  }
+  await tick();
+  assert.equal(priority.owner.ready,true);
+  await step('pending');
+  let reply;
+  const pending=step('ready:1:11',()=>new Promise(resolve=>{reply=resolve;}));
+  await tick();
+  assert.equal(typeof reply,'function');
+  const {timed,epoch}=q.controlState();
+  await a.stop(c,{id:timed.id,epoch,queued,scope:'activity'},assert.fail);
+  waits.shift()();
+  await tick();
+  while(timers.length)await timers.shift()();
+  assert.equal(q.active,false);
+  assert.equal(q.state().queued,false);
+  assert.deepEqual(actions,[]);
+  assert.ok(q.activity.some(x=>x.message.includes('进场请求已发送')));
+  assert.ok(g.history.get('cross:1').unconfirmed);
+  reply('sent');
+  await pending;
+  await step('pending');
+  await step('ready:1:11');
+  assert.equal(events.filter(e=>e.action==='enter').length,1);
+  assert.deepEqual(actions,[]);
+  g.stop();
+ }
+});

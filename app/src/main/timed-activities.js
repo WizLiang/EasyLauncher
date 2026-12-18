@@ -109,7 +109,7 @@ class Activities{
    const stops=this.roles?.[binding.key]?.stops,now=Date.now();
    if(first&&stops?.day===beijingDate(now)&&Array.isArray(stops.rounds)){
     for(const key of stops.rounds)if(typeof key==='string'&&/^(war|cross):[0-9]+$/.test(key))
-     binding.gvg.skipRound(key,windowAt(now).day);
+     binding.gvg.skipRound(key,windowAt(now).day,Array.isArray(stops.pendingRounds)&&stops.pendingRounds.includes(key));
    }
   }
   if(binding.gvg)binding.gvg.priority=binding.priority;
@@ -145,6 +145,7 @@ class Activities{
   case '押镖': stops.escortUntil=owner.slot;break;
   case '仙界': stops.fairy=owner.slot;break;
   case '忍战':
+   if(owner.unconfirmed)stops.pendingRounds=[...new Set([...(Array.isArray(stops.pendingRounds)?stops.pendingRounds:[]),owner.slot])];
    stops.rounds=[...new Set([...(Array.isArray(stops.rounds)?stops.rounds:[]),owner.slot])];
    break;
   default:return;
@@ -164,6 +165,7 @@ class Activities{
   if(!b?.priority)throw Error('角色状态已变化，请重新打开面板');
   return b.priority.stopControl(request,async owner=>{
    if(this.bindings.get(controller)!==b)return;
+   if(owner.label==='忍战')owner.unconfirmed=b.gvg?.skipRound(owner.slot);
    this.rememberStop(b,owner,controller);
    switch(owner.label){
    case '押镖':
@@ -173,11 +175,8 @@ class Activities{
     }
     if(owner.escortStarted)await controller.escort.stop('已手动停止自动押镖，请核对已接任务');
     break;
-   case '忍战':
-    b.gvg?.skipRound(owner.slot);
-    break;
    case '仙界':
-    controller.fairyActivity.skipWindow(owner.slot);
+    owner.unconfirmed=controller.fairyActivity.skipWindow(owner.slot);
     break;
    case '组织通灵兽':
     for(const other of this.bindings.values())if(other.key===b.key){

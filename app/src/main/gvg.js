@@ -29,13 +29,17 @@ class Gvg {
     this.bossBusy=bossBusy;
     this.schedule(3000);
   }
-  skipRound(key,day=this.day) {
+  skipRound(key,day=this.day,pending=false) {
     const [kind,round]=key.split(':');
+    // Stopping the listener cannot retract a Flash command already in flight.
+    const previous=this.history.get(key);
+    const unconfirmed=pending||!!(previous&&previous.day===day&&(previous.unconfirmed||(!previous.message&&previous.count>0)));
     const message=(kind==='cross'?'跨服忍战':'忍界大战')+'第 '+round+' 轮已手动停止';
-    this.history.set(key,{kind,round,day,message,stopped:true});
+    this.history.set(key,{kind,round,day,message,stopped:true,unconfirmed});
     this.attempt=null;
     this.lateEntry=null;
     this.message=message;
+    return unconfirmed;
   }
   stop() {
     this.priority?.finish('忍战','cancelled');
@@ -144,6 +148,12 @@ class Gvg {
       }
       const [,round,war,cross]=ready;
       if(this.lateEntry?.round!==round)this.lateEntry=null;
+      // A delayed entry for either battlefield must not race the other one.
+      if(['war','cross'].some(kind=>this.history.get(kind+':'+round)?.unconfirmed)){
+        this.priority?.finish('忍战','unknown');
+        this.message='本轮已手动停止，进场结果未确认，请检查战场';
+        return;
+      }
       const order=this.priority?.order||['autoCross','autoWar'];
       const candidates=order.filter(k=>(k==='autoCross'&&w.mode!=='war'&&cross==='1')||
         (k==='autoWar'&&w.mode!=='cross'&&war==='1'));

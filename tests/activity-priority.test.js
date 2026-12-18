@@ -767,3 +767,18 @@ test('a reconnected fairy participant holds the daily boundary until a confirmed
   fairy.stop();
  }
 });
+test('completed quota refresh retries transient failures twice without another dispatch',async()=>{
+ const {q,c,priority,ui}=fixture();
+ q.profile={key:'a',store:{hasCompleted:()=>true}};
+ const b={priority,key:'a',value:escortSettings({autoEscort:true}),escortReserved:assert.fail,recordEscort:assert.fail};
+ const checks=['busy','unknown','busy','unknown','empty'];
+ ui.checkEscort=async()=>checks.shift();
+ for(let i=0;i<5;i++)await runEscort(c,b,()=>true,()=>hour(12));
+ assert.equal(b.escortStatus,'今日已完成');
+ assert.equal(checks.length,2);
+ for(let i=0;i<5;i++)await runEscort(c,b,()=>true,()=>hour(18));
+ assert.equal(b.escortStatus,'今日已完成，剩余 0/3');
+ assert.equal(b.quotaReads,2);
+ assert.equal(checks.length,0);
+ assert.ok(!priority.owner);
+});

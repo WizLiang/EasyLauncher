@@ -51,19 +51,21 @@ async function runEscort(c,b,valid,now=Date.now){
  if(b.escortDay!==day){b.escortDay=day;b.escortStatus='';b.escortCompleted='';b.lastCheck='';}
  const current=()=>valid()&&now()<window.end&&q.profile===profile&&b.escortStoppedUntil!==window.end;
  if(done()){
-  // A previous launch may have finished the task. Refresh the displayed count once,
-  // but never repeat a completed dispatch, even if a different plan is now active.
+  // A previous launch may have finished the task. Retry transient read failures
+  // at most twice per window. Never dispatch a completed escort again.
+  if(b.quotaWindow!==window.end){b.quotaWindow=window.end;b.quotaReads=0;}
   b.escortStatus=b.escortCompleted||'今日已完成';
-  if(!b.escortCompleted&&b.priority.ui.checkEscort&&b.priority.live()&&current()){
+  if(!b.escortCompleted&&b.quotaReads<3&&b.priority.ui.checkEscort&&b.priority.live()&&current()){
+   b.quotaReads++;
    const check=()=>current()&&b.priority.live()&&done();
    const state=await b.priority.ui.checkEscort(check);
    if(check()){
     const n=state==='empty'?'0':/^(?:free|coins):([1-3])$/.exec(state)?.[1];
     if(n!==undefined){
      b.escortStatus+='，剩余 '+n+'/3';
+     b.escortCompleted=b.escortStatus;
      c.log?.('押镖：'+b.escortStatus);
     }
-    b.escortCompleted=b.escortStatus;
    }
   }
   return;
@@ -147,7 +149,8 @@ async function runEscort(c,b,valid,now=Date.now){
   store.markCompleted(key,day,item);
   store.markCompleted(key,day,{type:'escort',options:{}});
   const count=Number.isInteger(remaining)&&remaining>=0&&remaining<=3?'，剩余 '+remaining+'/3':'';
-  b.escortStatus=b.escortCompleted='今日已完成'+count;
+  b.escortStatus='今日已完成'+count;
+  if(count)b.escortCompleted=b.escortStatus;
   report(reason+count);
   return true;
  },{key:'autoEscort',slot:window.end,confirm});
