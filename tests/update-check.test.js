@@ -88,3 +88,20 @@ test('the 1.5.0 notice points old clients to the new update entry before the ins
   }
   assert.equal(releaseDetails(payload,'1.5.0'), null);
 });
+
+test('the 1.5.2 notice shows only the short update summary on earlier clients', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const {releaseDetails} = require('../app/src/main/update-check');
+  const body = fs.readFileSync(path.join(__dirname,'../docs/releases/v1.5.2.md'),'utf8');
+  const payload = JSON.stringify({tag_name:'v1.5.2', body});
+  for (const version of ['1.4.7','1.5.0','1.5.1']) {
+    const {latest,notes} = releaseDetails(payload,version);
+    assert.equal(latest,'1.5.2');
+    assert.ok(notes.split('\n')[0].includes('CommunityUpdate\\Update.cmd'));
+    assert.ok(notes.includes('押镖'));
+    assert.doesNotMatch(notes,/##|https?:\/\/|Portable\.zip/);
+    assert.ok(notes.length < 2000);
+  }
+  assert.equal(releaseDetails(payload,'1.5.2'), null);
+});
