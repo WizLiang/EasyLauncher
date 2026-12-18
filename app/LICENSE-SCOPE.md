@@ -14,7 +14,7 @@ Copyright (c) 2026 WizLiang · [EasyLauncher Community](https://github.com/WizLi
 
 ## 怎样获取源码
 
-在 [GitHub Releases](https://github.com/WizLiang/EasyLauncher/releases) 选择与启动器版本一致的标签，下载 **Source code (zip)** 即可免费取得对应源码。版本号见首页下方或应用包内的 `package.json`。例如，v1.5.1 的源码见 [v1.5.1 源码 ZIP](https://github.com/WizLiang/EasyLauncher/archive/refs/tags/v1.5.1.zip)。
+在 [GitHub Releases](https://github.com/WizLiang/EasyLauncher/releases) 选择与启动器版本一致的标签，下载 **Source code (zip)** 即可免费取得对应源码。版本号见首页下方或应用包内的 `package.json`。本版可直接下载 [v1.5.2 源码 ZIP](https://github.com/WizLiang/EasyLauncher/archive/refs/tags/v1.5.2.zip)。
 
 ## 如何复用
 
