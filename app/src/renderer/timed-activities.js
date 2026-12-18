@@ -178,7 +178,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
    }
   }
   function display(k,label,start,enabled,live,finished=false){
-   const remaining=start>now?countdown(start-now):'';
+   const remaining=!finished&&start>now?countdown(start-now):'';
    rows[k].querySelector('[data-timing]').textContent=dirty.has(k)?'':label;
    rows[k].querySelector('[data-state]').textContent=dirty.has(k)?'待保存':k==='fox'?(remaining?'手动 · '+remaining:live):
     !enabled?'未开启':remaining?remaining:live;
@@ -186,7 +186,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
    if(enabled)upcoming.push({k,start,remaining,live,finished});
   }
   const escort=data.escort;
-  display('autoEscort','每天 11:00 / 18:00',escort?.start||now,value.autoEscort,escort?.status||'检查中');
+  display('autoEscort','每天 11:00 / 18:00',escort?.start||now,value.autoEscort,escort?.status||'检查中',!!escort?.finished);
   rows.autoEscort.querySelector('[data-escort]').textContent=escort?.status||'';
   for(const k of ['arena','battlefield']){
    const w=data.windows[k];

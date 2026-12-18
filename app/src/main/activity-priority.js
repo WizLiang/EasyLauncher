@@ -58,8 +58,10 @@ class ActivityPriority {
  async prepare(valid,owner){
   const clicked=new Set();
   for(let i=0;i<24&&valid();i++){
+   if(owner.outcome==='entered')return true;
    const scene=await this.ui.read();
    if(!valid())break;
+   if(owner.outcome==='entered')return true;
    if(owner.scene!==scene){
     owner.scene=scene;
     const hint={busy:'等待战斗、组队或切图结束',unknown:'等待 Flash 场景就绪',blocked:'等待游戏界面就绪',trust:'等待退出托管',spring:'等待退出温泉',home:'等待返回木叶'};
@@ -102,17 +104,30 @@ class ActivityPriority {
    const deadline=Date.now()+(label==='忍战'?180000:35*60000);
    while(alive()&&valid()&&owner.outcome===undefined&&Date.now()<deadline)await this.sleep();
    owner.ready=false;
-   if(owner.outcome==='entered'){
-    // Never close a battle panel or infer a personal settlement from another field.
-    while(alive()){
-     if(this.live()&&await this.ui.read()==='village')return true;
-     await this.sleep();
-    }
-    return false;
-   }
+   if(owner.outcome==='entered')return this.untilVillage(alive);
    return owner.outcome==='idle';
   },{key,slot}).catch(()=>this.c.log?.(label+'调度异常，请检查当前场景'));
   return false;
+ }
+ async untilVillage(alive){
+  // Never close a battle panel or infer a personal settlement from another field.
+  while(alive()){
+   if(this.live()&&await this.ui.read()==='village')return alive()&&this.live();
+   await this.sleep();
+  }
+  return false;
+ }
+ observeEntry(label,key,slot){
+  // An existing map is not an offer to enter. Reserve the boundary synchronously,
+  // without opening an activity, clicking through dialogs or waiting for ranking.
+  if(!this.owner){
+   this.run(label,()=>true,alive=>this.untilVillage(alive),{key,slot,entered:true})
+    .catch(()=>this.c.log?.(label+'进场状态未确认，请检查游戏场景'));
+  }
+  const owner=this.owner;
+  if(!owner||owner.label!==label||owner.key!==key||owner.slot!==slot||owner.manualStop)return false;
+  this.finish(label,'entered');
+  return owner.outcome==='entered';
  }
  finish(label,outcome){
   if(this.owner?.label===label&&outcome==='cancelled'&&!this.owner.manualStop)this.owner.cancelled=true;
@@ -144,22 +159,26 @@ class ActivityPriority {
   }
   this.pending.clear();
  }
- async run(label,valid,work,{restore=true,key,slot,confirm}={}){
+ async run(label,valid,work,{restore=true,key,slot,confirm,entered=false}={}){
   const q=this.q,before=q.epoch,bound=q.profile,running=q.active;
-  if(key&&this.order&&(!this.order.includes(key)||this.owner||!await this.offer(key,valid)))return false;
+  if(!entered&&key&&this.order&&(!this.order.includes(key)||this.owner||!await this.offer(key,valid)))return false;
   // A daily start during the collection window waits at next(). A stop invalidates the offer.
   if(q.profile!==bound||(q.epoch!==before&&(running||!q.active||q.epoch!==before+1))||
      this.owner||this.closed||!valid()||!this.live()||q.stopping)return false;
   this.lastWait='';
   const title=titles[key]||label;
-  const owner=this.owner={label,key,slot,title,waiting:!!q.active,
+  const owner=this.owner={label,key,slot,title,waiting:!!q.active,outcome:entered?'entered':undefined,
    id:label==='退出托管'?null:randomBytes(12).toString('hex')};
   const epoch=q.epoch,profile=q.profile;
   const wasRunning=q.active;
   const sameRole=()=>!owner.cancelled&&this.foreground()&&!this.closed&&this.owner===owner&&q.profile===profile&&this.c.hasAuthenticatedPlayer();
   const alive=()=>!owner.manualStop&&sameRole();
-  const ready=()=>alive()&&valid()&&this.live()&&(epoch===q.epoch||owner.dailyStopped)&&!q.stopping;
-  const canResume=async()=>alive()&&this.live()&&['ready','village'].includes(await this.ui.read())&&alive()&&this.live();
+  const ready=()=>alive()&&(owner.outcome==='entered'||valid())&&this.live()&&(epoch===q.epoch||owner.dailyStopped)&&!q.stopping;
+  const resumableScene=async()=>{
+   if(!alive()||!this.live())return null;
+   const scene=await this.ui.read();
+   return ['ready','village'].includes(scene)&&alive()&&this.live()?scene:null;
+  };
   // A skipped or failed admission has not established that the daily queue can run.
   let safe=false;
   try{
@@ -167,7 +186,7 @@ class ActivityPriority {
    if(owner.dailyStopped&&q.stopping)await q.stopWork;
    if(!ready()||(wasRunning&&!q.active&&!owner.dailyStopped)||
       (wasRunning&&confirm&&(!await confirm(ready)||!ready()))){
-    if(q.paused||owner.queued)safe=await canResume();
+    if(q.paused||owner.queued)safe=!!await resumableScene();
     return false;
    }
    owner.waiting=false;
@@ -190,15 +209,17 @@ class ActivityPriority {
    safe=await work(alive)&&alive();
    if(owner.id&&safe)q.add(title+'已结束','success');
    else if(owner.id&&!owner.manualStop&&sameRole())q.add(title+'未确认完成，请检查游戏状态','stopped');
-   if(safe&&(wasRunning||owner.queued)){
-    safe=false; // A rejected scene read must never preserve the successful work result.
-    safe=await canResume();
-   }
-   if(restore&&safe&&!owner.queued&&owner.restore&&alive()&&epoch===q.epoch&&!q.active&&!q.stopping&&this.live()&&
-      await this.ui.read()==='village'&&alive()&&!owner.queued&&epoch===q.epoch&&this.live()){
-    owner.restoring=true;
-    q.add('限时活动结束，正在恢复托管');
-    await this.c.trusteeship.start();
+   const restoreTrust=()=>restore&&owner.restore&&!owner.queued&&epoch===q.epoch&&!q.active&&!q.stopping;
+   if(safe&&(wasRunning||owner.queued||restoreTrust())){
+    // A daily start can arrive while the final map read for trusteeship is in flight.
+    safe=false;
+    const scene=await resumableScene();
+    safe=!!scene;
+    if(scene==='village'&&restoreTrust()&&alive()&&this.live()){
+     owner.restoring=true;
+     q.add('限时活动结束，正在恢复托管');
+     await this.c.trusteeship.start();
+    }
    }
    return safe;
   }finally{

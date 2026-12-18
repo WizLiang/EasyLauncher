@@ -6,7 +6,7 @@ const {atomicWrite}=require('./settings');
 const {activityWindow}=require('./fairy-activity');
 const {Gvg,windowAt}=require('./gvg');
 const {ActivityPriority}=require('./activity-priority');
-const {escortSettings,legacyEscort,watchEscort,escortWindow}=require('./timed-escort');
+const {escortSettings,legacyEscort,watchEscort,escortState}=require('./timed-escort');
 const beijingDate=now=>new Date(now+28800000).toISOString().slice(0,10);
 const defaultOrder=['autoEscort','battlefield','arena','autoWar','autoCross','beast','fox'];
 function validate(value){
@@ -167,8 +167,10 @@ class Activities{
    this.rememberStop(b,owner,controller);
    switch(owner.label){
    case '押镖':
-    b.escortStoppedUntil=owner.slot;
-    b.escortStatus='已手动停止，本时段不再自动押镖';
+    for(const other of this.bindings.values())if(other.key===b.key){
+     other.escortStoppedUntil=owner.slot;
+     other.escortStatus='已手动停止，本时段不再自动押镖';
+    }
     if(owner.escortStarted)await controller.escort.stop('已手动停止自动押镖，请核对已接任务');
     break;
    case '忍战':
@@ -178,8 +180,10 @@ class Activities{
     controller.fairyActivity.skipWindow(owner.slot);
     break;
    case '组织通灵兽':
-    b.captureStopped=beijingDate(Date.now());
-    b.captureStatus='已手动停止，今天不再自动抓捕';
+    for(const other of this.bindings.values())if(other.key===b.key){
+     other.captureStopped=beijingDate(Date.now());
+     other.captureStatus='已手动停止，今天不再自动抓捕';
+    }
     cancelRoundJob();
     break;
    case '九尾':
@@ -217,10 +221,10 @@ class Activities{
    const w=activityWindow(now,kind);
    windows[kind]={start:w.start,end:w.end,finished:controller.fairyActivity.completed.has(w.key)};
   }
-  const escortStatus=binding.escortDay===controller.dailyQueue?.day?.()?binding.escortStatus:'';
+  const escort=escortState(controller.dailyQueue,binding,now);
   const captureStatus=binding.captureStopped===beijingDate(now)?'已手动停止，今天不再自动抓捕':
    this.roles[key]?.captureDate===beijingDate(now)?'今日已启动，不再自动重试':binding.captureStatus;
-  return {token:binding.token,value,control:controller.dailyQueue?.controlState?.(),windows,escort:{...escortWindow(now),status:escortStatus},captureStatus,gvg:binding.gvg?.message||'自动进场未开启'};
+  return {token:binding.token,value,control:controller.dailyQueue?.controlState?.(),windows,escort,captureStatus,gvg:binding.gvg?.message||'自动进场未开启'};
  }
 }
 module.exports={Activities,validate};

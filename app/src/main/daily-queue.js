@@ -317,7 +317,10 @@ class DailyQueue {
       }else this.results[current.type]='stopped';
       await service.stop();
      }
-    }else if(!this.priority?.owner&&this.services.trusteeship)await this.services.trusteeship.stop();
+    }else if((!this.priority?.owner||this.priority.owner.waiting)&&this.services.trusteeship){
+     // Until the daily boundary is handed off, the pending trust start still belongs to this queue.
+     await this.services.trusteeship.stop();
+    }
    }
    finally{this.stopping=false;this.summary=reason;this.add(reason,'stopped');}
    return this.state();

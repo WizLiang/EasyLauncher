@@ -229,7 +229,8 @@
         return realInterval(callback,ms,...args);
       };
       const w={start:Date.now()+60000,end:Date.now()+120000};
-      const activity={token:'one',windows:{arena:w,battlefield:w},value:{arena:false,battlefield:true,war:'',cross:'',beast:'',fox:''}};
+      const activity={token:'one',windows:{arena:w,battlefield:w},escort:{start:w.start,finished:true,status:'今日已完成'},
+        value:{autoEscort:true,arena:false,battlefield:true,war:'',cross:'',beast:'',fox:''}};
       panel.open({activitiesOnly:true,guestId:1,invoke:async(channel,id,value)=>{
         if(channel==='activity-round'){saved={id,...value};return;}
         check(channel==='timed-activities' && id===1,'isolated activity channel');
@@ -241,6 +242,7 @@
       await tick();
       check(get('.timed-only') && !get('.daily-monitor').getClientRects().length && get('[name=battlefield]').checked,'activities without daily');
       check(get('.activity-view').textContent.includes('待实服验证'),'fox test status');
+      check(get('[data-activity=autoEscort] [data-state]').textContent==='今日已完成','completed escort takes precedence over an evening countdown');
       window.setInterval=realInterval;
       check(!document.querySelector('[data-round=native],[name=beastCount]'),'no recordings or manual quotas');
       check(get('.activity-view p[role=status]').textContent==='','loading status cleared');

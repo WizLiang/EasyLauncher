@@ -23,12 +23,31 @@ function legacyEscort(profile){
  catch{return;}
 }
 
+function escortItem(value){
+ return {type:'escort',options:{formation:value.escortFormation,afterFree:value.escortAfterFree}};
+}
+function completed(profile,day,item){
+ const {store,key}=profile;
+ return store.hasCompleted(key,day,item)||store.hasCompleted(key,day,{type:'escort',options:{}});
+}
+// Between windows, use today's per-role record. A completed run is not proof
+// that zero attempts remain (the player may have selected free attempts only).
+function escortState(q,b,now){
+ const window=escortWindow(now),day=q?.day?.(),profile=q?.profile;
+ if(!b.value?.autoEscort||day===undefined||!profile||profile.key!==b.key)return {...window,status:'',finished:false};
+ const done=completed(profile,day,escortItem(b.value)),same=b.escortDay===day;
+ const empty=b.exhaustedDay===day;
+ const status=empty?'今日押镖次数已用完（0/3）':
+  done?(same&&b.escortCompleted||'今日已完成'):same&&window.active?b.escortStatus:'';
+ return {...window,status,finished:!!(done||empty)};
+}
+
 async function runEscort(c,b,valid,now=Date.now){
  const q=c.dailyQueue,profile=q.profile,window=escortWindow(now());
  if(!profile||profile.key!==b.key||!window.active||!valid())return;
  const day=q.day(),{store,key}=profile;
- const item={type:'escort',options:{formation:b.value.escortFormation,afterFree:b.value.escortAfterFree}};
- const done=()=>store.hasCompleted(key,day,item)||store.hasCompleted(key,day,{type:'escort',options:{}});
+ const item=escortItem(b.value);
+ const done=()=>completed(profile,day,item);
  if(b.escortDay!==day){b.escortDay=day;b.escortStatus='';b.escortCompleted='';b.lastCheck='';}
  const current=()=>valid()&&now()<window.end&&q.profile===profile&&b.escortStoppedUntil!==window.end;
  if(done()){
@@ -154,4 +173,4 @@ function watchEscort(c,b,current,clock={now:Date.now,setTimeout,clearTimeout}){
  const now=clock.now(),window=escortWindow(now);
  b.escortTimer=clock.setTimeout(tick,window.active?3000:Math.min(3000,window.start-now));
 }
-module.exports={escortWindow,escortSettings,legacyEscort,runEscort,watchEscort};
+module.exports={escortWindow,escortState,escortSettings,legacyEscort,runEscort,watchEscort};

@@ -153,7 +153,7 @@ class FairyActivity {
       }
       if (result?.status === 'pending' && ++request.polls < 30) { this.schedule(500); return; }
       this.request = null; this.nextAction = 'query';
-      if (result?.status === 'entered') return this.finish(window, '已确认进入，停止本场检查');
+      if (result?.status === 'entered') return this.finish(window, '已确认进入，停止本场检查',true);
       if (result?.status !== 'ok') return this.retry(window);
       if (request.action !== 'query') {
         if (request.action === 'signup') {
@@ -180,7 +180,7 @@ class FairyActivity {
       this.lastPhase = state.phase;
       if (state.phase === 1 && state.player === 1 && state.auto) progress.autoArmed = true;
       const action = decide(window, state, this.clock.now());
-      if (action === 'done') return this.finish(window, state.entered ? '已确认进入，停止本场检查' : '本场已不允许参加，停止检查');
+      if (action === 'done') return this.finish(window, state.entered ? '已确认进入，停止本场检查' : '本场已不允许参加，停止检查',state.entered);
       if (state.phase === 2 && progress.enterAttempts >= MAX_ENTER_ATTEMPTS) {
         return this.finish(window, '已补试进入 ' + MAX_ENTER_ATTEMPTS + ' 次仍未确认进场，停止本场自动重试，请手动检查');
       }
@@ -220,9 +220,13 @@ class FairyActivity {
     }
     this.schedule(Math.min(backoff, Math.max(1000, window.end - now)));
   }
-  finish(window, reason) {
+  finish(window, reason, entered=false) {
+    if(entered&&this.priority&&!this.priority.observeEntry('仙界',window.kind,window.key)){
+      // A different owner or a hidden tab may still be busy. Keep checking this window.
+      this.request=null;this.nextAction='query';this.schedule(3000);return;
+    }
     this.log('仙界自动参加：' + (window.kind === 'arena' ? '仙界竞技场，' : '仙界战场，') + reason);
-    this.priority?.finish('仙界',reason.includes('已确认进入')?'entered':'idle');
+    if(!entered)this.priority?.finish('仙界','idle');
     this.completed.add(window.key); this.request = null; this.nextAction = 'query'; this.lastPhase = 0;
     this.schedule(activityWindow(window.end).start - this.clock.now() + 1500);
   }

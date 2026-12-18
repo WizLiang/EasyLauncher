@@ -638,3 +638,132 @@ test('manual stops survive a save and restart, expire and stay isolated by chara
  assert.equal(next.escortStoppedUntil,undefined);
  assert.ok(!c.fairyActivity.completed.has(fairyKey));
 });
+test('between windows the completed role shows the daily result, never an inferred quota or another role’s record',()=>{
+ const {escortState}=require('../app/src/main/timed-escort');
+ let now=hour(15);
+ const b={key:'a',value:escortSettings({autoEscort:true})};
+ const today=Math.floor((hour(12)+28800000)/86400000);
+ const q={day:()=>Math.floor((now+28800000)/86400000),profile:{key:'a',store:{
+  hasCompleted:(k,d,item)=>k==='a'&&d===today&&item.type==='escort'&&!Object.keys(item.options).length
+ }}};
+ const result=()=>escortState(q,b,now);
+ assert.equal(result().start,hour(18));
+ assert.equal(result().active,false);
+ assert.equal(result().finished,true);
+ assert.equal(result().status,'今日已完成');
+ b.escortDay=today;
+ b.escortCompleted='今日已完成，剩余 2/3';
+ assert.equal(result().status,b.escortCompleted);
+ q.profile.key='other';
+ assert.equal(result().finished,false);
+ assert.equal(result().status,'');
+ q.profile.key='a';
+ now+=86400000;
+ assert.equal(result().finished,false);
+ assert.equal(result().status,'');
+ b.exhaustedDay=q.day();
+ assert.match(result().status,/0\/3/);
+ assert.equal(result().finished,true);
+});
+test('a daily start during the final trust check wins only with a verified scene',async()=>{
+ for(const scene of ['unknown','error','village']){
+  const {q,log,tasks,priority,ui}=fixture();
+  const run=priority.run('押镖',()=>true,async()=>{
+   priority.owner.restore=true;
+   ui.read=async()=>{
+    assert.ok(q.start().queued);
+    if(scene==='error')throw Error('lost frame');
+    return scene;
+   };
+   return true;
+  });
+  if(scene==='error')await assert.rejects(run,/lost frame/);
+  else await run;
+  while(tasks.length)await tasks.shift()();
+  assert.deepEqual(log,scene==='village'?['wanted','survival']:[]);
+  assert.equal(priority.owner,null);
+ }
+});
+test('stop all while the timed activity waits for the daily trust handoff cancels that handoff once',async()=>{
+ const {q,c,priority,log}=fixture();
+ const trust=q.services.trusteeship={active:true,state(){return {active:this.active};},
+  async stop(){this.active=false;log.push('stop');}};
+ q.active=true;q.trustAfter=true;q.didRun=true;q.runItems=[];q.index=0;
+ const a=new Activities('',()=>false);
+ a.bindings.set(c,{priority});
+ priority.sleep=async()=>{
+  assert.equal(priority.owner.waiting,true);
+  await a.stop(c,stopPayload(q,'all'),()=>log.push('cancel'));
+ };
+ await priority.run('九尾',()=>true,assert.fail);
+ assert.deepEqual(log,['cancel','stop']);
+ assert.equal(trust.active,false);
+ assert.equal(q.active,false);
+ assert.equal(priority.owner,null);
+});
+test('stopping before reservation also suppresses a second live tab of the same role',async()=>{
+ const a=new Activities('',()=>false);
+ const tabs=['a','a','b'].map(key=>{
+  const {c,priority,q,ui}=fixture();
+  q.profile={key,store:{readProfile:()=>q.profileData,hasCompleted:()=>false}};
+  const b={key,priority,value:escortSettings({autoEscort:true}),escortReserved:()=>false,recordEscort:assert.fail};
+  a.bindings.set(c,b);
+  return {c,q,priority,b,ui};
+ });
+ const [first,second,other]=tabs;
+ first.q.active=true;
+ first.priority.sleep=async()=>{
+  await a.stop(first.c,stopPayload(first.q,'all'),assert.fail);
+ };
+ await first.priority.run('押镖',()=>true,assert.fail,{slot:hour(14)});
+ assert.equal(other.b.escortStoppedUntil,undefined);
+ const checks=[];
+ second.ui.checkEscort=async()=>{checks.push('query');return 'closed';};
+ await runEscort(second.c,second.b,()=>true,()=>hour(12));
+ assert.deepEqual(checks,[]);
+ assert.match(second.b.escortStatus,/手动停止/);
+ await runEscort(second.c,second.b,()=>true,()=>hour(18));
+ assert.deepEqual(checks,['query']);
+});
+test('a reconnected fairy participant holds the daily boundary until a confirmed return without issuing game actions',async()=>{
+ const {FairyActivity}=require('../app/src/main/fairy-activity');
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ for(const reply of [{status:'entered'},{status:'ok',state:{phase:2,player:1,camp:1,auto:true,entered:true,
+  now:1100,open:1090,enterEnd:1500,reconnectTimes:0,busy:true,signupPresent:false,reconnectTooLate:false}}]){
+  const {q,ui,priority,log,tasks}=fixture();
+  const clock={now:()=>Date.parse('2026-12-15T19:42:00+08:00'),setTimeout(){},clearTimeout(){}};
+  const actions=[];
+  const fairy=new FairyActivity({async sendCommand(_,args){
+   actions.push(args.expression.match(/"battlefield","([^"]+)"/)[1]);
+   return {result:{value:reply}};
+  }},()=>[1],()=>{},clock);
+  priority.order=['battlefield'];
+  fairy.priority=priority;
+  fairy.start();
+  q.start();
+  await tasks.shift()();
+  let scene='busy';
+  const waits=[];
+  ui.read=async()=>scene;
+  ui.click=assert.fail;
+  priority.sleep=()=>new Promise(resolve=>waits.push(resolve));
+  await fairy.tick();
+  assert.equal(priority.owner?.key,'battlefield');
+  assert.equal(priority.pending.size,0);
+  assert.equal(fairy.completed.has(fairy.eventKey),true);
+  await tasks.shift()();
+  assert.equal(q.paused,true);
+  waits.shift()();
+  await tick();
+  await tasks.shift()();
+  assert.deepEqual(log,['wanted']);
+  assert.deepEqual(actions,['query']);
+  scene='village';
+  waits.shift()();
+  await tick();
+  assert.equal(priority.owner,null);
+  while(tasks.length)await tasks.shift()();
+  assert.deepEqual(log,['wanted','survival']);
+  fairy.stop();
+ }
+});
