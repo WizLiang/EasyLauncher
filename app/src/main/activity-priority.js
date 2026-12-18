@@ -66,7 +66,11 @@ class ActivityPriority {
     this.lastWait=hint[scene]||'';
     if(this.lastWait)this.c.log?.(owner.label+'：'+this.lastWait);
    }
-   if(scene==='unknown'||scene==='blocked'||(scene==='busy'&&owner.label==='押镖'))return false;
+   if(scene==='unknown'||scene==='blocked'||(scene==='busy'&&owner.label==='押镖')){
+    if(i>=2)return false;
+    await this.sleep();
+    continue;
+   }
    if(scene==='ready'||scene==='village')return true;
    if(scene==='escort')return owner.label==='押镖'&&await this.ui.checkEscort?.(valid)==='ongoing'&&valid();
    // Transport can be disabled inside the event map. Only the matching
@@ -76,7 +80,7 @@ class ActivityPriority {
     const before={exit:'home',leave:'spring',stop:'trust'}[scene];
     if(before&&!clicked.has(before))return false;
     if(await this.ui.click(scene,valid)){
-     clicked.add(scene);owner.acted=true;
+     clicked.add(scene);
      if(scene==='trust'){owner.restore=true;this.q.add('限时活动优先，正在退出托管');}
     }
    }
@@ -167,15 +171,11 @@ class ActivityPriority {
    const trust=q.services.trusteeship;
    if(Object.values(q.services).some(s=>s!==trust&&(s.active||s.stopCount)))return false;
    if(trust?.active){
-    owner.acted=true;
     await trust.stop('限时活动优先，暂停进入托管');
     owner.restore=true;
    }
    if(trust?.stopCount||!ready())return false;
-   if(!await this.prepare(ready,owner)||!ready()){
-    safe=!owner.queued&&!owner.acted&&ready()&&['busy','blocked','unknown'].includes(owner.scene);
-    return false;
-   }
+   if(!await this.prepare(ready,owner)||!ready())return false;
    if(owner.id)q.add('开始执行'+title,'running');
    safe=await work(alive)&&alive();
    if(owner.id&&safe)q.add(title+'已结束','success');

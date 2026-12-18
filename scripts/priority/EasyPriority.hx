@@ -122,6 +122,7 @@ import flash.system.ApplicationDomain;
   var visited=0;
   var spring=false,trust=false,leave=false,exit=false,stop=false;
   var ok:DisplayObject=null,close:DisplayObject=null,quit:DisplayObject=null;
+  var multipleOk=false;
   var stage=root.stage;
   while(todo.length>0 && visited++<16000) {
    var node=todo.pop();
@@ -144,7 +145,7 @@ import flash.system.ApplicationDomain;
     var text:String=field.text;
     if(x>0.2 && x<0.8 && y>0.25 && y<0.7) {
      if(text.indexOf("离开温泉")>=0 && text.indexOf("是否")>=0) leave=true;
-     if(text=="确定" && x<0.5) ok=node;
+     if(text=="确定" && x<0.5) { if(ok!=null) multipleOk=true; ok=node; }
      if(text.indexOf("是否要离开家园")>=0) exit=true;
      if(text=="是否退出托管？" || text=="是否要退出托管？") stop=true;
     }
@@ -155,12 +156,18 @@ import flash.system.ApplicationDomain;
    var parent:DisplayObjectContainer=untyped __as__(node,DisplayObjectContainer);
    if(parent!=null) for(i in 0...parent.numChildren) todo.push(parent.getChildAt(i));
   }
+  button=null;
   if(todo.length>0) return "blocked";
-  button=(stop||leave||exit)?ok:trust?quit:spring?close:null;
-  if(stop) return "stop";
-  if(trust) return "trust";
-  if(home) return leave?"leave":exit?"exit":spring?"spring":"home";
-  return "ready";
+  // A confirmation can cover the hosting controls. Pair the target with exactly one prompt.
+  if(stop||leave||exit) {
+   if(multipleOk || ok==null || (stop && (leave||exit)) || (leave && exit) ||
+      (!home && (leave||exit))) return "blocked";
+   button=ok;
+   return stop?"stop":leave?"leave":"exit";
+  }
+  if(trust) {button=quit;return "trust";}
+  if(home && spring) {button=close;return "spring";}
+  return home?"home":"ready";
  }
 
  static function run():String {
@@ -180,7 +187,8 @@ import flash.system.ApplicationDomain;
    if(boxes.isShowingByName(names.GVG_VIEW)) return "busy";
    var layer=lookup("com.tencent.morefun.naruto.plugin.ui.layer.LayerManager");
    var state=inspect(layer.singleton.stage,name.indexOf("家园")==0);
-   if(state!="stop" && hosting(app))return "trust";
+   if(state=="blocked" || state=="stop" || state=="leave" || state=="exit") return state;
+   if(state!="trust" && hosting(app)) {button=null;return "trust";}
    if(state!="ready")return state;
    if(!self.state.getFlagByName("ACTION_CAN_CHANGE_SCENE") || !self.state.getFlagByName("ACTION_CAN_TRANSPORT"))return "busy";
    return name.indexOf("木叶村")==0?"village":"ready";

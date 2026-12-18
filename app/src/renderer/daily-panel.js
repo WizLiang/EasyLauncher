@@ -185,6 +185,10 @@ window.EasyDailyPanel=(()=>{
    if(bottom)feed.scrollTop=feed.scrollHeight;
   }
   function apply(next){
+   if(activitiesOnly){
+    const {timed,epoch,active,queued,paused,stopping}=next;
+    next={timed,epoch,active,queued,paused,stopping,activity:[],items:[],configurations:[]};
+   }
    if(!initialized || state?.configurationId!==next.configurationId){
     initialized=true;shelfOpen=!!next.configurationId && !next.items.length;
     expanded.clear();query('.task-scroll').scrollTop=0;
@@ -511,7 +515,7 @@ window.EasyDailyPanel=(()=>{
   const activity=window.mountTimedActivities(query('.activity-view'),invoke,guestId,
    query('.timed-shelf-cards'),query('.timed-overview'),revealActivity,
    activitiesOnly?control=>{
-    if(!closed&&!pending)apply({...control,activity:[],items:[],configurations:[]});
+    if(!closed&&!pending)apply(control);
    }:null);
   currentPanel={close,dismiss};document.body.appendChild(overlay);query('.daily-close').focus();render();
   if(!activitiesOnly)refresh();

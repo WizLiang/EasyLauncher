@@ -104,9 +104,33 @@
       check(get('[data-activity=battlefield] [data-state]').textContent==='待保存','staged settings labelled');
       check(get('.timed-overview').textContent.includes('已开启 1 项'),'draft must not alter saved status');
       const grip=get('[data-activity=autoWar] .timed-grip');
+      check(grip.tagName==='BUTTON' && grip.getAttribute('aria-label').includes('忍界大战'),'named timed priority handle');
+      check(grip.offsetWidth>=24 && grip.offsetHeight>=24,'usable grip size');
+      get('[data-activity=autoWar]').open=false;
+      grip.click();
+      check(get('[data-activity=autoWar]').open && document.activeElement.hasAttribute('data-timed-step'),'grip opens touch controls');
+      const nudge=step=>get('[data-activity=autoWar] [data-timed-step="'+step+'"]');
+      nudge(-1).click();
+      check([...document.querySelectorAll('.timed-row')][2].dataset.activity==='autoWar','touch move up');
+      nudge(1).click();
+      check([...document.querySelectorAll('.timed-row')][3].dataset.activity==='autoWar','touch move down');
       const dataTransfer=new DataTransfer();
       check(grip.dispatchEvent(new DragEvent('dragstart',{dataTransfer,bubbles:true,cancelable:true})),'daily drag handler did not cancel timed drag');
-      get('[data-activity=autoEscort]').dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true}));
+      function dropOn(key,after){
+        const row=get('[data-activity="'+key+'"]');
+        const {top,height}=row.getBoundingClientRect();
+        row.dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true,clientY:top+height*(after?.75:.25)}));
+      }
+      dropOn('autoEscort',false);
+      grip.dispatchEvent(new DragEvent('dragstart',{dataTransfer,bubbles:true,cancelable:true}));
+      dropOn('battlefield',false);
+      check([...document.querySelectorAll('.timed-row')][1].dataset.activity==='autoWar','drop before target when dragging down');
+      grip.dispatchEvent(new DragEvent('dragstart',{dataTransfer,bubbles:true,cancelable:true}));
+      dropOn('battlefield',true);
+      check([...document.querySelectorAll('.timed-row')][2].dataset.activity==='autoWar','drop after target when dragging down');
+      grip.dispatchEvent(new DragEvent('dragstart',{dataTransfer,bubbles:true,cancelable:true}));
+      dropOn('autoEscort',false);
+      check(nudge(-1).disabled&&!nudge(1).disabled,'disable movement above the first row');
       check(get('.timed-row').dataset.activity==='autoWar' && get('[data-timed]').dataset.timed==='autoWar','activity list and shelf move together');
       grip.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true,cancelable:true}));
       check(get('.timed-row').dataset.activity==='autoEscort','keyboard priority down');

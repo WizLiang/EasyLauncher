@@ -509,3 +509,18 @@ test('native Flash callback handles leaving home without consulting viewport siz
  assert.equal(await ui.click('home',()=>true),true);
  assert.deepEqual(calls,['home']);
 });
+test('a paused queue never advances behind an unrecognized or blocked scene',async()=>{
+ for(const scene of ['unknown','blocked','busy']){
+  const {q,priority,ui,tasks,log}=fixture();
+  let reads=0;
+  ui.read=async()=>{reads++;return scene;};
+  q.start();
+  await tasks.shift()();
+  await priority.run('押镖',()=>true,assert.fail);
+  while(tasks.length)await tasks.shift()();
+  assert.equal(reads,3);
+  assert.equal(q.active,false);
+  assert.match(q.summary,/状态未确认/);
+  assert.deepEqual(log,['wanted']);
+ }
+});
