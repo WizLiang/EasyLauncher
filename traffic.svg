@@ -10,14 +10,14 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",s
 <path d="M200 14V70 M400 14V70" stroke="var(--divider)" fill="none"/>
 <g text-anchor="middle">
 <text x="100" y="24" class="label">累计克隆</text>
-<text x="100" y="66" class="number">6,839</text>
+<text x="100" y="66" class="number">7,472</text>
 </g><g text-anchor="middle">
 <text x="300" y="24" class="label">累计浏览</text>
-<text x="300" y="66" class="number">1,805</text>
+<text x="300" y="66" class="number">1,974</text>
 </g><g text-anchor="middle">
 <text x="500" y="24" class="label">补丁下载</text>
-<text x="500" y="66" class="number">272</text>
+<text x="500" y="66" class="number">274</text>
 </g>
-<text x="12" y="96" class="small">流量数据截至 2026-12-18 UTC</text>
-<text x="588" y="96" text-anchor="end" class="small">报告更新 2026-12-18 UTC</text>
+<text x="12" y="96" class="small">流量数据截至 2026-12-19 UTC</text>
+<text x="588" y="96" text-anchor="end" class="small">报告更新 2026-12-19 UTC</text>
 </svg>
