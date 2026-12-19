@@ -2,10 +2,12 @@
 const { OFFICIAL, QQGAME } = require('./game-runtime');
 const crypto = require('crypto');
 const { normalizeUin, isQQGameHall, captureSessionTicket, applySessionTicket } = require('./credentials');
-const { clearGameSessionStorage } = require('./game-partitions');
+const { clearGameSessionStorage, isLegacyAccountPartition } = require('./game-partitions');
+const { linkedLegacyProfile } = require('./legacy-profile');
 
 class OfficialSessions {
-  constructor(accounts, fromPartition, changed, log, profile, onLoginIssue) {
+  constructor(accounts, fromPartition, changed, log, profile, onLoginIssue, loginStep = () => {}) {
+    this.loginStep = loginStep;
     this.onLoginIssue = onLoginIssue;
     this.profile = profile;
     this.accounts = accounts;
@@ -51,6 +53,26 @@ class OfficialSessions {
     return {...card,deviceRemembered:true,reusableGuests,pending};
   }
 
+  // Offers carry only labels to the UI. The choice of browser stays here and
+  // is checked again on click, so a stale dialog cannot switch accounts.
+  loginAlternatives(card) {
+    const qq = normalizeUin(card?.qq);
+    if (!qq || !/^[1-9]\d{0,7}$/.test(card.zoneId) || card.browserPartition ||
+        this.accounts.findZone(qq,card.zoneId)?.id !== card.id ||
+        this.revocations.has(qq + '/' + card.zoneId)) return {};
+    const idle = partition => !this.live.has(partition) && !this.pendingUnlinks.has(partition) &&
+      !this.clearing.has(partition) && !this.accounts.pendingPartitions.includes(partition);
+    const legacy = card.legacyLogin === 'candidate' && linkedLegacyProfile(card,card.heldPartition) &&
+      idle(card.heldPartition);
+    if ((card.heldPartition && !legacy) || card.sessionTicket ||
+        [...this.live.values()].some(ctx => ctx.qq === qq && ctx.zone === card.zoneId)) return {};
+    const others = this.accounts.items.filter(item => item.browserPartition && !item.heldPartition &&
+      item.zoneId !== card.zoneId && /^[1-9]\d{0,7}$/.test(item.zoneId) && normalizeUin(item.qq) === qq);
+    const source = others.filter(item=>idle(item.browserPartition))
+      .sort((a,b) => (b.lastLoginAt || 0) - (a.lastLoginAt || 0))[0];
+    return {legacy, source, busy:!source && others.length > 0};
+  }
+
   prepareReentry(owner, tabId, card, source, guest) {
     if (!card || !source || !source.remembered || !source.fixedRole || source.revoked || source.switchingZone ||
         this.live.get(source.partition) !== source || this.pendingUnlinks.has(source.partition) ||
@@ -68,8 +90,9 @@ class OfficialSessions {
   prepare(owner, tabId, card, destination, mode, entry, requestSerial = this.serial, returnFrom = null) {
     if (typeof tabId !== 'string' || !/^tab-\d+-\d+$/.test(tabId)) throw new Error('游戏标签无效');
     const choices = this.choices.get(owner);
-    if (choices?.has(tabId)) {
-      requestSerial = choices.get(tabId);
+    const choice = choices?.get(tabId);
+    if (choice) {
+      requestSerial = choice.serial;
       choices.delete(tabId);
       if (!choices.size) this.choices.delete(owner);
     }
@@ -82,12 +105,29 @@ class OfficialSessions {
     if (!returnFrom && role?.heldPartition && this.live.has(role.heldPartition) && mode !== 'temporary') {
       throw Error('该角色正在重新登录，请确认角色后重试');
     }
-    let partition = mode === 'temporary' ? undefined : role?.browserPartition;
+    const verify = mode === 'verify-legacy', sameAccount = mode === 'same-account';
+    const directCard = role && role.id === card?.id && card.zoneId === zone && !returnFrom;
+    let selected;
+    if (verify || sameAccount) {
+      if (!directCard || !choice || choice.id !== role.id || choice.zone !== zone || choice.qq !== qq)
+        throw Error('请从原角色卡重新选择登录方式');
+      const offered = this.loginAlternatives(role);
+      if (verify && (!choice.legacy || !offered.legacy)) throw Error('旧版登录已变化，请重新打开账号卡');
+      if (sameAccount) {
+        selected = offered.source;
+        if (!selected || selected.browserPartition !== choice.source || selected.id !== choice.sourceId ||
+            this.wasRevoked(qq,selected.zoneId,true,requestSerial)) {
+          this.loginStep(offered.busy ? 'sourceBusy' : 'stale');
+          throw Error('同一 QQ 的登录状态已变化，请关闭其他标签后重试');
+        }
+      }
+    }
+    let partition = verify ? role.heldPartition : mode === 'temporary' ? undefined : role?.browserPartition;
     if (this.pendingUnlinks.has(partition)) partition = undefined;
     // Explicit zone switch only. Never assign the source profile to the new card,
     // copy cookies or use a profile that already has tabs or pending opens.
-    const origin = qq && card.zoneId && card.zoneId !== zone && this.accounts.findZone(qq, card.zoneId);
-    const switchingZone = !!(!role && mode !== 'temporary' && origin?.browserPartition &&
+    const origin = selected || (qq && card.zoneId && card.zoneId !== zone && this.accounts.findZone(qq, card.zoneId));
+    const switchingZone = !!selected || !!(!role && mode !== 'temporary' && origin?.browserPartition &&
       origin.id === card.id && !this.wasRevoked(qq, card.zoneId, true, requestSerial) &&
       !this.pendingUnlinks.has(origin.browserPartition) && !this.live.has(origin.browserPartition));
     if (switchingZone) {
@@ -95,13 +135,20 @@ class OfficialSessions {
       // 1.4.1 keeps a zone switch on the verified account's original entry.
       if (origin.loginRoute) entry = origin.loginRoute.source === 'qqgame' ? QQGAME : OFFICIAL;
     }
+    if ((verify || (directCard && !switchingZone && partition && role.originalRevision)) && role.loginRoute)
+      entry = role.loginRoute.source === 'qqgame' ? QQGAME : OFFICIAL;
     const source = isQQGameHall(entry) ? 'qqgame' : 'website';
     if (!partition && mode === undefined) {
       if (!this.choices.has(owner)) this.choices.set(owner, new Map());
-      this.choices.get(owner).set(tabId, requestSerial);
-      return { chooseLogin: true };
+      const {legacy,source,busy} = directCard ? this.loginAlternatives(role) : {};
+      if (legacy) this.loginStep('offered');
+      if (busy) this.loginStep('sourceBusy');
+      this.choices.get(owner).set(tabId, {serial:requestSerial, id:role?.id, qq, zone, legacy,
+        source:source?.browserPartition, sourceId:source?.id});
+      return { chooseLogin: true, ...(legacy ? {verifyLegacy:true} : {}),
+        ...(source ? {sameAccountZone:source.zoneId} : {}) };
     }
-    if (mode !== undefined && !['temporary', 'remember'].includes(mode)) throw new Error('登录方式无效');
+    if (mode !== undefined && !verify && !sameAccount && !['temporary', 'remember'].includes(mode)) throw new Error('登录方式无效');
     const remembered = !!partition || mode === 'remember';
     if (!partition) {
       const suffix = crypto.randomBytes(16).toString('hex');
@@ -111,10 +158,22 @@ class OfficialSessions {
     const isFirstTab = !ctx;
     if (!ctx) {
       // Guard a new or reopened profile until the official role is confirmed.
-      if (remembered) this.accounts.queuePartition(partition);
-      ctx = { partition, remembered, switchingZone, fixedRole: !!card || remembered, qq, zone, serial: requestSerial,
+      // A legacy candidate is already quarantined. Closing before official
+      // confirmation leaves it available for another explicit attempt.
+      // No account-wide fallback: only the browser named by this card on
+      // the original installation, after explicit choice or prior confirmation.
+      const resume = directCard && remembered && !switchingZone && role.originalRevision &&
+        linkedLegacyProfile(role,partition) && (verify || role.browserPartition === partition);
+      const local = resume ? this.accounts.originalSession(role,partition) : undefined;
+      if (remembered && !verify) this.accounts.queuePartition(partition);
+      ctx = { partition, remembered, switchingZone, sameAccount, verifyingLegacy:verify, legacyBrowser:isLegacyAccountPartition(partition),
+        fixedRole: !!card || remembered, qq, zone, serial: requestSerial,
         pendingCardId: card && !card.zoneId && partition !== role?.browserPartition ? card.id : null,
         uses: 0, revoked: false, resetTabs: new Set(), unverified: new Set() };
+      if (local) {
+        ctx.pendingTicket = local;
+        ctx.continuingLocal = true;
+      }
       if (returnFrom) ctx.returnFrom = returnFrom;
       this.live.set(partition, ctx);
     }
@@ -124,7 +183,8 @@ class OfficialSessions {
     let url = entry;
     // Native Chromium cookies accompany the official request for this role. Never put tokens in the URL.
     const route = (switchingZone ? origin : role)?.loginRoute;
-    if ((returnFrom || switchingZone || partition === role?.browserPartition) && /^\d{1,8}$/.test(zone) &&
+    const direct = returnFrom || switchingZone || partition === role?.browserPartition || (verify && route);
+    if (direct && /^\d{1,8}$/.test(zone) &&
         (!route || route.source === source)) {
       const game = new URL('https://game.huoying.qq.com/main.html');
       game.searchParams.set('sFrom', source);
@@ -134,14 +194,16 @@ class OfficialSessions {
       if (route?.connect !== undefined) game.searchParams.set('iUseQQConnect', route.connect);
       url = game.href;
     }
-    if (isFirstTab && remembered) {
+    if (isFirstTab && remembered && !ctx.legacyBrowser) {
       const sourceRole = switchingZone ? origin : role;
       if (returnFrom || sourceRole?.browserPartition === partition) ctx.pendingTicket = sourceRole.sessionTicket;
     }
+    this.loginStep(verify ? 'legacy' : switchingZone ? 'shared' : !remembered ? 'temporary' :
+      role?.browserPartition ? 'saved' : 'fresh');
     plans.set(tabId, { ctx, url, fallback: url !== entry ? entry : null, started: false });
     this.plans.set(owner, plans);
     ctx.uses++;
-    return { partition, url, entry };
+    return { partition, url, entry, ...(ctx.legacyBrowser || sameAccount ? {officialOnly:true} : {}) };
   }
 
   async restoreReentry(owner, tabId, timeout = 15000) {
@@ -187,12 +249,17 @@ class OfficialSessions {
     }
     if (!ctx.restoring) return false;
     const restored = await ctx.restoring;
-    return restored && !ctx.revoked && this.plans.get(owner)?.get(tabId) === plan;
+    if (ctx.revoked || this.plans.get(owner)?.get(tabId) !== plan) return false;
+    if (ctx.continuingLocal) {
+      this.loginStep(restored ? 'localReady' : 'localFailed');
+      this.log(restored ? '原版登录：已准备本机登录，等待官方验证' : '原版登录：未能恢复本机登录');
+    }
+    return restored;
   }
 
   async captureTicket(ctx, ses, qq) {
     qq = normalizeUin(qq);
-    if (!qq || !ctx || !ctx.remembered || ctx.switchingZone || ctx.revoked || ctx.unverified.size || !ses?.cookies?.get) return false;
+    if (!qq || !ctx || !ctx.remembered || ctx.legacyBrowser || ctx.switchingZone || ctx.revoked || ctx.unverified.size || !ses?.cookies?.get) return false;
     if (this.live.get(ctx.partition) !== ctx || this.pendingUnlinks.has(ctx.partition)) return false;
     try {
       const cookies = await ses.cookies.get({});
@@ -208,6 +275,17 @@ class OfficialSessions {
   }
 
   async clearStaleTicket(ctx, ses) {
+    // A redirect in a different zone cannot prove the original login expired.
+    if (ctx?.legacyBrowser || ctx?.sameAccount) {
+      if (ctx.continuingLocal && !ctx.revoked && !ctx.switchingZone) {
+        this.loginStep('localReturned');
+        this.log('原版登录：官方页面要求重新登录');
+        try {
+          if (this.accounts.retireOriginalSession(ctx.qq, ctx.zone, ctx.partition)) this.changed();
+        } catch (_) { this.log('原版登录：无法更新本机验证状态'); }
+      }
+      return;
+    }
     if (ctx?.remembered && !ctx.switchingZone && ctx.qq && ctx.zone) {
       try { this.accounts.saveSessionTicket(ctx.qq, ctx.zone, ctx.partition, null); }
       catch (_) { this.log('清理失效会话票据失败'); }
@@ -299,8 +377,11 @@ class OfficialSessions {
     if (ctx.revoked) return false;
     if (!ctx.remembered || ctx.unverified.has(guest)) return true;
     ctx.unverified.add(guest);
+    this.loginStep('waiting');
     try {
-      if (!ctx.switchingZone && this.accounts.holdLogin(ctx.partition, ctx.qq, ctx.zone)) this.changed();
+      // The old browser is already held, so the first navigation changes
+      // only the retry target in this window, not the encrypted card.
+      if (!ctx.switchingZone && (ctx.verifyingLegacy || this.accounts.holdLogin(ctx.partition, ctx.qq, ctx.zone))) this.changed();
       return true;
     } catch (_) {
       this.log('无法保存待确认的登录状态，已停止登录');
@@ -321,8 +402,19 @@ class OfficialSessions {
     if (!ctx || ctx.revoked) return false;
     const owner = this.accounts.findZone(qq, zone);
     const mismatch = ctx.fixedRole && ((ctx.qq && ctx.qq !== qq) || (ctx.zone && ctx.zone !== zone));
+    if (mismatch) this.loginStep(ctx.qq && ctx.qq !== qq ? 'qqMismatch' : 'zoneMismatch');
+    if (mismatch && ctx.qq === qq && (ctx.legacyBrowser || ctx.sameAccount)) {
+      // Selecting a different server under the same identity does not sign
+      // out the original role or authorize this tab for its automation.
+      this.revoke(ctx);
+      return false;
+    }
     if (mismatch || this.wasRevoked(qq, zone, ctx.remembered, ctx.serial)) {
       // The provider may switch identities within a profile. Do not reopen that profile under the previous role.
+      this.invalidate(ctx);
+      return false;
+    }
+    if (ctx.legacyBrowser && !ctx.switchingZone && !linkedLegacyProfile(owner,ctx.partition)) {
       this.invalidate(ctx);
       return false;
     }
@@ -343,6 +435,9 @@ class OfficialSessions {
       this.revoke(ctx.returnFrom);
       delete ctx.returnFrom;
     }
+    ctx.verifyingLegacy = false;
+    ctx.confirmed = true;
+    this.loginStep('confirmed');
     ctx.pendingCardId = null;
     if (updated) this.changed();
     return true;
@@ -369,11 +464,20 @@ class OfficialSessions {
     if (!ctx) return;
     if (resetRole) ctx.resetTabs.delete(resetRole);
     if (ctx.unverified.delete(guest) && !ctx.revoked) {
-      if (this.accounts.items.some(card => card.heldPartition === ctx.partition)) this.revoke(ctx);
-      else this.invalidate(ctx);
+      // A cancelled switch must not erase the source role. Isolate it if
+      // the provider took us back to a login page without confirming who.
+      if (ctx.sameAccount) {
+        try { if (this.accounts.holdLogin(ctx.partition)) this.changed(); }
+        catch (_) { this.log('换区后无法保存待确认状态'); this.invalidate(ctx); }
+      }
+      if (this.accounts.items.some(card => card.heldPartition === ctx.partition)) {
+        this.loginStep('retry');
+        this.revoke(ctx);
+      } else this.invalidate(ctx);
     }
     if (--ctx.uses > 0) return;
     this.live.delete(ctx.partition);
+    if (ctx.verifyingLegacy && guest) this.changed();
     if (!ctx.remembered) this.pendingTemporary.add(ctx.partition);
     return this.drain();
   }
@@ -388,7 +492,8 @@ class OfficialSessions {
     for (const partition of this.pendingUnlinks) {
       const card = this.accounts.items.find(item => item.browserPartition === partition || item.heldPartition === partition);
       try {
-        if (card) this.accounts.clearLogin(card.id, card.zoneId);
+        // A rejected browser is not a user request to forget the entire QQ.
+        if (card) this.accounts.clearLogin(card.id, card.zoneId, false);
         this.pendingUnlinks.delete(partition);
         if (card) this.changed();
       } catch (_) {

@@ -24,9 +24,9 @@ function memory(initial = []) {
   let data = initial;
   return { read: () => structuredClone(data), write: next => { data = structuredClone(next); } };
 }
-function fixture(saved = [], disk = []) {
+function fixture(saved = [], disk = [], candidates) {
   const vault = memory(saved);
-  const accounts = new Accounts(vault, saved, disk);
+  const accounts = new Accounts(vault, saved, disk, candidates);
   const profiles = new Map(), erased = [];
   function fromPartition(name) {
     if (!profiles.has(name)) profiles.set(name, { async clearStorageData() { erased.push(name); }, async clearCache() {} });
@@ -1584,4 +1584,671 @@ test('multi-account legacy migration isolates each role and retains only confirm
   assert.ok(restart.sessions.confirm(next.ctx,accounts[0].qq,'1','一区'));
   await restart.sessions.release(next.ctx);
   assert.deepEqual(restart.accounts.all().filter(a=>a.deviceRemembered).map(a=>a.id),['card-0','card-1']);
+});
+
+test('legacy upgrade requires explicit consent before account conversion, never asks on native restart', () => {
+  const {confirmLegacyUpgrade} = require('../app/src/main/accounts');
+  const input = {format:4, accounts:[card], qqLogins:{[qq]:{marker:'DEMO_ONLY'}}};
+  const original = structuredClone(input);
+  for (const response of [0, -1, undefined, 1]) {
+    assert.equal(confirmLegacyUpgrade(input, {showMessageBoxSync(options) {
+      assert.equal(options.defaultId,0);
+      assert.equal(options.cancelId,0);
+      assert.ok(!JSON.stringify(options).includes(qq));
+      return response;
+    }}),response === 1);
+  }
+  assert.deepEqual(input,original);
+  for (const data of [[], [card], {format:4,accounts:[card]}, {...input,nativeSessions:1}, {...input,nativeSessions:2}])
+    assert.equal(confirmLegacyUpgrade(data,{}),true);
+});
+
+test('community upgrades retain confirmed profiles and valid tickets even with leftover legacy fields', async () => {
+  const {confirmLegacyUpgrade} = require('../app/src/main/accounts');
+  const f = fixture([card,{...card,id:'b',zoneId:'2'}]);
+  const disk = [];
+  for (const role of f.accounts.all()) {
+    const login = f.open('remember',role);
+    disk.push(login.plan.partition);
+    const ses = f.fromPartition(login.plan.partition);
+    ses.cookies = cookieJar([
+      {domain:'.qq.com',name:'uin',value:'o0'+qq},
+      {domain:'.qq.com',name:'skey',value:'@TEST_SKEY_'+role.zoneId}
+    ]);
+    assert.ok(f.sessions.confirm(login.ctx,qq,role.zoneId,'demo'));
+    assert.ok(await f.sessions.captureTicket(login.ctx,ses,qq));
+    await f.sessions.release(login.ctx);
+  }
+  const saved = f.vault.read();
+  for (const nativeSessions of [1,2]) {
+    const data = {...saved, nativeSessions, qqLogins:{}};
+    assert.ok(confirmLegacyUpgrade(data,{showMessageBoxSync:()=>assert.fail('unexpected migration prompt')}));
+    const next = fixture(data,disk);
+    await next.sessions.drain();
+    assert.deepEqual(next.erased,[]);
+    assert.equal(next.accounts.legacyMigration,false);
+    for (const role of saved.accounts) {
+      assert.deepEqual(next.accounts.find(role.id).sessionTicket,role.sessionTicket);
+      const owner = {}, current = next.accounts.find(role.id);
+      next.fromPartition(role.browserPartition).cookies = cookieJar();
+      const plan = next.sessions.prepare(owner,'tab-1-1',current,current,undefined,OFFICIAL);
+      assert.equal(plan.partition,role.browserPartition);
+      assert.equal(await next.sessions.restoreTicket(owner,'tab-1-1'),true);
+      assert.ok(next.sessions.authorize(owner,plan.partition,plan.url));
+    }
+  }
+});
+
+const {inspectUpgrade,rolePartition} = require('../app/src/main/legacy-profile');
+const candidatesForUpgrade = (...args)=>inspectUpgrade(...args).candidates;
+
+function oldInstall() {
+  const accounts = [card,{...card,id:'b',zoneId:'2'},{...card,id:'c',qq:'987654321'}];
+  const saved = {format:4,accounts,groups:[group],passwords:{},qqLogins:{[qq]:{marker:'OLD_DEMO_ONLY'}}};
+  const disk = accounts.map(rolePartition);
+  const candidates = candidatesForUpgrade(saved,disk,()=>true);
+  return {saved,disk,candidates};
+}
+
+function choose(f, id, owner={}, tab='tab-10-1') {
+  const prepare = mode => {
+    const role = f.accounts.find(id);
+    return f.sessions.prepare(owner,tab,role,role,mode,OFFICIAL);
+  };
+  const offer = prepare();
+  return {offer,prepare,owner,tab,open(mode) {
+    const plan = prepare(mode);
+    assert.ok(f.sessions.authorize(owner,plan.partition,plan.url));
+    const ctx = f.sessions.attach(owner,f.fromPartition(plan.partition));
+    return {plan,ctx};
+  }};
+}
+
+test('in-place 1.4.1 preserves by default only for a recognized predecessor and requires an explicit role action', async () => {
+  const {confirmLegacyUpgrade} = require('../app/src/main/accounts');
+  const {saved,disk,candidates} = oldInstall();
+  assert.deepEqual([...candidates],disk.slice(0,2));
+  assert.equal(candidatesForUpgrade(saved,disk,()=>false).size,0);
+  assert.equal(candidatesForUpgrade(saved,[],()=>true).size,0);
+  for (const extra of [{nativeSessions:1},{nativeSessions:2},{pendingClears:[qq]},{partitionDeadlines:{}},
+    {sessionHistory:{}},{pendingPartitions:[disk[0]]},{qqLogins:{}},{qqLogins:{[qq]:{protectedZones:['1']}}}]) {
+    assert.equal(candidatesForUpgrade({...saved,...extra},disk,()=>true).size,0);
+  }
+  assert.equal(candidatesForUpgrade({...saved,accounts:[card,card]},disk,()=>true).size,0);
+  for (const partitions of [disk,[],[disk[2]]]) {
+    const inspection = inspectUpgrade(saved,partitions,()=>true);
+    assert.equal(confirmLegacyUpgrade(saved,{showMessageBoxSync:()=>assert.fail('unexpected destructive prompt')},inspection),'preserve');
+  }
+  for (const [answer,expected] of [[0,false],[1,true],[-1,false]]) {
+    const dialog = {showMessageBoxSync(opts) {
+      assert.equal(opts.defaultId,0);
+      assert.equal(opts.cancelId,0);
+      assert.equal(opts.buttons.length,2);
+      assert.match(opts.detail,/community-backups/);
+      assert.ok(!JSON.stringify(opts).includes(qq));
+      return answer;
+    }};
+    assert.equal(confirmLegacyUpgrade(saved,dialog,inspectUpgrade(saved,disk,()=>false)),expected);
+  }
+  const f = fixture(saved,disk,candidates);
+  await f.sessions.drain();
+  assert.deepEqual(f.erased,[disk[2]]);
+  assert.ok(f.accounts.pick('a').canVerifyLegacy);
+  assert.ok(!f.accounts.pick('a').deviceRemembered);
+  assert.doesNotMatch(JSON.stringify(f.accounts.all()),/persist:|legacyLogin|OLD_DEMO_ONLY/);
+  assert.doesNotMatch(JSON.stringify(f.vault.read()),/qqLogins|OLD_DEMO_ONLY/);
+  const backup = require('../app/src/main/vault').migrationBackup(f.vault.read());
+  assert.doesNotMatch(JSON.stringify(backup),/persist:|legacyLogin|OLD_DEMO_ONLY/);
+  assert.deepEqual(choose(f,'c').offer,{chooseLogin:true});
+});
+
+test('verification can be retried after closing or restarting, with no ticket import or automatic binding',async () => {
+  const {saved,disk,candidates} = oldInstall();
+  const f = fixture(saved,disk,candidates);
+  const a = f.accounts.find('a');
+  assert.throws(()=>f.sessions.prepare({},'tab-1-1',a,a,'verify-legacy',OFFICIAL),/重新选择/);
+  const choice = choose(f,'a');
+  assert.deepEqual(choice.offer,{chooseLogin:true,verifyLegacy:true});
+  const {ctx,plan} = choice.open('verify-legacy');
+  assert.equal(plan.url,OFFICIAL);
+  assert.equal(plan.partition,disk[0]);
+  assert.ok(plan.officialOnly);
+  assert.equal(ctx.pendingTicket,undefined);
+  assert.throws(()=>choose(f,'a'),/正在重新登录/);
+  const guest = {};
+  f.sessions.markUnverified(ctx,guest);
+  await f.sessions.release(ctx,undefined,guest);
+  assert.ok(!f.erased.includes(disk[0]));
+  const after = fixture(f.vault.read(),disk);
+  const retry = choose(after,'a').open('verify-legacy');
+  after.sessions.markUnverified(retry.ctx,guest);
+  assert.ok(after.sessions.confirm(retry.ctx,qq,'1','one',undefined,guest));
+  assert.equal(after.accounts.find('a').browserPartition,disk[0]);
+  assert.equal(after.accounts.pick('a').canVerifyLegacy,undefined);
+  assert.equal(after.accounts.find('b').browserPartition,undefined);
+  assert.equal(after.accounts.pick('b').canVerifyLegacy,true);
+  await after.sessions.release(retry.ctx,undefined,guest);
+  const restart = fixture(after.vault.read(),disk);
+  assert.equal(restart.accounts.pick('a').deviceRemembered,true);
+  const opened = restart.open(undefined,restart.accounts.find('a'));
+  assert.equal(opened.plan.partition,disk[0]);
+  await restart.sessions.release(opened.ctx);
+  assert.equal(restart.accounts.find('a').sessionTicket,undefined);
+  restart.sessions.forget(restart.accounts.find('a'),false);
+  await restart.sessions.drain();
+  assert.deepEqual(restart.erased,[disk[0]]);
+  assert.equal(restart.accounts.find('a').legacyLogin,undefined);
+  assert.deepEqual(choose(restart,'a').offer,{chooseLogin:true});
+});
+
+test('wrong identity, removal, or a previously forgotten card cannot promote a candidate',async () => {
+  for (const action of ['different QQ','different zone','remove','forget']) {
+    const {saved,disk,candidates} = oldInstall();
+    const f = fixture(saved,disk,candidates);
+    const choice = choose(f,'a');
+    const {ctx} = choice.open('verify-legacy');
+    if (action === 'remove' || action === 'forget') f.sessions.forget(f.accounts.find('a'),action==='remove');
+    assert.equal(f.sessions.confirm(ctx,action==='different QQ'?'987654321':qq,action==='different zone'?'2':'1','demo',
+      ()=>assert.fail('unexpected authentication')),false);
+    await f.sessions.release(ctx);
+    if (action === 'different zone') {
+      assert.ok(!f.erased.includes(disk[0]));
+      assert.equal(f.accounts.find('a').heldPartition,disk[0]);
+    } else assert.ok(f.erased.includes(disk[0]));
+    assert.ok(!f.erased.includes(disk[1]));
+    assert.equal(f.accounts.find('a')?.browserPartition,undefined);
+    assert.equal(f.accounts.find('b').heldPartition,disk[1]);
+  }
+});
+
+test('temporary and fresh official logins never adopt a legacy browser and replacement waits for confirmation',async () => {
+  const {saved,disk,candidates} = oldInstall();
+  const f = fixture(saved,disk,candidates);
+  const temp = choose(f,'a').open('temporary');
+  assert.notEqual(temp.plan.partition,disk[0]);
+  await f.sessions.release(temp.ctx);
+  assert.equal(f.accounts.find('a').heldPartition,disk[0]);
+  const fresh = choose(f,'a').open('remember');
+  assert.notEqual(fresh.plan.partition,disk[0]);
+  assert.equal(f.accounts.find('a').heldPartition,disk[0]);
+  assert.ok(f.sessions.confirm(fresh.ctx,qq,'1','one'));
+  await f.sessions.release(fresh.ctx);
+  assert.equal(f.accounts.find('a').legacyLogin,undefined);
+  assert.ok(f.erased.includes(disk[0]));
+  assert.equal(f.accounts.find('b').heldPartition,disk[1]);
+});
+
+test('same-QQ explicit visit uses an idle confirmed role only, retaining both original profiles',async () => {
+  const {saved,disk,candidates} = oldInstall();
+  const f = fixture(saved,disk,candidates);
+  const a = choose(f,'a').open('verify-legacy');
+  f.sessions.confirm(a.ctx,qq,'1','one');
+  assert.equal(choose(f,'b').offer.sameAccountZone,undefined);
+  await f.sessions.release(a.ctx);
+  assert.equal(choose(f,'c').offer.sameAccountZone,undefined);
+  const choice = choose(f,'b');
+  assert.deepEqual(choice.offer,{chooseLogin:true,verifyLegacy:true,sameAccountZone:'1'});
+  const {plan,ctx} = choice.open('same-account');
+  assert.equal(plan.partition,disk[0]);
+  assert.equal(gameLocation(plan.url).zone,'2');
+  assert.equal(ctx.pendingTicket,undefined);
+  assert.equal(ctx.switchingZone,true);
+  assert.ok(f.sessions.confirm(ctx,qq,'2','two'));
+  assert.equal(f.accounts.find('b').heldPartition,disk[1]);
+  assert.equal(f.accounts.find('b').browserPartition,undefined);
+  assert.equal(f.accounts.find('b').sessionTicket,undefined);
+  assert.throws(()=>f.open(undefined,f.accounts.find('a')),/换区/);
+  await f.sessions.release(ctx);
+  assert.equal(f.accounts.find('a').browserPartition,disk[0]);
+  assert.ok(!f.erased.includes(disk[0]) && !f.erased.includes(disk[1]));
+});
+
+test('stale same-account choice never redirects to another source or overrides a new login',async () => {
+  for (const change of ['busy','forgotten','replaced','different target','no choice']) {
+    const {saved} = oldInstall();
+    const f = fixture(saved);
+    const a = f.open('remember',f.accounts.find('a'));
+    f.sessions.confirm(a.ctx,qq,'1','one');
+    await f.sessions.release(a.ctx);
+    const choice = choose(f,'b');
+    assert.equal(choice.offer.sameAccountZone,'1');
+    if (change==='busy') f.open(undefined,f.accounts.find('a'));
+    if (change==='forgotten') f.sessions.forget(f.accounts.find('a'),false);
+    if (change==='replaced') {
+      const b = f.open('remember',f.accounts.find('b'));
+      f.sessions.confirm(b.ctx,qq,'2','two');
+      await f.sessions.release(b.ctx);
+    }
+    if (change==='different target') {
+      const other = f.accounts.find('c');
+      assert.throws(()=>f.sessions.prepare(choice.owner,choice.tab,other,other,'same-account',OFFICIAL),/重新选择/);
+      continue;
+    }
+    if (change==='no choice') f.sessions.cancel(choice.owner);
+    assert.throws(()=>choice.prepare('same-account'),/状态已变化|重新选择/);
+  }
+});
+
+test('interrupted old login is quarantined for manual retry and no old auth is transferred',async () => {
+  const {saved,disk,candidates} = oldInstall();
+  const f=fixture(saved,disk,candidates);
+  const first=choose(f,'a').open('verify-legacy');
+  f.sessions.confirm(first.ctx,qq,'1','one');
+  await f.sessions.release(first.ctx);
+  const opened=f.open(undefined,f.accounts.find('a'));
+  const interrupted=fixture(f.vault.read(),disk);
+  await interrupted.sessions.drain();
+  assert.ok(!interrupted.erased.includes(disk[0]));
+  assert.equal(interrupted.accounts.pick('a').deviceRemembered,false);
+  assert.equal(choose(interrupted,'a').offer.verifyLegacy,true);
+  const guest={};
+  f.sessions.markUnverified(opened.ctx,guest);
+  await f.sessions.release(opened.ctx,undefined,guest);
+  assert.ok(choose(f,'a').offer.verifyLegacy);
+  assert.equal(f.accounts.pick('a').deviceRemembered,false);
+});
+
+test('same-account switch cannot delete the source on cancellation or overwrite a target login',async () => {
+  const {saved,disk,candidates} = oldInstall();
+  const f = fixture(saved,disk,candidates);
+  const first=choose(f,'a').open('verify-legacy');
+  f.sessions.confirm(first.ctx,qq,'1','one');
+  await f.sessions.release(first.ctx);
+  const choice=choose(f,'b');
+  const visit=choice.open('same-account');
+  const guest={};
+  f.sessions.markUnverified(visit.ctx,guest);
+  await f.sessions.release(visit.ctx,undefined,guest);
+  assert.ok(!f.erased.includes(disk[0]));
+  assert.equal(f.accounts.find('a').heldPartition,disk[0]);
+  assert.equal(f.accounts.find('b').heldPartition,disk[1]);
+  assert.ok(choose(f,'a').offer.verifyLegacy);
+});
+
+test('official game page must confirm an unambiguous primary identity before accepting an old login',async () => {
+  for (const reason of ['ambiguous','missingIdentity','differentZone','ok']) {
+    const guest = new EventEmitter(), steps=[];
+    guest.isDestroyed=()=>false;
+    guest.session={cookies:{get:async({name})=>{
+      assert.ok(['uin','p_uin'].includes(name));
+      if(reason==='missingIdentity') return [];
+      return [{name,domain:'.qq.com',value:name==='uin' && reason==='ambiguous'?'987654321':qq}];
+    }}};
+    const result = new Promise((resolve,reject)=>attachLoginMemory(guest,(id,zone)=>{
+      if(id!==qq || zone!=='1' || reason!=='ok')reject(Error('unexpected authentication'));
+      return true;
+    },()=>{}, {requirePrimaryIdentity:true,confirmLogin:()=>true,delay:0,maxAttempts:1,
+      onLoginStep:key=>steps.push(key),onLoginIssue:resolve,onLoginSaved:()=>resolve('success')}));
+    guest.emit('did-navigate',{},'https://game.huoying.qq.com/main.html?sServerID=1'+
+      (reason==='differentZone'?'&zone_id=2':''));
+    assert.equal(await result,reason==='ok'?'success':'loginTimeout');
+    if(reason!=='ok')assert.ok(steps.includes(reason==='differentZone'?'ambiguous':reason));
+    guest.emit('destroyed');
+  }
+});
+
+function upgradeFixture(t, saved, disk) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'upgrade-141-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const file = path.join(dir,'accounts.enc');
+  const vault = new Vault(file, key=>key);
+  vault.write(saved);
+  const open = (profiles=disk) => {
+    const data = vault.read();
+    const result = inspectUpgrade(data,profiles,()=>true);
+    const action = require('../app/src/main/accounts').confirmLegacyUpgrade(data, {
+      showMessageBoxSync:()=>assert.fail('in-place upgrade must not ask to discard logins')
+    },result);
+    return new Accounts(vault,data,profiles,result.candidates,action==='preserve');
+  };
+  return {file,dir,vault,open};
+}
+
+test('same-user update keeps every original record encrypted through edits and restarts even with no role directories', t=>{
+  const {saved,disk} = oldInstall();
+  saved.qqLogins['987654321'] = {marker:'SECOND_DEMO_ONLY'};
+  saved.passwords = {[qq]:'MANUAL_TEST'};
+  for (const profiles of [[],disk,[disk[2]]]) {
+    const {file,dir,vault,open}=upgradeFixture(t,saved,profiles);
+    const accounts=open();
+    assert.deepEqual(vault.read().qqLogins,saved.qqLogins);
+    assert.equal(accounts.pick('a').deviceRemembered,false);
+    assert.equal(!!accounts.pick('a').canVerifyLegacy,profiles.includes(disk[0]));
+    assert.ok(accounts.pick('a').originalLoginStored);
+    assert.equal(accounts.pick('a').qqPwd,'MANUAL_TEST');
+    accounts.save({id:'a',windowName:'Edited'});
+    accounts.updateGroup('pin',{accountId:'c',pinned:true});
+    vault.backup('manual');
+    const before=fs.readFileSync(file);
+    const restarted=open();
+    assert.deepEqual(fs.readFileSync(file),before);
+    assert.deepEqual(vault.read().qqLogins,saved.qqLogins);
+    assert.equal(restarted.pick('a').windowName,'Edited');
+    assert.ok(restarted.pick('c').pinned);
+    assert.doesNotMatch(JSON.stringify(restarted.all()),/DEMO_ONLY|qqLogins|retained141|persist:/);
+    for (const name of fs.readdirSync(dir)) {
+      assert.doesNotMatch(fs.readFileSync(path.join(dir,name),'utf8'),/DEMO_ONLY|MANUAL_TEST/);
+      if(name.endsWith('.bak')) assert.doesNotMatch(JSON.stringify(vault.readEncrypted(path.join(dir,name))),/DEMO_ONLY|retained141|MANUAL_TEST|qqLogins|persist:/);
+    }
+  }
+});
+
+test('only an explicit forget, deletion or ownership change retires the corresponding original QQ record atomically', t=>{
+  const {saved}=oldInstall();
+  saved.qqLogins['987654321']={marker:'SECOND_DEMO_ONLY'};
+  for(const action of ['forget','delete','change']){
+    const {vault,open}=upgradeFixture(t,saved,[]);
+    const a=open();
+    const originalWrite=vault.write;
+    vault.write=()=>{throw Error('test failure');};
+    const act=()=>action==='forget'?a.clearLogin('a','1'):action==='delete'?a.remove('a'):a.save({id:'a',qq:'112233445'});
+    assert.throws(act,/test failure/);
+    assert.ok(a.pick('a').originalLoginStored);
+    assert.deepEqual(vault.read().qqLogins,saved.qqLogins);
+    vault.write=originalWrite;
+    act();
+    const next=open();
+    assert.equal(next.pick('b').originalLoginStored,undefined);
+    assert.ok(next.pick('c').originalLoginStored);
+    assert.deepEqual(vault.read().qqLogins,{'987654321':saved.qqLogins['987654321']});
+    next.clearLogin('c','1');
+    assert.equal(vault.read().qqLogins,undefined);
+    assert.equal(open().retained141.size,0);
+  }
+});
+
+test('same-directory role verification uses only public entry flags and the original browser, including after offline close', async t=>{
+  const {saved,disk}=oldInstall();
+  saved.qqLogins[qq].entry={source:'website',useQQConnect:'1',url:'https://invalid.example/DEMO_ONLY'};
+  const {vault,open}=upgradeFixture(t,saved,disk.slice(0,2));
+  for(const cause of ['offline','wrong zone','valid']){
+    const accounts=open();
+    const fromPartition=name=>{assert.equal(name,disk[0]);return session;};
+    const session={cookies:{set:()=>assert.fail('no legacy ticket transfer')}};
+    const sessions=new OfficialSessions(accounts,fromPartition,()=>{},()=>{});
+    const owner={}, tab='tab-1-1', role=accounts.find('a');
+    assert.ok(sessions.prepare(owner,tab,role,role,undefined,OFFICIAL).verifyLegacy);
+    const plan=sessions.prepare(owner,tab,role,role,'verify-legacy',OFFICIAL);
+    assert.equal(plan.partition,disk[0]);
+    assert.equal(plan.officialOnly,true);
+    assert.equal(new URL(plan.url).searchParams.get('zone_id'),'1');
+    assert.equal(new URL(plan.url).searchParams.get('iUseQQConnect'),'1');
+    assert.doesNotMatch(JSON.stringify(plan),/DEMO_ONLY|qqLogins|invalid[.]example/);
+    assert.equal(await sessions.restoreTicket(owner,tab),false);
+    assert.ok(sessions.authorize(owner,plan.partition,plan.url));
+    const ctx=sessions.attach(owner,session);
+    if(cause!=='offline')assert.equal(sessions.confirm(ctx,qq,cause==='valid'?'1':'2','demo'),cause==='valid');
+    await sessions.release(ctx);
+    assert.deepEqual(vault.read().qqLogins,saved.qqLogins);
+    assert.equal(open().pick('a').deviceRemembered,cause==='valid');
+    assert.equal(open().pick('b').deviceRemembered,false);
+  }
+});
+
+test('old layout cannot see new role tickets, and sanitized backup restoration cannot bring old login back', async t=>{
+  const {saved}=oldInstall();
+  const {file,dir,vault,open}=upgradeFixture(t,saved,[]);
+  const accounts=open();
+  const p='persist:official-'+'a'.repeat(32);
+  assert.ok(accounts.recordRole(qq,'1','一区',p));
+  const ticket={cookies:[{domain:'game.huoying.qq.com',name:'skey',value:'TEST_NEW_ONLY'}]};
+  assert.ok(accounts.saveSessionTicket(qq,'1',p,ticket));
+  const raw=vault.readEncrypted(file);
+  assert.ok(raw.privateRoles);
+  assert.doesNotMatch(JSON.stringify(raw.accounts),/TEST_NEW_ONLY|sessionTicket/);
+  assert.match(JSON.stringify(open([p]).find('a').sessionTicket),/TEST_NEW_ONLY/);
+  assert.deepEqual(vault.read().qqLogins,saved.qqLogins);
+  const backup=fs.readdirSync(dir).find(n=>n.endsWith('.bak'));
+  fs.copyFileSync(path.join(dir,backup),file);
+  const restored=await vault.readForStartup(async()=>{});
+  assert.equal(restored.qqLogins,undefined);
+  assert.equal(restored.retained141,undefined);
+  assert.equal(open([p]).pick('a').deviceRemembered,false);
+});
+
+test('a first role check exposes exactly one retry target without rewriting the held login', async t=>{
+  const {saved,disk}=oldInstall();
+  const {file,open}=upgradeFixture(t,saved,disk.slice(0,2));
+  const accounts=open(), original=fs.readFileSync(file), session={}, changed=[];
+  const guest={id:25,isDestroyed:()=>false,session};
+  const other={id:26,isDestroyed:()=>false,session:{}};
+  const sessions=new OfficialSessions(accounts,()=>session,()=>{
+    changed.push(sessions.cardForWindow(accounts.pick('a'),[guest,other]));
+  },()=>{});
+  const {ctx}=choose({accounts,sessions,fromPartition:()=>session},'a').open('verify-legacy');
+  assert.equal(ctx.verifyingLegacy,true);
+  assert.ok(sessions.markUnverified(ctx,guest));
+  assert.ok(sessions.markUnverified(ctx,guest));
+  assert.equal(changed.length,1);
+  assert.deepEqual(changed[0].loginGuests,[25]);
+  assert.ok(changed[0].loginNeedsReview);
+  assert.deepEqual(sessions.cardForWindow(accounts.pick('a'),[other]).loginGuests,[]);
+  assert.equal(sessions.cardForWindow(accounts.pick('b'),[guest]).loginGuests,undefined);
+  await sessions.release(ctx,undefined,guest);
+  assert.equal(changed[1].loginGuests,undefined);
+  assert.ok(changed[1].canVerifyLegacy);
+  assert.deepEqual(fs.readFileSync(file),original);
+});
+
+test('unmatched original browser stays isolated through upgrades, then clears on owner-requested forget',t=>{
+  const {saved}=oldInstall();
+  const legacy='persist:qq-'+qq+'-zone-99';
+  const {open}=upgradeFixture(t,saved,[legacy]);
+  const first=open();
+  assert.deepEqual(first.pendingPartitions,[]);
+  assert.ok(!first.pick('a').canVerifyLegacy && !first.pick('a').deviceRemembered);
+  const next=open();
+  assert.deepEqual(next.pendingPartitions,[]);
+  assert.equal(next.items.some(a=>a.heldPartition || a.browserPartition),false);
+  next.clearLogin('a','1');
+  assert.deepEqual(next.pendingPartitions,[legacy]);
+  assert.deepEqual(open().pendingPartitions,[legacy]);
+});
+
+test('explicitly rejected profiles cannot be offered again by an update',t=>{
+  const {saved,disk}=oldInstall();
+  saved.qqLogins[qq].rejected=true;
+  const {open}=upgradeFixture(t,saved,disk.slice(0,1));
+  const accounts=open();
+  assert.deepEqual(accounts.pendingPartitions,[disk[0]]);
+  assert.equal(accounts.pick('a').canVerifyLegacy,undefined);
+  assert.ok(!accounts.pick('a').deviceRemembered);
+});
+
+test('login step summary distinguishes no browser, other install and missing role match', () => {
+  const {saved,disk} = oldInstall();
+  assert.equal(inspectUpgrade(saved,[],()=>true).state,'noBrowser');
+  assert.equal(inspectUpgrade(saved,disk,()=>false).state,'notDirect');
+  assert.equal(inspectUpgrade(saved,[disk[2]],()=>true).state,'noMatch');
+  assert.equal(inspectUpgrade({...saved,nativeSessions:2},disk,()=>assert.fail()).state,'native');
+});
+
+function localUpgradeFixture() {
+  const disk = [rolePartition(card)];
+  const domain = '.huoying.qq.com', deadline = Math.floor(Date.now()/1000) + 900;
+  const demo = {revision:'1'.repeat(24),entry:{source:'website',useQQConnect:'1'},expiresAt:deadline,
+    cookies:[{domain,name:'uin',value:qq,expirationDate:deadline},
+      {domain,name:'skey',value:'SYNTHETIC_SAME_ROLE',expirationDate:deadline}]};
+  return {disk, demo, saved:{format:4,accounts:[{...card}],groups:[group],passwords:{},qqLogins:{[qq]:demo}}};
+}
+
+test('a verified in-place update can continue a single local role, without duplicating the stored record',async t=>{
+  const {saved,disk}=localUpgradeFixture();
+  const {open,vault,file}=upgradeFixture(t,saved,disk);
+  for(const phase of ['choice','restart']){
+    const accounts=open(), role=accounts.find('a'), steps=[], logs=[];
+    const ses={cookies:cookieJar()};
+    const sessionFor=p=>{assert.equal(p,disk[0]);return ses;};
+    const sessions=new OfficialSessions(accounts,sessionFor,()=>{},s=>logs.push(s),undefined,undefined,s=>steps.push(s));
+    const win={}, tab='tab-1-1', guest={};
+    const choice=phase==='choice';
+    const visible=accounts.pick('a');
+    assert.equal(!!visible.canContinueLocal,choice);
+    assert.equal(visible.deviceRemembered,!choice);
+    let plan=sessions.prepare(win,tab,role,role,undefined,OFFICIAL);
+    if(choice){
+      assert.ok(plan.verifyLegacy);
+      assert.equal(ses.cookies.items.length,0);
+      plan=sessions.prepare(win,tab,role,role,'verify-legacy',OFFICIAL);
+    }
+    assert.equal(sessions.authorize(win,disk[0],plan.url),false);
+    assert.equal(await sessions.restoreTicket(win,tab),true);
+    assert.ok(steps.includes('localReady'));
+    assert.equal(accounts.pick('a').deviceRemembered,!choice);
+    assert.deepEqual(ses.cookies.items.map(item=>item.name),['uin','skey']);
+    assert.equal(sessions.authorize(win,disk[0],plan.url),true);
+    const ctx=sessions.attach(win,ses);
+    assert.ok(!ctx.confirmed);
+    if(choice)sessions.markUnverified(ctx,guest);
+    assert.equal(sessions.confirm(ctx,qq,'1','Test',null,guest),true);
+    assert.equal(accounts.pick('a').deviceRemembered,true);
+    await sessions.release(ctx,undefined,guest);
+    assert.equal(accounts.find('a').sessionTicket,undefined);
+    const stored=vault.readEncrypted(file);
+    assert.deepEqual(stored.qqLogins,saved.qqLogins);
+    assert.equal(JSON.stringify(stored).split('SYNTHETIC_SAME_ROLE').length,2);
+    assert.doesNotMatch(JSON.stringify([visible,accounts.all(),stored.accounts,plan,steps,logs]),
+      /SYNTHETIC_SAME_ROLE|originalRevision|111111111111111111111111/);
+    assert.doesNotMatch(JSON.stringify(require('../app/src/main/vault').migrationBackup(vault.read())),
+      /SYNTHETIC_SAME_ROLE|originalRevision|legacyLogin/);
+  }
+});
+
+test('no implicit login for ambiguous, unsupported, foreign, missing or expired original sessions',t=>{
+  for(const rejected of ['extraCard','extraBrowser','missing','expired','identity','noIdentity','invalid','route','unverified','rejected','notDirect']){
+    const {saved,disk,demo}=localUpgradeFixture();
+    if(rejected==='extraCard')saved.accounts.push({...card,id:'b',zoneId:'2'});
+    if(rejected==='extraBrowser')disk.push('persist:qq-'+qq+'-zone-99');
+    if(rejected==='missing')disk.length=0;
+    if(rejected==='expired')demo.expiresAt=1;
+    if(rejected==='identity')demo.cookies.push({...demo.cookies[0],value:'987654321'});
+    if(rejected==='noIdentity')demo.cookies.shift();
+    if(rejected==='invalid')demo.entry={source:'invalid'};
+    if(rejected==='route')demo.url='https://example.invalid';
+    if(rejected==='unverified')delete demo.revision;
+    if(rejected==='rejected')demo.rejected=true;
+    const {open}=upgradeFixture(t,saved,disk);
+    const accounts=rejected==='notDirect'?new Accounts(memory(saved),saved,disk):open();
+    assert.equal(accounts.pick('a').canContinueLocal,undefined,rejected);
+    assert.equal(accounts.originalSession(accounts.find('a'),rolePartition(card)),undefined,rejected);
+  }
+});
+
+test('refused upgrade, another profile, replacement or forgetting cannot retry the old local login', async t=>{
+  for(const action of ['return','other','replace','forget','change','revoke']){
+    const {saved,disk}=localUpgradeFixture();
+    const {open,vault}=upgradeFixture(t,saved,disk);
+    const accounts=open(), role=accounts.find('a');
+    const ses={cookies:cookieJar(),clearStorageData:async()=>{},clearCache:async()=>{}};
+    const sessions=new OfficialSessions(accounts,()=>ses,()=>{},()=>{});
+    const win={}, tab='tab-1-1';
+    if(action==='other'){
+      assert.equal(accounts.originalSession(role,'persist:qq-'+qq+'-zone-2'),undefined);
+      const plan=sessions.prepare(win,tab,role,role,'temporary',OFFICIAL);
+      assert.notEqual(plan.partition,disk[0]);
+      assert.equal(await sessions.restoreTicket(win,tab),false);
+      sessions.cancel(win);continue;
+    }
+    if(action==='replace'){
+      const raw=vault.readEncrypted(vault.file);
+      raw.qqLogins[qq].revision='2'.repeat(24);
+      fs.writeFileSync(vault.file,vault.encrypt(raw));
+      assert.equal(accounts.originalSession(role,disk[0]),undefined);
+      assert.equal(open().pick('a').canContinueLocal,undefined);
+      continue;
+    }
+    if(action==='forget'||action==='change'){
+      if(action==='forget')accounts.clearLogin('a','1');
+      else accounts.save({id:'a',zoneId:'3'});
+      assert.equal(accounts.originalSession(role,disk[0]),undefined);
+      assert.equal(open().pick('a').canContinueLocal,undefined);
+      continue;
+    }
+    const choice=choose({sessions,accounts},'a',win,tab);
+    const plan=choice.prepare('verify-legacy');
+    if(action==='revoke'){
+      sessions.forget(role,false);
+      assert.equal(await sessions.restoreTicket(win,tab),false);
+      assert.equal(ses.cookies.items.length,0);
+      sessions.cancel(win);
+      continue;
+    }
+    assert.equal(await sessions.restoreTicket(win,tab),true);
+    assert.ok(sessions.authorize(win,disk[0],plan.url));
+    const ctx=sessions.attach(win,ses);
+    const guest={};
+    sessions.markUnverified(ctx,guest);
+    await sessions.clearStaleTicket(ctx,ses);
+    await sessions.release(ctx,undefined,guest);
+    assert.ok(open().pick('a').canVerifyLegacy);
+    assert.equal(open().pick('a').canContinueLocal,undefined);
+    assert.deepEqual(vault.read().qqLogins,saved.qqLogins);
+  }
+});
+
+test('original and native session-only encodings differ; neither may override an expired provider deadline',t=>{
+  const {validSessionTicket}=require('../app/src/main/credentials');
+  for (const mode of ['session','missing-proof','expired-cookie','expired-record','other-value','negative']) {
+    const {saved,demo,disk}=localUpgradeFixture();
+    demo.skey=demo.cookies[1].value;
+    demo.expiresAt=0;
+    delete demo.cookies[1].expirationDate;
+    demo.cookies[1].session=true;
+    if(mode==='missing-proof')delete demo.cookies[1].session;
+    if(mode==='expired-cookie')demo.cookies[1].expirationDate=1;
+    if(mode==='expired-record')demo.expiresAt=1;
+    if(mode==='negative')demo.expiresAt=-1;
+    if(mode==='other-value')demo.skey='DIFFERENT_TEST';
+    assert.equal(validSessionTicket(demo,qq),undefined);
+    const {open,vault}=upgradeFixture(t,saved,disk);
+    const a=open();
+    assert.equal(!!a.pick('a').canContinueLocal,mode==='session',mode);
+    const active=a.originalSession(a.find('a'),disk[0]);
+    if (mode==='session') {
+      assert.equal(a.originalStatus.get('a'),'localSession');
+      assert.equal(active.expiresAt,undefined);
+      assert.equal(active.cookies.find(c=>c.name==='skey').expirationDate,undefined);
+      assert.equal(open().pick('a').canContinueLocal,true);
+    } else assert.equal(active,undefined,mode);
+    assert.deepEqual(vault.read().qqLogins,saved.qqLogins);
+  }
+});
+
+test('a pending session-only candidate can be rechecked after an early test update, never after rejection or without an update chain', t=>{
+  const {saved,disk,demo}=localUpgradeFixture();
+  demo.skey=demo.cookies[1].value;
+  demo.expiresAt=0;
+  delete demo.cookies[1].expirationDate;
+  demo.cookies[1].session=true;
+  const {open,vault,file}=upgradeFixture(t,saved,disk);
+  open();
+  const early=vault.readEncrypted(file);
+  delete early.privateRoles[0].originalRevision;
+  fs.writeFileSync(file,vault.encrypt(early));
+  const old=vault.read();
+  assert.equal(inspectUpgrade(old,disk,()=>false).candidates.size,0);
+  let called=false;
+  const inspect=inspectUpgrade(old,disk,viaEarly=>{assert.equal(viaEarly,true);called=true;return true;});
+  assert.ok(called);
+  assert.deepEqual([...inspect.candidates],disk);
+  const a=new Accounts(vault,old,disk,inspect.candidates);
+  assert.equal(a.pick('a').canContinueLocal,true);
+  assert.equal(a.retireOriginalSession(qq,'1',disk[0]),true);
+  const retired=vault.read();
+  assert.equal(inspectUpgrade(retired,disk,()=>assert.fail()).candidates.size,0);
+  assert.equal(open().pick('a').canContinueLocal,undefined);
+  assert.deepEqual(vault.read().qqLogins,saved.qqLogins);
+});
+
+test('original login checks distinguish unsupported formats from ambiguous profiles without exposing owners', t=>{
+  for(const status of ['localFormat','localRoute','localIdentity','localAmbiguous','localUnsupported','localCompatible']){
+    const {saved,disk,demo}=localUpgradeFixture();
+    if(status==='localRoute')demo.entry.source='unknown';
+    if(status==='localFormat')demo.revision='NOT_SUPPORTED';
+    if(status==='localIdentity')demo.cookies.shift();
+    if(status==='localAmbiguous')saved.accounts.push({...card,id:'b',zoneId:'2'});
+    if(status==='localUnsupported')demo.cookies.pop();
+    const {open}=upgradeFixture(t,saved,disk);
+    assert.equal(open().originalStatus.get('a'),status);
+  }
 });

@@ -10,6 +10,7 @@ const allowed={
 };
 function diagnostics(){
   const events=[];
+  const history=require('./login-diagnostics').loginHistory();
   function record(type,code,task){
     if(!['plugin','renderer','load','daily','trust','ui','loginPrepare','loginRejected','loginTimeout','loginCheck','loginCleanup'].includes(type))return;
     const event={type,code:['renderer','load'].includes(type)&&Number.isSafeInteger(code)?code:null};
@@ -29,19 +30,25 @@ function diagnostics(){
       platform:wine?'Wine':process.platform,arch:process.arch,electron:process.versions.electron,
       options,tabs:Number.isSafeInteger(tabs)?tabs:0,
       processWorkingSetsMiB:memory.length?Math.round(memory.reduce((a,b)=>a+b,0)/1024):null,
-      login:login ? {
-        legacyMigration:login.legacyMigration===true,
-        awaitingConfirmation:login.awaitingConfirmation===true,
-        heldLogin:login.heldLogin===true
-      } : undefined,
+      login:history.summary(login),
       recentEvents:events
     },null,2);
   }
-  return {record,report};
+  return {record,report,loginStep:history.step};
+}
+// Keep the Windows preview short enough for a laptop display while showing
+// every field. The saved file retains the indented JSON.
+function preview(content) {
+  if (content.split('\n').length < 25) return content;
+  const fields = Object.entries(JSON.parse(content));
+  // The native Windows dialog wraps at spaces. A minified nested object
+  // otherwise loses its right half on Wine. Only fold JSON indentation.
+  const compact = value => JSON.stringify(value,null,1).replace(/\n */g,' ');
+  return '{\n' + fields.map(([key,value]) => '  ' + JSON.stringify(key) + ': ' + compact(value)).join(',\n') + '\n}';
 }
 async function exportReport(dialog,win,content){
   const confirm=await dialog.showMessageBox(win,{title:'预览脱敏诊断信息',type:'info',
-    message:'请选择支持硬链接的私人目录（如 NTFS），避免共享或同步文件夹。若导出时意外退出，请先检查所选 JSON 是否已保存，已保存则无需重试。再清理本次导出残留的 el-diag-*.tmp 临时文件。',detail:content,
+    message:'请选择本机私人目录（如 NTFS），避免共享或同步。若意外退出，先检查所选 JSON 是否已保存，再清理本次残留的 el-diag-*.tmp 文件。',detail:preview(content),
     buttons:['取消','选择保存位置'],defaultId:0,cancelId:0});
   if(confirm.response!==1 || win.isDestroyed())return false;
   const result=await dialog.showSaveDialog(win,{title:'保存诊断信息',

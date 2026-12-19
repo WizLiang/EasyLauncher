@@ -1,8 +1,8 @@
 'use strict';
 (function () {
   const escape = value => String(value || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const labels = { review:'官方页面尚未确认角色。请在原标签继续登录，加载失败可重试。', saved:'再次进入会打开这个区服原有的浏览器会话，是否需要登录由官方页面决定', missing:'可从这张卡打开官方登录页' };
-  const statusNames = { review:'登录待确认', saved:'已记住此设备', missing:'官方登录' };
+  const labels = { local:'点「验证并进入」尝试续用原设备上的本角色登录。最终以官方验证为准。', stored:'旧记录仍在本机加密库中，未找到可直接使用的区服会话。请通过官方页面登录。', legacy:'使用本机原区服会话，由官方页面验证登录。', review:'官方页面尚未确认角色。请在原标签继续登录，加载失败可重试。', saved:'再次进入会打开这个区服原有的浏览器会话，是否需要登录由官方页面决定', missing:'可从这张卡打开官方登录页' };
+  const statusNames = { local:'本机待续登', stored:'旧记录保留', legacy:'旧版待验证', review:'登录待确认', saved:'已记住此设备', missing:'官方登录' };
   const qq = value => String(value || '').replace(/^o?0*(?=\d+$)/i,'');
   function findTab(tabs, account) {
     return tabs.find(tab => {
@@ -41,11 +41,11 @@
         active._identity && active._identity.qq === a.qq && active._identity.zoneId === a.zoneId && zone));
       const retry = tab?._loadError && !options.selected;
       const resume = current && a.loginNeedsReview && tab?._pendingConfirmation && !tab._authenticated;
-      const label = retry ? '重试登录' : canReenter ? '重进' : resume ? '继续登录' : current ? '当前角色' : tab ? '切换' : '进入';
+      const label = retry ? '重试登录' : canReenter ? '重进' : resume ? '继续登录' : current ? '当前角色' : tab ? '切换' : a.canVerifyLegacy ? '验证并进入' : '进入';
       const action = retry ? 'data-retry-login="' + key + '"' : canReenter ? 'data-reenter="' + key + '" title="在新标签进入原区服，登录过期时仍需验证"' :
         current && !resume ? 'disabled' : 'data-open-id="' + key + '" data-open-zone="' + zone + '"';
       const power = zone && window.EasyWeeklyPower.label(a.weeklyPower);
-      const status = a.loginNeedsReview ? 'review' : a.deviceRemembered ? 'saved' : 'missing';
+      const status = a.loginNeedsReview ? 'review' : a.deviceRemembered ? 'saved' : a.canVerifyLegacy ? (a.canContinueLocal ? 'local' : 'legacy') : a.originalLoginStored ? 'stored' : 'missing';
       const title = a.zoneName || (a.zoneId ? a.zoneId + '区' : '未绑定区服');
       return '<div class="account-sidebar-item" draggable="true" data-account-id="' + key + '">' +
         '<div class="account-card-heading"><span class="account-sidebar-win-name" title="' + escape(title) + '">' + escape(title) + '</span>' +

@@ -13,6 +13,48 @@ const cards = [
   {id:'c',qq:'987654321',zoneId:'3',groupId:'h',zoneName:'三区',windowName:'<测试>'}
 ];
 const groups = [{id:'g',name:'默认'},{id:'h',name:'日常'}];
+test('the local upgrade action is visibly pending, never marked as a verified login', () => {
+  const list=groupHtml(groups,[{...cards[0],originalLoginStored:true,canVerifyLegacy:true,canContinueLocal:true}],new Map());
+  assert.match(list,/本机待续登/);
+  assert.match(list,/验证并进入/);
+  assert.doesNotMatch(list,/已记住此设备|已登录|originalRevision/);
+});
+
+test('original record without a matching profile is distinguished from an officially recognized browser', () => {
+  const list = groupHtml(groups, [
+    {...cards[0],originalLoginStored:true,canVerifyLegacy:true},
+    {...cards[1],originalLoginStored:true},
+    {...cards[2],deviceRemembered:true,originalLoginStored:true}
+  ], new Map());
+  assert.equal((list.match(/验证并进入/g)||[]).length,1);
+  assert.match(list,/旧记录保留/);
+  assert.match(list,/旧版待验证/);
+  assert.match(list,/已记住此设备/);
+  assert.equal((list.match(/data-clear-cred-id/g)||[]).length,3);
+});
+
+test('explicit in-place role verification coalesces two steps but never opts in a batch, changed or closed tab', async () => {
+  const source = fs.readFileSync(require.resolve('../app/src/renderer/game'),'utf8');
+  const start = source.indexOf('async function createWebview(');
+  const end = source.indexOf('      tab._officialEntry = plan.entry;',start);
+  assert.ok(start > 0 && end > start);
+  for (const option of ['explicit','batch','other source','closed','changed']) {
+    const tab = {id:'tab-10-1',_pendingAccount:{...cards[0],canVerifyLegacy:true}};
+    const calls=[], tabs=[tab];
+    const prepareAccount = async(id,card,target,mode) => {
+      calls.push(mode);
+      if(option==='closed') tabs.pop();
+      return {chooseLogin:true,verifyLegacy:option!=='changed',sameAccountZone:option==='other source'?'2':undefined};
+    };
+    const create = vm.runInNewContext(source.slice(start,end)+'} createWebview;',{
+      window:{gameAPI:{prepareAccount}},tabs,openSidebar:null,
+      watchGameLoad(){},setGameLoadError(){},ipcRenderer:{send(){}}
+    });
+    await create(tab,option==='batch'?undefined:'resume-local');
+    assert.deepEqual(calls,option==='explicit'?[undefined,'verify-legacy']:[undefined]);
+  }
+});
+
 test('search expands matches without exposing hidden group launch or altering the source order', () => {
   const view = search => groupHtml(groups,cards,new Map(),{search});
   assert.ok(view('').indexOf('Beta') < view('').indexOf('alpha'));
@@ -207,16 +249,23 @@ test('login choice keeps its warning separate from zone text and submits each ch
   const start = source.indexOf('const loginChoice =');
   const end = source.indexOf('function setGameLoadError', start);
   const tab = {id:'active',_chooseLogin:true,_account:{zoneName:'<测试区>'}};
+  const heading = {}, legacy = {}, same = {querySelector:()=>heading};
   const calls = [], zone = {};
   let click;
   const choice = {addEventListener:(name,fn)=>{if (name === 'click') click = fn;}};
   const render = vm.runInNewContext(source.slice(start,end)+'\nrenderGameLoadError;', {
-    document:{getElementById:id=>({'login-choice':choice,'login-zone':zone})[id]},
+    document:{getElementById:id=>({'login-choice':choice,'login-zone':zone,'login-legacy':legacy,'login-same-qq':same})[id]},
     tabs:[tab], activeTabId:tab.id, gameLoadError:{}, renderRecovery:()=>{},
     createWebview:(target,mode)=>calls.push([target.id,mode])
   });
   render();
   assert.equal(choice.hidden,false);
+  assert.ok(legacy.hidden && same.hidden);
+  tab._verifyLegacy = true;
+  tab._sameAccountZone = '123';
+  render();
+  assert.ok(!legacy.hidden && !same.hidden);
+  assert.match(heading.textContent,/123 区/);
   assert.equal(zone.hidden,false);
   assert.match(zone.textContent,/<测试区>/);
   tab._account = null;

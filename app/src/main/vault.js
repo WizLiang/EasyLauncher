@@ -7,6 +7,7 @@ const { atomicWrite } = require('./settings');
 const { NATIVE_SESSION_FORMAT } = require('./game-partitions');
 const MAX_BACKUP_SIZE = 16*1024*1024;
 const MIGRATION_BACKUP = 'account-migration-backup';
+const PRIVATE_ROLE_FIELDS = ['sessionTicket', 'loginRoute', 'browserPartition', 'heldPartition', 'legacyLogin', 'originalRevision'];
 
 // Electron 11 predates safeStorage. DPAPI protects the AES key for the current Windows user.
 // Secrets travel through stdin, never command arguments, environment variables or plaintext files.
@@ -94,7 +95,26 @@ class Vault {
   }
   read() {
     if (!fs.existsSync(this.file)) return [];
-    return this.readEncrypted(this.file);
+    const saved = this.readEncrypted(this.file);
+    // The old application spreads account card fields into renderer messages.
+    // Confidential native state is therefore stored outside its card array.
+    if (saved?.nativeSessions === NATIVE_SESSION_FORMAT && saved.privateRoles !== undefined) {
+      if (!Array.isArray(saved.privateRoles) || !Array.isArray(saved.accounts) ||
+          saved.privateRoles.length !== saved.accounts.length || !Array.isArray(saved.retained141))
+        throw new Error('账号与本机登录记录不匹配，原数据未修改');
+      saved.accounts = saved.accounts.map((card,index) => {
+        const role = saved.privateRoles[index];
+        if (role === null) return card;
+        if (!role || role.id !== card.id || role.qq !== card.qq || role.zoneId !== card.zoneId)
+          throw new Error('账号与本机登录记录不匹配，原数据未修改');
+        for (const key of PRIVATE_ROLE_FIELDS) {
+          if (role[key] !== undefined) card[key] = role[key];
+        }
+        return card;
+      });
+      delete saved.privateRoles;
+    }
+    return saved;
   }
   async readForStartup(clearGameSessions) {
     const saved = this.read();
@@ -114,8 +134,41 @@ class Vault {
     const data = Buffer.concat([cipher.update(JSON.stringify(accounts), 'utf8'), cipher.final()]);
     return JSON.stringify({ format: 1, iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') });
   }
+  // 1.4.1 stores a QQ-wide record, with no trustworthy per-role binding.
+  // Keep one encrypted value in its original field. A qualifying local
+  // profile stores only the revision, never a second copy of that value.
+  compatibleData(accounts) {
+    const data = {...accounts};
+    delete data.qqLogins;
+    delete data.privateRoles;
+    if (accounts.retained141.length) {
+      const previous = this.readEncrypted(this.file);
+      const entries = previous?.qqLogins;
+      const allowed = previous?.nativeSessions === undefined ? null : new Set(previous.retained141 || []);
+      if (previous?.format !== 4 || !entries || typeof entries !== 'object' || Array.isArray(entries) ||
+          accounts.retained141.some(qq => typeof qq !== 'string' || !/^\d{5,12}$/.test(qq) ||
+            !Object.prototype.hasOwnProperty.call(entries,qq) || (allowed && !allowed.has(qq))))
+        throw new Error('旧登录记录已变化，原数据未修改');
+      data.qqLogins = Object.fromEntries(accounts.retained141.map(qq => [qq,entries[qq]]));
+    }
+    const roles = [];
+    data.accounts = accounts.accounts.map(card => {
+      const visible = {...card};
+      const fields = PRIVATE_ROLE_FIELDS.filter(key => card[key] !== undefined);
+      const role = fields.length ? {id:card.id,qq:card.qq,zoneId:card.zoneId} : null;
+      for (const key of fields) {
+        role[key] = card[key];
+        delete visible[key];
+      }
+      roles.push(role);
+      return visible;
+    });
+    if (roles.some(Boolean)) data.privateRoles = roles;
+    return data;
+  }
   write(accounts) {
-    atomicWrite(this.file, this.encrypt(accounts));
+    const compatible = accounts?.nativeSessions === NATIVE_SESSION_FORMAT && Array.isArray(accounts.retained141);
+    atomicWrite(this.file, this.encrypt(compatible ? this.compatibleData(accounts) : accounts));
   }
   backup(label = 'account-split') {
     if (!/^[a-z-]+$/.test(label)) throw new Error('无效备份名称');

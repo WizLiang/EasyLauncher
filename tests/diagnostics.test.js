@@ -81,3 +81,73 @@ test('login diagnostics export only flags and fixed event names',()=>{
  assert.match(text,/本次迁移旧登录 是/);
  assert.doesNotMatch(text,/未知事件/);
 });
+
+test('login presence and directory absence are independent booleans and categories, never credential data',()=>{
+  const d=diagnostics();
+  const input={version:'1.5.3-alpha.7',settings:{get:()=>undefined},tabs:0,metrics:[],
+    login:{upgrade:'noBrowser',originalLoginStored:true,qqLogins:{test:'PRIVATE'},legacyPending:false}};
+  const data=d.report(input);
+  const result=JSON.parse(data).login;
+  assert.equal(result.upgrade,'noBrowser');
+  assert.equal(result.originalLoginStored,true);
+  assert.equal(result.legacyPending,false);
+  const {text}=require('../app/src/main/error-report').prepareReport(data);
+  assert.match(text,/原加密库保留旧登录记录/);
+  assert.doesNotMatch(text+data,/PRIVATE|qqLogins/);
+  input.login.originalLoginStored='PRIVATE';
+  assert.equal(JSON.parse(d.report(input)).login.originalLoginStored,false);
+});
+
+test('login history retains only eight recent fixed steps, independent of failure events',async()=>{
+  const d=diagnostics();
+  const input={version:'1.5.3-alpha.5',settings:{get:()=>undefined},tabs:1,metrics:[],
+    login:{upgrade:'retained',legacyPending:true,legacyConfirmed:false,legacyMigration:true,steps:['PRIVATE']}};
+  const trace=['offered','legacy','waiting','game','player','zoneMismatch','retry','sourceBusy','shared','confirmed'];
+  for(const key of trace) {
+    d.loginStep(key);
+    d.loginStep(key);
+    d.loginStep('PRIVATE');
+    d.loginStep('__proto__');
+    d.loginStep(123456789);
+  }
+  const data=d.report(input);
+  const snapshot=JSON.parse(data);
+  assert.deepEqual(snapshot.login.steps,trace.slice(-8));
+  assert.equal(snapshot.login.legacyPending,true);
+  assert.equal(snapshot.login.legacyConfirmed,false);
+  assert.equal(snapshot.login.upgrade,'retained');
+  assert.deepEqual(snapshot.recentEvents,[]);
+  const report=require('../app/src/main/error-report').prepareReport(data);
+  assert.match(report.text,/同 QQ 换区/);
+  assert.match(report.text,/角色确认成功/);
+  assert.match(report.text,/区服不符/);
+  assert.doesNotMatch(report.text+report.url+data,/PRIVATE|123456789|__proto__/);
+  const bad=d.report({...input,login:{upgrade:'PRIVATE',legacyPending:'PRIVATE'}});
+  assert.equal(JSON.parse(bad).login.upgrade,undefined);
+  assert.doesNotMatch(bad,/PRIVATE/);
+  for (let i=0;i<10;i++)d.record('load',-7);
+  const long=d.report(input);
+  const dialog={showMessageBox:async(_win,args)=>{
+    assert.deepEqual(JSON.parse(args.detail),JSON.parse(long));
+    assert.ok(args.detail.split('\n').length<20);
+    assert.ok(args.detail.split(/\s+/).every(word => word.length<=32));
+    assert.equal(args.defaultId,0);
+    return {response:0};
+  }};
+  assert.equal(await exportReport(dialog,{},long),false);
+});
+
+test('upgrade reasons in exported reports are deduplicated allowlisted categories only',()=>{
+ const d=diagnostics();
+ const input={version:'1.5.3-alpha.9',settings:{get:()=>undefined},tabs:0,metrics:[],
+   login:{upgrade:'native',localChecks:['localSession','PRIVATE','localAmbiguous','localSession',{},'__proto__','123456789']}};
+ d.loginStep('localReady');d.loginStep('localReturned');
+ const data=d.report(input), snapshot=JSON.parse(data);
+ assert.deepEqual(snapshot.login.localChecks,['localSession','localAmbiguous']);
+ assert.deepEqual(snapshot.login.steps,['localReady','localReturned']);
+ const report=require('../app/src/main/error-report').prepareReport(data);
+ assert.match(report.text,/本机续登检查/);
+ assert.match(report.text,/已识别原版会话格式/);
+ assert.match(report.text,/官方页面要求重新登录/);
+ assert.doesNotMatch(report.text+data,/PRIVATE|__proto__|123456789/);
+});

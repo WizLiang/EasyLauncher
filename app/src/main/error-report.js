@@ -22,6 +22,7 @@ function prepareReport(content) {
     ...(snapshot.login ? ['本次迁移旧登录 ' + (snapshot.login.legacyMigration ? '是' : '否') +
       '，有标签待确认 ' + (snapshot.login.awaitingConfirmation ? '是' : '否') +
       '，有隔离登录状态 ' + (snapshot.login.heldLogin ? '是' : '否')] : []),
+    ...require('./login-diagnostics').describeLogin(snapshot.login),
     '本次启动最近异常（从早到晚）',
     ...recentEvents.map(e => '- ' + (labels[e.type] || '未知事件') +
       (e.task ? ' / ' + e.task : '') + (e.code == null ? '' : ' / ' + e.code)),

@@ -77,6 +77,14 @@
         <strong>不要扫描他人发来的登录二维码</strong>
         扫码确认后，即使你修改了密码，对方设备也可能保持登录。
       </p>
+      <button type="button" id="login-legacy" data-mode="verify-legacy" hidden>
+        <strong>验证旧版登录</strong>
+        <span>在官方页面使用本机原区服的登录状态。若已失效，请重新登录。</span>
+      </button>
+      <button type="button" id="login-same-qq" data-mode="same-account" hidden>
+        <strong></strong>
+        <span>仅这次换区使用。关闭换区标签后可再打开原区服。</span>
+      </button>
       <button type="button" data-mode="temporary">
         <strong>仅本次登录</strong>
         <span>共用电脑建议选此项。关闭标签后清除本次登录状态。</span>

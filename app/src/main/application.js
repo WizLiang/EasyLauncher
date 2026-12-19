@@ -12,7 +12,7 @@ const { Vault, protectWindows } = require('./vault');
 const { gameLocation, normalizeUin } = require('./credentials');
 const { isReturnPage } = require('./session-refresh');
 const { OfficialSessions } = require('./official-sessions');
-const { Accounts } = require('./accounts');
+const { Accounts, confirmLegacyUpgrade } = require('./accounts');
 const { resolveAccountZone } = require('./account-zones');
 const { listAccountPartitions, clearRestoredGameSessions, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
 const { SpeedControl } = require('./speed');
@@ -124,6 +124,7 @@ function start({ app, paths, settings, resource }) {
     work.catch(error => log('屏蔽其他玩家：' + error.message));
   }
   let officialSessions;
+  let upgradeState;
   const forwardedEscape = new Set();
   const hosts = new Set();
   const systemIcons=new (require('./system-icons').SystemIcons)(nativeTheme,resource);
@@ -308,7 +309,7 @@ function start({ app, paths, settings, resource }) {
           if (!gameLocation(url)) confirmedEntries.delete(guest);
         }
         if (isMainFrame && !inPage && loginContext.remembered &&
-            !(loginContext.qq && gameLocation(url)?.zone === loginContext.zone)) {
+            (loginContext.verifyingLegacy || !(loginContext.qq && gameLocation(url)?.zone === loginContext.zone))) {
           if (!officialSessions.markUnverified(loginContext, guest)) guest.stop();
         }
         if (isMainFrame && !inPage) log(`游戏标签 ${guest.id}：开始加载 ${pageHost(url)}`);
@@ -340,7 +341,10 @@ function start({ app, paths, settings, resource }) {
         if (isMainFrame) log(`游戏标签 ${guest.id}：已收到网页 ${pageHost(url)}（HTTP ${status}）`);
       });
       guest.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
-        if(isMainFrame && code!==-3)diagnostic.record('load',code);
+        if (isMainFrame && code !== -3) {
+          diagnostic.record('load',code);
+          if (!roleActive && !loginContext.revoked) diagnostic.loginStep('failed');
+        }
         if (code === -3) return;
         log(`游戏标签 ${guest.id}：${isMainFrame ? '主页面' : '内嵌页面'}加载失败 ${pageHost(url)} ${description} (${code})`);
       });
@@ -428,7 +432,8 @@ function start({ app, paths, settings, resource }) {
       replayController.battleReplays=new (require('./battle-replay-capture').BattleReplayCapture)(replayController,replayStore,()=>settings.get('battleReplayCapture'),log);
       guest.once('destroyed', () => qualityControllers.delete(guest));
       guest.once('destroyed', () => {activities.release(replayController);visibilityControllers.delete(guest);});
-      const cookieEvents = loginContext.remembered && !loginContext.switchingZone && guest.session?.cookies;
+      const cookieEvents = loginContext.remembered && !loginContext.legacyBrowser &&
+        !loginContext.switchingZone && guest.session?.cookies;
       if (cookieEvents?.on) {
         const onCookieChanged = (_event, cookie) => {
           if (!roleActive || loginContext.revoked || loginContext.unverified.size || !loginContext.qq) return;
@@ -469,6 +474,8 @@ function start({ app, paths, settings, resource }) {
       }, log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && !loginContext.revoked && controller.hasPlayerModel(); },
         onLoginIssue: diagnostic.record,
+        onLoginStep: diagnostic.loginStep,
+        requirePrimaryIdentity: loginContext.legacyBrowser || loginContext.sameAccount,
         onLoginSaved: () => {
           if (loginContext.remembered && !loginContext.switchingZone && !loginContext.revoked && loginContext.qq) {
             officialSessions.captureTicket(loginContext, guest.session, loginContext.qq);
@@ -729,9 +736,13 @@ function start({ app, paths, settings, resource }) {
         try{metrics=app.getAppMetrics();}catch{ /* report unavailable memory */ }
         const tabs=[...guests.values()].reduce((sum,set)=>sum+set.size,0);
         const login = {
-          legacyMigration:accounts.legacyMigration,
-          awaitingConfirmation:[...officialSessions.live.values()].some(ctx => !ctx.revoked && ctx.unverified.size > 0),
-          heldLogin:accounts.items.some(card => !!card.heldPartition)
+          legacyMigration:accounts.legacyMigration, upgrade:upgradeState,
+          originalLoginStored:accounts.retained141.size > 0,
+          localChecks:[...new Set(accounts.originalStatus.values())],
+          legacyPending:accounts.items.some(card => card.legacyLogin === 'candidate'),
+          legacyConfirmed:accounts.items.some(card => card.legacyLogin === 'verified' && card.browserPartition),
+          awaitingConfirmation:[...officialSessions.live.values()].some(ctx => !ctx.revoked && (!ctx.confirmed || ctx.unverified.size > 0)),
+          heldLogin:accounts.items.some(card => !!card.heldPartition && card.legacyLogin !== 'candidate')
         };
         const content=diagnostic.report({version,wine:runningInWine,settings,tabs,metrics,login});
         if(share){
@@ -1310,7 +1321,11 @@ function start({ app, paths, settings, resource }) {
       const card = accountId ? accounts.find(accountId) : null;
       if ((accountId || target) && !card) throw new Error('账号卡不存在');
       const entry = settings.get('gameEntry') === 'qqgame' ? QQGAME : OFFICIAL;
-      const loginMode = mode === undefined && settings.get('rememberOfficialLogin') ? 'remember' : mode;
+      if ((mode === 'verify-legacy' || mode === 'same-account') &&
+          (!card || target || win.webContents !== event.sender)) throw Error('请从账号卡选择登录方式');
+      const offer = mode === undefined && card && !target ? officialSessions.loginAlternatives(card) : null;
+      const loginMode = mode === undefined && settings.get('rememberOfficialLogin') &&
+        !offer?.legacy && !offer?.source ? 'remember' : mode;
       const sourceId = mode?.reentryGuest;
       let plan;
       if (sourceId !== undefined) {
@@ -1509,8 +1524,19 @@ function start({ app, paths, settings, resource }) {
     const dpapi = resource('native', 'easy-dpapi.exe');
     const vault = new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi));
     const saved = await vault.readForStartup(() => clearRestoredGameSessions(paths.profile, name => session.fromPartition(name)));
-    accounts = new Accounts(vault, saved, await listAccountPartitions(paths.profile));
-    officialSessions = new OfficialSessions(accounts, name => session.fromPartition(name), changed, log, paths.profile, diagnostic.record);
+    const partitions = await listAccountPartitions(paths.profile);
+    const inspection = require('./legacy-profile').inspectUpgrade(saved, partitions,
+      pendingLocal => require('./runtime-source').upgradedFromOriginal(resource(), pendingLocal));
+    const migration = confirmLegacyUpgrade(saved, dialog, inspection);
+    if (!migration) return app.quit();
+    upgradeState = inspection.state;
+    const preserve = migration === 'preserve';
+    accounts = new Accounts(vault, saved, partitions, preserve || inspection.state === 'native' ? inspection.candidates : undefined, preserve);
+    for (const state of new Set(accounts.originalStatus.values())) {
+      const label = require('./login-diagnostics').localStatusLabel(state);
+      if (label) log('本机续登检查：' + label);
+    }
+    officialSessions = new OfficialSessions(accounts, name => session.fromPartition(name), changed, log, paths.profile, diagnostic.record, diagnostic.loginStep);
     try {
       const backups = vault.sanitizeMigrationBackups();
       if (backups.sanitized) log('已清理历史账号迁移备份中的登录凭证及密码');

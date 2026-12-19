@@ -148,4 +148,50 @@ async function readSource(source) {
   throw Error('请选择 1.4.1 ZIP、app.asar 或已安装目录');
 }
 
-module.exports = {readSource, readAsar, asarIndex, removeTree};
+function isOriginalInstall(root) {
+  try {
+    const resources = path.join(root,'resources');
+    if (!stat(root)?.isDirectory() || !stat(resources)?.isDirectory()) return false;
+    const bytes = readFile(path.join(resources,'app.asar'),maxAsar);
+    return legacyVersion(createHash('sha256').update(bytes).digest('hex')) === '1.4.1';
+  } catch (_) { return false; }
+}
+
+// A user may have quit at the previous build's first-run prompt, leaving
+// 1.4.1 data completely untouched. Follow only the exact test packages that
+// could have shown that prompt, never a loose backup or a version string.
+const earlyLocalTests = new Set([
+  'b9c96cfb2c1122f34d9e2b4be7551bce998187ddfa3e9085c898e5c7ec748ad7',
+  '9d7dbb1f7b16891ad56b0a378aaa880c6bb455baf480617f07040ac805a50a0b'
+]);
+const pendingUpdates = new Set([
+  '255cfe254ba8f3dc1844487e1418d5f2f9078099be5a50fc64e3b320ceba5438',
+  'f0015e044cded9492419d727bb108b1fe858c7c1940e7e58fd01bdf94b1884dc',
+  '6176c7b4b2b30c52c9c1f11038d3a5f6c6c2af8d967a1e29b05c6025da4efb90',
+  '2b5ef7983fd11f646d470ede73c151e93bd4f857cdc980457b82c022703a2e50',
+  ...earlyLocalTests
+]);
+
+function upgradedFromOriginal(resources, pendingLocal = false) {
+  try {
+    const backups = path.join(resources,'community-backups');
+    if (!stat(backups)?.isDirectory()) return false;
+    const current = readFile(path.join(resources,'app.asar'),maxAsar);
+    let digest = createHash('sha256').update(current).digest('hex');
+    const seen = new Set([digest]);
+    while (seen.size <= pendingUpdates.size + 1) {
+      const previous = readFile(path.join(backups,digest + '.previous'),64).toString();
+      if (pendingLocal && seen.size === 1 && !earlyLocalTests.has(previous)) return false;
+      const original = legacyVersion(previous) === '1.4.1';
+      if (seen.has(previous) || (!original && !pendingUpdates.has(previous))) return false;
+      const saved = readFile(path.join(backups,previous + '.bak'),maxAsar);
+      if (createHash('sha256').update(saved).digest('hex') !== previous) return false;
+      if (original) return true;
+      seen.add(previous);
+      digest = previous;
+    }
+    return false;
+  } catch (_) { return false; }
+}
+
+module.exports = {isOriginalInstall, upgradedFromOriginal, readSource, readAsar, asarIndex, removeTree};

@@ -55,6 +55,10 @@ function startImport({app, BrowserWindow, dialog, ipcMain, nativeTheme, resource
         if (closed || rendererGone || result.canceled || !result.filePaths[0]) return;
         await install(result.filePaths[0], resources, choice);
         if (closed || rendererGone) return;
+        if (kind === 'folder') {
+          require('./import-cards').offerCards(result.filePaths[0],resources,win,dialog);
+          if (closed || rendererGone) return;
+        }
         // Only this explicit user action can restart the app. A failed check
         // on the next launch reopens the wizard without running an import.
         const args = process.argv.slice(1).filter(arg => arg !== '--import-runtime');

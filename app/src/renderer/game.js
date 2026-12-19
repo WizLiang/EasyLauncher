@@ -418,7 +418,7 @@
 
     // 尝试自动登录
     function tryPendingInject(tab) {
-      if (!tab._pendingAccount) return;
+      if (tab._officialOnly || !tab._pendingAccount) return;
       if (!tab._webview) return;
 
       const acc = tab._pendingAccount;
@@ -545,6 +545,11 @@
       renderRecovery();
       const tab = tabs.find(t => t.id === activeTabId);
       loginChoice.hidden = !tab?._chooseLogin;
+      const legacy = document.getElementById('login-legacy');
+      const same = document.getElementById('login-same-qq');
+      legacy.hidden = !tab?._verifyLegacy;
+      same.hidden = !tab?._sameAccountZone;
+      same.querySelector('strong').textContent = same.hidden ? '' : '使用同一 QQ 换区（来自 ' + tab._sameAccountZone + ' 区）';
       const zone = tab?._account?.zoneName || (tab?._account?.zoneId ? tab._account.zoneId + ' 区' : '');
       const loginZone = document.getElementById('login-zone');
       loginZone.hidden = !zone;
@@ -575,7 +580,15 @@
       const pending = tab._pendingAccount;
       let plan;
       tab._preparing=true;
-      try { plan = await window.gameAPI.prepareAccount(tab.id, pending?.id, pending?.targetZone, mode); }
+      try {
+        // Only the explicit “验证并进入” action may skip the second choice.
+        // Batch, startup and zone-switch tabs never opt in on the user's behalf.
+        const verify = mode === 'resume-local' && pending?.canVerifyLegacy && !pending.targetZone;
+        plan = await window.gameAPI.prepareAccount(tab.id, pending?.id, pending?.targetZone, verify ? undefined : mode);
+        if (verify && plan?.chooseLogin && plan.verifyLegacy && !plan.sameAccountZone && tabs.includes(tab)) {
+          plan = await window.gameAPI.prepareAccount(tab.id, pending.id, undefined, 'verify-legacy');
+        }
+      }
       catch (error) {
         if (tabs.includes(tab)) {
           setGameLoadError(tab, error.message.replace(/^Error invoking remote method '[^']+': Error: /, ''));
@@ -587,12 +600,15 @@
       if (!plan) { setGameLoadError(tab, '无法准备游戏入口，请关闭此标签后重试。'); return; }
       if (plan.chooseLogin) {
         tab._chooseLogin = true;
+        tab._verifyLegacy = plan.verifyLegacy;
+        tab._sameAccountZone = plan.sameAccountZone;
         if (openSidebar === 'accounts') renderAccountSidebar();
         setGameLoadError(tab, '');
         return;
       }
       tab._officialEntry = plan.entry;
-      tab._pendingConfirmation=plan.partition.startsWith('persist:official-');
+      tab._officialOnly = !!plan.officialOnly;
+      tab._pendingConfirmation=plan.partition.startsWith('persist:');
       const webview = document.createElement('webview');
       webview.setAttribute('plugins', '');
       // 不设置 allowpopups，阻止 window.open 弹窗
@@ -694,14 +710,16 @@
         }
       });
       webview.addEventListener('did-start-navigation',event=>{
-        if(event.isMainFrame && !event.isInPlace && plan.partition.startsWith('persist:official-'))tab._pendingConfirmation=true;
+        if(event.isMainFrame && !event.isInPlace && plan.partition.startsWith('persist:'))tab._pendingConfirmation=true;
         if(event.isMainFrame && !event.isInPlace)tab.recovery.cancel();
       });
 
       // 处理页面加载失败
       webview.addEventListener('did-fail-load', (e) => {
         if (e.isMainFrame && e.errorCode !== -3) {
-          setGameLoadError(tab, `游戏入口加载失败（${e.errorDescription} ${e.errorCode}），可以尝试刷新。`);
+          setGameLoadError(tab, e.errorCode === -105 ?
+            '游戏入口域名解析失败（-105）。请检查网络后在原标签刷新，无需清除登录。' :
+            `游戏入口加载失败（${e.errorDescription} ${e.errorCode}），可以尝试刷新。`);
         }
       });
 
@@ -743,7 +761,9 @@
       const idx = tabs.findIndex(t => t.id === tabId);
       if (idx === -1) return;
 
-      if (tabs[idx]._pendingConfirmation && !window.confirm('角色尚未重新确认。现在关闭会清除此角色记住的登录状态，仍要关闭吗？')) return;
+      if (tabs[idx]._pendingConfirmation && !window.confirm(tabs[idx]._officialOnly ?
+        '官方尚未确认角色，关闭后可从账号卡重新尝试。仍要关闭吗？' :
+        '角色尚未重新确认。现在关闭会清除此角色记住的登录状态，仍要关闭吗？')) return;
       const tab = tabs[idx];
       clearActivityReminders(guestIdFor(tab));
       tab.recovery?.dispose();
@@ -1562,7 +1582,7 @@
         const tab = tabs.find(t => t.id === activeTabId);
         if (tab?._webview && tab._officialEntry) {
           tab._pendingAccount = tab._account;
-          if(tab._webview.getAttribute('partition')?.startsWith('persist:official-'))tab._pendingConfirmation=true;
+          if(tab._webview.getAttribute('partition')?.startsWith('persist:'))tab._pendingConfirmation=true;
           ipcRenderer.invoke('open-official-login', guestIdFor(tab), tab._officialEntry)
             .catch(error => alert(error.message || '打开官方登录页失败'));
         }
@@ -1645,13 +1665,17 @@
 
       if (target.classList.contains('delete') || target.closest('.delete')) {
         const btn = target.classList.contains('delete') ? target : target.closest('.delete');
+        if (accounts.find(a => a.id === btn.dataset.deleteId)?.originalLoginStored &&
+            !window.confirm('删除此卡也会清除这个 QQ 的原版共享登录记录。其他区服已确认的独立会话会保留。继续删除？')) return;
         window.gameAPI.removeAccount(btn.dataset.deleteId);
         return;
       }
 
       if (target.dataset.clearCredId || target.closest('[data-clear-cred-id]')) {
         const btn = target.dataset.clearCredId ? target : target.closest('[data-clear-cred-id]');
-        if (!window.confirm('忘记这张账号卡在本机的登录状态？\n如果还有标签使用此登录状态，关闭这些标签后才会清理。\n手动保存的密码会保留，其他设备不受影响。')) return;
+        const legacyNote = accounts.find(a => a.id === btn.dataset.clearCredId)?.originalLoginStored ?
+          '同时清除此 QQ 的原版共享登录记录，其他区服已确认的独立会话会保留。\n' : '';
+        if (!window.confirm('忘记这张账号卡在本机的登录状态？\n' + legacyNote + '如果还有标签使用此登录状态，关闭这些标签后才会清理。\n手动保存的密码会保留，其他设备不受影响。')) return;
         window.gameAPI.clearLoginEnvironment(btn.dataset.clearCredId, btn.dataset.clearZone || '')
           .catch(error => window.alert(error.message || '清理浏览器会话失败'));
         return;
@@ -1785,7 +1809,7 @@
         catch (error) { accountGroupFailure(error); return; }
         switchTab(existing.id); setSidebar(null); return;
       }
-      addTab(accountTabName(account), account);
+      addTab(accountTabName(account), account, account.canVerifyLegacy ? 'resume-local' : undefined);
     });
 
     ipcRenderer.on('game-authenticated', (_event, guestId, identity, revoked, pending) => {
