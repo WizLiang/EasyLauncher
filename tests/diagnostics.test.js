@@ -137,6 +137,18 @@ test('login history retains only eight recent fixed steps, independent of failur
   assert.equal(await exportReport(dialog,{},long),false);
 });
 
+test('Windows missing profile reports survive native restarts without paths or identifiers',()=>{
+ const d=diagnostics();
+ const input={settings:{get:()=>undefined},tabs:0,metrics:[],
+   login:{upgrade:'native',partitionLayout:'absent',originalLoginStored:true,localChecks:['localNoBrowser','PRIVATE']}};
+ const data=d.report(input);
+ const report=require('../app/src/main/error-report').prepareReport(data);
+ assert.match(report.text,/启动时没有 Partitions 目录/);
+ assert.match(report.text,/未找到旧版区服目录/);
+ input.login.partitionLayout='PRIVATE';
+ assert.doesNotMatch(data+d.report(input),/PRIVATE/);
+});
+
 test('upgrade reasons in exported reports are deduplicated allowlisted categories only',()=>{
  const d=diagnostics();
  const input={version:'1.5.3-alpha.9',settings:{get:()=>undefined},tabs:0,metrics:[],

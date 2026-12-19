@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { setFlashLocale } = require('./wine-compat');
-const { normalizeUin, gameLocation, loginRoute } = require('./credentials');
+const { normalizeUin, gameLocation, loginRoute, isQQGameHall, isSelection } = require('./credentials');
 const OFFICIAL = 'https://huoying.qq.com/';
 const QQGAME = 'https://minigame.qq.com/plat/social_hall/app_frame/?appid=10190';
 function isGameUrl(value) {
@@ -29,6 +29,7 @@ function configureRuntime(app, settings, resource) {
 }
 // Only the initial direct navigation may fall back. Do not replay a failed
 // login, reload a running game or interrupt an embedded login challenge.
+const loginHost = /^(?:(?:[a-z0-9-]+\.)*ptlogin2|login|qlogin)\.qq\.com$/i;
 function loginFallback(entry) {
   let active = entry === OFFICIAL || entry === QQGAME;
   return value => {
@@ -38,14 +39,26 @@ function loginFallback(entry) {
     let u;
     try { u = new URL(value); } catch { return; }
     if (u.protocol !== 'https:' || u.port || u.username || u.password) return;
-    if (/^(?:(?:[a-z0-9-]+\.)*ptlogin2|login|qlogin)\.qq\.com$/i.test(u.hostname) ||
+    if (loginHost.test(u.hostname) ||
         (entry === QQGAME && u.origin === 'https://huoying.qq.com' && u.pathname === '/')) return entry;
   };
 }
 
+// An embedded login frame can load in the background. Its presence is
+// diagnostic only: never redirect, clear a login or infer rejection here.
+function navigationStep(value, main) {
+  let url;
+  try { url = new URL(value); } catch { return; }
+  if (url.protocol !== 'https:' || url.port || url.username || url.password) return;
+  if (loginHost.test(url.hostname)) return main ? 'loginPage' : 'loginFrame';
+  if (isSelection(value)) return 'selectionPage';
+  if (main && isQQGameHall(value)) return 'hallPage';
+  if (main && url.hostname === 'huoying.qq.com' && url.pathname === '/') return 'homePage';
+}
+
 function attachLoginMemory(guest, confirmRole, log, options = {}) {
   let timer, generation = 0, current = '', last = '', notified = '', stopped = false;
-  let gameFrame = '', playerSeen = false;
+  let gameFrame = '', playerSeen = false, authenticated = false;
   const confirmLogin = options.confirmLogin || (() => false);
   const delay = options.delay === undefined ? 1500 : options.delay;
   const retryDelay = options.retryDelay === undefined ? 2000 : options.retryDelay;
@@ -99,6 +112,7 @@ function attachLoginMemory(guest, confirmRole, log, options = {}) {
         return;
       }
       matched();
+      authenticated = true;
       last = url;
       if (options.onLoginSaved) options.onLoginSaved();
     } catch (_) {
@@ -135,12 +149,16 @@ function attachLoginMemory(guest, confirmRole, log, options = {}) {
   guest.on('did-start-navigation', (_event, url, inPlace, isMainFrame, processId, frameId) => {
     const leavingGame = gameFrame && gameFrame === processId + ':' + frameId;
     if (!inPlace && (isMainFrame || leavingGame || gameLocation(url))) {
-      generation++; current = ''; last = ''; notified = ''; gameFrame = ''; clearTimeout(timer);
+      generation++; current = ''; last = ''; notified = ''; gameFrame = ''; authenticated = false; clearTimeout(timer);
       if (options.onRoleReset) options.onRoleReset();
     }
   });
   for (const name of ['did-navigate', 'did-navigate-in-page']) guest.on(name, (_event, url) => observe(url));
   guest.on('did-frame-navigate', (_event, url, _code, _status, _isMain, processId, frameId) => {
+    if (!authenticated && !stopped && typeof _isMain === 'boolean') {
+      const step = navigationStep(url, _isMain);
+      if (step) options.onLoginStep?.(step);
+    }
     if (gameLocation(url) && Number.isInteger(processId) && Number.isInteger(frameId)) gameFrame = processId + ':' + frameId;
     observe(url);
   });

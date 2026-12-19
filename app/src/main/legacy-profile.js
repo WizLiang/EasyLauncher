@@ -29,6 +29,23 @@ function inspectUpgrade(saved, partitions, isOriginal) {
       if (pending.length && isOriginal(true)) {
         for (const card of pending) candidates.add(card.heldPartition);
       }
+      // The first conversion can run before the original browser is present.
+      // A fresh in-place update after reopening 1.4.1 may still have the
+      // converted vault. Recheck only an exact, previously unlinked role.
+      const disk = new Set(partitions);
+      const returned = saved.accounts.filter(card => {
+        const owner = normalizeUin(card?.qq);
+        const profile = rolePartition(card);
+        if (!profile || !disk.has(profile) || !saved.retained141.includes(owner) ||
+            card.browserPartition || card.heldPartition || card.legacyLogin || card.sessionTicket ||
+            card.loginRoute || card.originalRevision !== undefined || card.credentials || card.credential ||
+            saved.pendingPartitions?.includes(profile) || !uniqueOriginalRole(card,saved.accounts,disk)) return false;
+        const record = saved.qqLogins?.[owner];
+        return !!record && !record.rejected && !record.protectedZones;
+      });
+      if (returned.length && isOriginal()) {
+        for (const card of returned) candidates.add(rolePartition(card));
+      }
     }
     return {candidates, state:saved?.nativeSessions ? 'native' : 'none'};
   }
@@ -77,6 +94,20 @@ function uniqueOriginalRole(card, items, disk) {
     disk.has(rolePartition(card));
 }
 
+// Report only fixed reason codes, including on later native startups when
+// the original one-time migration result is no longer available.
+function missingProfileReason(card, record, disk, pending) {
+  const expected = rolePartition(card);
+  if (!expected) return 'localNoZone';
+  if (record?.rejected || record?.protectedZones) return 'localBlocked';
+  if (pending.has(expected)) return 'localClearing';
+  if (disk.has(expected)) return 'localUnlinked';
+  const legacy = [...disk].filter(isLegacyAccountPartition);
+  if (!legacy.length) return 'localNoBrowser';
+  return legacy.some(p => p.startsWith('persist:qq-' + normalizeUin(card.qq) + '-zone-')) ?
+    'localOtherZone' : 'localNoOwner';
+}
+
 function checkOriginalLogin(card, record) {
   if (!record || record.rejected || record.protectedZones || record.url ||
       typeof record.revision !== 'string' || !/^[a-f0-9]{24}$/.test(record.revision))
@@ -104,4 +135,4 @@ function checkOriginalLogin(card, record) {
   return {status:sessionOnly ? 'localSession' : 'localCompatible', session};
 }
 
-module.exports = {isLegacyVault, rolePartition, inspectUpgrade, linkedLegacyProfile, uniqueOriginalRole, checkOriginalLogin};
+module.exports = {isLegacyVault, rolePartition, inspectUpgrade, linkedLegacyProfile, uniqueOriginalRole, checkOriginalLogin, missingProfileReason};

@@ -7,7 +7,15 @@ const upgradeLabels = Object.freeze({
   notDirect:'未确认从 1.4.1 直接升级', noBrowser:'未找到旧版区服目录',
   noMatch:'没有符合条件的区服会话', cardsOnly:'仅迁移账号卡', retained:'已保留旧会话待验证'
 });
+const partitionLabels = Object.freeze({
+  absent:'启动时没有 Partitions 目录', empty:'启动时 Partitions 目录为空',
+  other:'仅有其他浏览器目录', legacy:'存在旧版区服目录'
+});
 const localLabels = Object.freeze({
+  localNoBrowser:'未找到旧版区服目录', localNoOwner:'没有该账号的旧版区服目录',
+  localNoZone:'账号卡缺少有效区服', localOtherZone:'仅找到该账号其他区服的目录',
+  localUnlinked:'区服目录存在，但未关联旧记录', localBlocked:'原版记录已停用或受保护',
+  localClearing:'原区服正在清理',
   localFormat:'旧记录格式不适用', localRoute:'原登录入口不匹配', localExpired:'旧记录有效期不适用',
   localUnsupported:'未找到兼容的本机登录', localIdentity:'旧记录身份无法确认',
   localSession:'已识别原版会话格式', localCompatible:'可验证原设备登录',
@@ -22,7 +30,9 @@ const stepLabels = Object.freeze({
   localReady:'已准备原设备登录，等待官方验证', localFailed:'未能恢复原设备登录',
   localReturned:'官方页面要求重新登录',
   temporary:'临时登录', fresh:'新登录', waiting:'等待官方登录',
-  game:'到达游戏页', player:'游戏角色已加载', confirmed:'角色确认成功',
+  game:'已加载游戏入口，尚未确认角色', player:'游戏角色已加载', confirmed:'角色确认成功',
+  loginPage:'主页面打开官方登录页', loginFrame:'加载了内嵌官方登录页',
+  selectionPage:'加载了选区页', hallPage:'加载了游戏大厅', homePage:'返回游戏官网首页',
   qqMismatch:'账号不符', zoneMismatch:'区服不符', retry:'未确认就关闭，可重试',
   rejected:'角色未通过验证', timeout:'确认超时', failed:'加载失败',
   ambiguous:'身份信息不一致', checkFailed:'登录检查失败', missingIdentity:'未确认登录身份'
@@ -47,6 +57,7 @@ function loginHistory() {
     };
     if (known(upgradeLabels,login.upgrade)) {
       state.upgrade = login.upgrade;
+      if (known(partitionLabels,login.partitionLayout)) state.partitionLayout = login.partitionLayout;
       state.originalLoginStored = login.originalLoginStored === true;
       const checks = Array.isArray(login.localChecks) ? login.localChecks.filter(localStatusLabel) : [];
       if (checks.length) state.localChecks = [...new Set(checks)];
@@ -63,6 +74,7 @@ function describeLogin(login) {
   const lines = [];
   if (known(upgradeLabels,login?.upgrade)) {
     const labels = [upgradeLabels[login.upgrade]];
+    if (known(partitionLabels,login.partitionLayout)) labels.push(partitionLabels[login.partitionLayout]);
     if (login.originalLoginStored === true) labels.push('原加密库保留旧登录记录');
     if (login.legacyPending) labels.push('有旧会话待验证');
     if (login.legacyConfirmed) labels.push('有旧会话已确认');

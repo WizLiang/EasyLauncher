@@ -1,6 +1,7 @@
 'use strict';
 const weeklyPower = require('../shared/weekly-power');
-const {isLegacyVault, rolePartition, linkedLegacyProfile, uniqueOriginalRole, checkOriginalLogin} = require('./legacy-profile');
+const {isLegacyVault, rolePartition, linkedLegacyProfile, uniqueOriginalRole, checkOriginalLogin, missingProfileReason} = require('./legacy-profile');
+const {localStatusLabel} = require('./login-diagnostics');
 const crypto = require('crypto');
 const { normalizeUin, loginRoute, validSessionTicket } = require('./credentials');
 const { NATIVE_SESSION_FORMAT, isAccountPartition, isLegacyAccountPartition, isRememberedPartition } = require('./game-partitions');
@@ -98,8 +99,10 @@ class Accounts {
         // a previously verified ticket. Keep it isolated until the user acts.
         const profile = partition || (hasNativeSessions && a.heldPartition);
         const previous = rolePartition(card);
-        if (this.legacyMigration && candidates.has(previous) && split.length === 1 &&
-            pending.has(previous) && disk.has(previous) && !claimed.has(previous)) {
+        const returned = !this.legacyMigration && this.originalLayout && !profile && !pending.has(previous) &&
+          this.retained141.has(normalizeUin(card.qq)) && !a.legacyLogin && a.originalRevision === undefined;
+        if (candidates.has(previous) && split.length === 1 && disk.has(previous) && !claimed.has(previous) &&
+            ((this.legacyMigration && pending.has(previous)) || returned)) {
           // This link never opens the browser or confirms the role. A single
           // original role can reference an unchanged login on explicit entry.
           card.heldPartition = previous;
@@ -107,7 +110,7 @@ class Accounts {
           const record = saved.qqLogins?.[normalizeUin(card.qq)];
           const route = loginRoute(record?.entry?.source, record?.entry?.useQQConnect);
           if (route) card.loginRoute = route;
-          if (original) checkReference(card,record,true);
+          if (original || returned) checkReference(card,record,true);
           pending.delete(previous);
           claimed.add(previous);
         } else if (saved.nativeSessions === NATIVE_SESSION_FORMAT && previous === profile &&
@@ -146,6 +149,12 @@ class Accounts {
             claimed.add(profile);
           }
         }
+        // A missing directory must never erase a previous rejection or
+        // turn a lost, already-linked profile into a new upgrade candidate.
+        if (this.originalLayout && !card.browserPartition && !card.heldPartition &&
+            (profile || a.originalRevision === null || a.legacyLogin || a.sessionTicket || a.loginRoute)) {
+          card.originalRevision = null;
+        }
         return card;
       });
     });
@@ -160,6 +169,14 @@ class Accounts {
             saved.qqLogins[owner]?.protectedZones || (!original && pending.has(partition))) continue;
         pending.delete(partition);
         this.unlinked141.push(partition);
+      }
+    }
+    for (const card of items) {
+      const owner = normalizeUin(card.qq);
+      if (this.retained141.has(owner) && !card.browserPartition && !card.heldPartition &&
+          !this.originalStatus.has(card.id)) {
+        this.originalStatus.set(card.id,card.originalRevision === null ? 'localInactive' :
+          missingProfileReason(card,saved.qqLogins[owner],disk,pending));
       }
     }
     this.items = items;
@@ -201,7 +218,13 @@ class Accounts {
   view(card) {
     const { browserPartition, heldPartition, legacyLogin, originalRevision, ...metadata } = card;
     if (legacyLogin === 'candidate' && originalRevision) metadata.canContinueLocal = true;
-    if (this.retained141.has(normalizeUin(card.qq))) metadata.originalLoginStored = true;
+    if (this.retained141.has(normalizeUin(card.qq))) {
+      metadata.originalLoginStored = true;
+      if (!browserPartition && !heldPartition) {
+        const label = localStatusLabel(this.originalStatus.get(card.id));
+        if (label) metadata.originalLoginReason = label;
+      }
+    }
     if (legacyLogin === 'candidate') metadata.canVerifyLegacy = true;
     else if (heldPartition) metadata.loginNeedsReview = true;
     delete metadata.loginRoute;
@@ -253,6 +276,7 @@ class Accounts {
     const retired = changedIdentity && (old.browserPartition || old.heldPartition);
     const pending = this.pendingPartitions.concat(retired ? [retired] : []);
     this.commit(items, passwords, this.groups, pending, changedIdentity ? normalizeUin(old.qq) : undefined);
+    if (changedIdentity) this.originalStatus.delete(account.id);
     return this.view(account);
   }
 
@@ -412,7 +436,9 @@ class Accounts {
       const { browserPartition, heldPartition, ...metadata } = card;
       const retired = browserPartition || heldPartition;
       delete metadata.legacyLogin;
-      delete metadata.originalRevision;
+      // Rejected roles must stay inactive after the browser cleanup completes.
+      if (!forgetOriginal && this.retained141.has(normalizeUin(card.qq))) metadata.originalRevision = null;
+      else delete metadata.originalRevision;
       delete metadata.loginRoute;
       delete metadata.sessionTicket;
       this.commit(this.items.map(c => c === card ? metadata : c), this.passwords, this.groups,
