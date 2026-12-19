@@ -14,7 +14,7 @@ const { isReturnPage } = require('./session-refresh');
 const { OfficialSessions } = require('./official-sessions');
 const { Accounts, confirmLegacyUpgrade } = require('./accounts');
 const { resolveAccountZone } = require('./account-zones');
-const { listAccountPartitions, clearRestoredGameSessions, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
+const { inspectAccountPartitions, clearRestoredGameSessions, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
 const { SpeedControl } = require('./speed');
 const ForegroundScheduler = require('./foreground-scheduler');
 const { FlashQuality } = require('./flash-quality');
@@ -124,7 +124,7 @@ function start({ app, paths, settings, resource }) {
     work.catch(error => log('屏蔽其他玩家：' + error.message));
   }
   let officialSessions;
-  let upgradeState;
+  let upgradeState, partitionLayout;
   const forwardedEscape = new Set();
   const hosts = new Set();
   const systemIcons=new (require('./system-icons').SystemIcons)(nativeTheme,resource);
@@ -736,7 +736,7 @@ function start({ app, paths, settings, resource }) {
         try{metrics=app.getAppMetrics();}catch{ /* report unavailable memory */ }
         const tabs=[...guests.values()].reduce((sum,set)=>sum+set.size,0);
         const login = {
-          legacyMigration:accounts.legacyMigration, upgrade:upgradeState,
+          legacyMigration:accounts.legacyMigration, upgrade:upgradeState, partitionLayout,
           originalLoginStored:accounts.retained141.size > 0,
           localChecks:[...new Set(accounts.originalStatus.values())],
           legacyPending:accounts.items.some(card => card.legacyLogin === 'candidate'),
@@ -1524,7 +1524,8 @@ function start({ app, paths, settings, resource }) {
     const dpapi = resource('native', 'easy-dpapi.exe');
     const vault = new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi));
     const saved = await vault.readForStartup(() => clearRestoredGameSessions(paths.profile, name => session.fromPartition(name)));
-    const partitions = await listAccountPartitions(paths.profile);
+    const {partitions,layout} = await inspectAccountPartitions(paths.profile);
+    partitionLayout = layout;
     const inspection = require('./legacy-profile').inspectUpgrade(saved, partitions,
       pendingLocal => require('./runtime-source').upgradedFromOriginal(resource(), pendingLocal));
     const migration = confirmLegacyUpgrade(saved, dialog, inspection);

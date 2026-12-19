@@ -552,8 +552,10 @@
       same.querySelector('strong').textContent = same.hidden ? '' : '使用同一 QQ 换区（来自 ' + tab._sameAccountZone + ' 区）';
       const zone = tab?._account?.zoneName || (tab?._account?.zoneId ? tab._account.zoneId + ' 区' : '');
       const loginZone = document.getElementById('login-zone');
-      loginZone.hidden = !zone;
-      loginZone.textContent = zone ? '请在官方页面登录并选择 ' + zone + '。' : '';
+      const reason = legacy.hidden && same.hidden && tab?._account?.originalLoginStored && tab._account.originalLoginReason;
+      loginZone.hidden = !zone && !reason;
+      loginZone.textContent = (reason ? reason + '。旧记录仍保留，无需点「忘记登录」。' : '') +
+        (zone ? '请在官方页面登录并选择 ' + zone + '。' : '');
       const message = tab?._loadError;
       gameLoadError.textContent = message || '';
       gameLoadError.hidden = !message;

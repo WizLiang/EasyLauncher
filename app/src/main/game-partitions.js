@@ -19,16 +19,22 @@ function isRememberedPartition(partition) {
   return typeof partition === 'string' && /^persist:official-[0-9a-f]{32}$/.test(partition);
 }
 
-async function listAccountPartitions(profile) {
+async function inspectAccountPartitions(profile) {
   try {
     const directory = path.join(profile, 'Partitions');
     if (!(await fs.lstat(directory)).isDirectory()) throw new Error('游戏分区路径不是普通目录');
     const entries = await fs.readdir(directory, { withFileTypes: true });
-    return entries.filter(entry => entry.isDirectory()).map(entry => 'persist:' + entry.name).filter(isAccountPartition);
+    const partitions = entries.filter(entry => entry.isDirectory()).map(entry => 'persist:' + entry.name).filter(isAccountPartition);
+    const layout = partitions.some(isLegacyAccountPartition) ? 'legacy' : entries.length ? 'other' : 'empty';
+    return {partitions,layout};
   } catch (error) {
-    if (error.code === 'ENOENT') return [];
+    if (error.code === 'ENOENT') return {partitions:[],layout:'absent'};
     throw error;
   }
+}
+
+async function listAccountPartitions(profile) {
+  return (await inspectAccountPartitions(profile)).partitions;
 }
 
 function isPersistentGamePartition(partition) {
@@ -130,4 +136,4 @@ async function clearPartitionCaches(profile, clearCache, mode='all') {
   return report;
 }
 
-module.exports = { NATIVE_SESSION_FORMAT, isAccountPartition, isLegacyAccountPartition, isRememberedPartition, listAccountPartitions, isTemporaryGamePartition, isPersistentGamePartition, clearGameSessionStorage, clearRestoredGameSessions, clearPartitionCaches, clearSessionCache };
+module.exports = { NATIVE_SESSION_FORMAT, isAccountPartition, isLegacyAccountPartition, isRememberedPartition, inspectAccountPartitions, listAccountPartitions, isTemporaryGamePartition, isPersistentGamePartition, clearGameSessionStorage, clearRestoredGameSessions, clearPartitionCaches, clearSessionCache };

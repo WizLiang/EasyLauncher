@@ -261,10 +261,15 @@ test('login choice keeps its warning separate from zone text and submits each ch
   render();
   assert.equal(choice.hidden,false);
   assert.ok(legacy.hidden && same.hidden);
+  tab._account.originalLoginStored=true;
+  tab._account.originalLoginReason='未找到旧版区服目录';
+  render();
+  assert.match(zone.textContent,/未找到旧版区服目录.*无需点/);
   tab._verifyLegacy = true;
   tab._sameAccountZone = '123';
   render();
   assert.ok(!legacy.hidden && !same.hidden);
+  assert.doesNotMatch(zone.textContent,/未找到旧版区服目录/);
   assert.match(heading.textContent,/123 区/);
   assert.equal(zone.hidden,false);
   assert.match(zone.textContent,/<测试区>/);
