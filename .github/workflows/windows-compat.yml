@@ -9,10 +9,21 @@ on:
       - 'app/main.js'
       - 'app/src/main/runtime-*'
       - 'app/src/main/import-window.js'
+      - 'app/src/main/import-cards.js'
+      - 'app/src/main/accounts.js'
+      - 'app/src/main/credentials.js'
+      - 'app/src/main/legacy-profile.js'
+      - 'app/src/main/official-sessions.js'
+      - 'app/src/main/vault.js'
+      - 'app/src/main/*diagnostics.js'
+      - 'app/src/renderer/account-cards.js'
       - 'app/src/main/flash-assets.js'
       - 'app/src/preload/import-runtime.js'
       - 'app/src/renderer/import-runtime.*'
       - 'tests/community-*.test.js'
+      - 'tests/account-library.test.js'
+      - 'tests/credentials-and-accounts.test.js'
+      - 'tests/diagnostics.test.js'
       - 'app/src/main/speed.js'
       - 'app/src/main/settings.js'
       - 'app/src/main/wine-compat.js'
@@ -55,6 +66,8 @@ jobs:
       - run: npm ci
       - run: npm --prefix app ci --omit=dev
       - run: node --test tests/community-assets.test.js tests/community-import.test.js tests/community-update.test.js
+      - name: Check account upgrades, role isolation and redacted reports
+        run: node --test tests/account-library.test.js tests/credentials-and-accounts.test.js tests/diagnostics.test.js
       - name: Verify clean portable package without game resources
         shell: pwsh
         run: ./scripts/community/check-windows.ps1

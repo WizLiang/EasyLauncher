@@ -1,5 +1,6 @@
 'use strict';
 const weeklyPower = require('../shared/weekly-power');
+const {isLegacyVault, rolePartition, linkedLegacyProfile, uniqueOriginalRole, checkOriginalLogin} = require('./legacy-profile');
 const crypto = require('crypto');
 const { normalizeUin, loginRoute, validSessionTicket } = require('./credentials');
 const { NATIVE_SESSION_FORMAT, isAccountPartition, isLegacyAccountPartition, isRememberedPartition } = require('./game-partitions');
@@ -15,8 +16,24 @@ function passwordKey(passwords, qq) {
   return Object.keys(passwords).find(key => accountKey(key) === identity) || qq;
 }
 
+// Keeping existing login data in the same encrypted vault does not open a
+// browser or authorize a new account. An unverified conversion is destructive,
+// so never default to it or run it in the background.
+function confirmLegacyUpgrade(saved, dialog, inspection = {}) {
+  if (!isLegacyVault(saved)) return true;
+  if (inspection.preserve === true) return 'preserve';
+  const reason = inspection.state === 'incompatible' ? '账号库中有其他版本的清理记录。' :
+    '没有找到可核验的原版 1.4.1 更新记录。请检查原安装目录和 resources/community-backups。';
+  return dialog.showMessageBoxSync({
+    type: 'warning', title: '无法确认旧版登录来源',
+    message: '已暂停升级，旧登录尚未修改',
+    detail: reason + '如需保留登录，请退出。仅迁移账号卡会清除旧登录，程序回退无法恢复它们。',
+    buttons: ['退出，保留旧登录', '仅迁移账号卡'], defaultId: 0, cancelId: 0, noLink: true
+  }) === 1;
+}
+
 class Accounts {
-  constructor(vault, saved = vault.read(), existingPartitions = []) {
+  constructor(vault, saved = vault.read(), existingPartitions = [], candidates = new Set(), preserve = false) {
     this.vault = vault;
     const legacy = Array.isArray(saved);
     const list = legacy ? saved : saved?.accounts;
@@ -33,10 +50,30 @@ class Accounts {
     const disk = new Set(existingPartitions);
     const pending = new Set((saved.pendingPartitions || []).filter(isAccountPartition));
     const hasNativeSessions = saved.nativeSessions === 1 || saved.nativeSessions === NATIVE_SESSION_FORMAT;
+    this.legacyMigration = !hasNativeSessions && list.length > 0;
+    // Keep only owner IDs and status codes in the directory. The old
+    // records stay in their original encrypted field, not role metadata.
+    this.originalStatus = new Map();
+    const original = preserve && isLegacyVault(saved);
+    this.originalLayout = original || (saved.nativeSessions === NATIVE_SESSION_FORMAT && Array.isArray(saved.retained141));
+    const keep = original ? Object.keys(saved.qqLogins) : this.originalLayout ? saved.retained141 : [];
+    this.retained141 = new Set(keep.filter(qq => typeof qq === 'string' && qq && normalizeUin(qq) === qq &&
+      Object.prototype.hasOwnProperty.call(saved.qqLogins || {},qq)));
+    if (!original && this.originalLayout && keep.length !== this.retained141.size)
+      throw Error('旧登录记录不完整，原数据未修改');
     if (saved.nativeSessions !== NATIVE_SESSION_FORMAT) {
       for (const partition of disk) if (isLegacyAccountPartition(partition)) pending.add(partition);
     }
     const claimed = new Set();
+    const checkReference = (card, record, allowed) => {
+      if (!uniqueOriginalRole(card,list,disk)) {
+        this.originalStatus.set(card.id,'localAmbiguous');
+        return;
+      }
+      const {status,session} = checkOriginalLogin(card,record);
+      this.originalStatus.set(card.id,session && !allowed ? 'localInactive' : status);
+      if (allowed && session) card.originalRevision = record.revision;
+    };
     const items = list.flatMap(a => {
       if (!a || typeof a.qq !== 'string' || typeof a.id !== 'string' || !a.id) throw new Error('账号条目格式错误');
       if (!passwords[a.qq] && typeof a.qqPwd === 'string' && a.qqPwd) passwords[a.qq] = a.qqPwd;
@@ -60,7 +97,43 @@ class Accounts {
         // A crash during a direct reopen may leave a guarded partition with
         // a previously verified ticket. Keep it isolated until the user acts.
         const profile = partition || (hasNativeSessions && a.heldPartition);
-        if (isRememberedPartition(profile) && disk.has(profile) && !claimed.has(profile)) {
+        const previous = rolePartition(card);
+        if (this.legacyMigration && candidates.has(previous) && split.length === 1 &&
+            pending.has(previous) && disk.has(previous) && !claimed.has(previous)) {
+          // This link never opens the browser or confirms the role. A single
+          // original role can reference an unchanged login on explicit entry.
+          card.heldPartition = previous;
+          card.legacyLogin = 'candidate';
+          const record = saved.qqLogins?.[normalizeUin(card.qq)];
+          const route = loginRoute(record?.entry?.source, record?.entry?.useQQConnect);
+          if (route) card.loginRoute = route;
+          if (original) checkReference(card,record,true);
+          pending.delete(previous);
+          claimed.add(previous);
+        } else if (saved.nativeSessions === NATIVE_SESSION_FORMAT && previous === profile &&
+            linkedLegacyProfile(a, profile) && disk.has(profile) && !claimed.has(profile)) {
+          // An interrupted verification can only be retried manually. Forget
+          // and delete remove the encrypted link before queueing a clear.
+          const interrupted = pending.delete(profile);
+          if (partition && !interrupted) {
+            card.legacyLogin = 'verified';
+            card.browserPartition = profile;
+          } else {
+            card.legacyLogin = 'candidate';
+            card.heldPartition = profile;
+          }
+          const route = loginRoute(a.loginRoute?.source, a.loginRoute?.connect);
+          if (route) card.loginRoute = route;
+          claimed.add(profile);
+          const owner = normalizeUin(card.qq);
+          const record = saved.qqLogins?.[owner];
+          if (this.retained141.has(owner)) {
+            const unchanged = a.originalRevision && a.originalRevision === record?.revision;
+            const early = a.originalRevision === undefined && !interrupted && candidates.has(profile);
+            checkReference(card,record,!!(unchanged || early));
+            if (a.originalRevision === null) card.originalRevision = null;
+          }
+        } else if (isRememberedPartition(profile) && disk.has(profile) && !claimed.has(profile)) {
           const ticket = validSessionTicket(a.sessionTicket, a.qq);
           const interrupted = partition && pending.has(profile) && ticket;
           if (!pending.has(profile) || interrupted) {
@@ -76,26 +149,49 @@ class Accounts {
         return card;
       });
     });
+    // A directory that doesn't match a unique card is never offered for
+    // login. A verified in-place update must not erase it just for that.
+    this.unlinked141 = [];
+    if (this.originalLayout) {
+      for (const partition of disk) {
+        if (!isLegacyAccountPartition(partition) || claimed.has(partition)) continue;
+        const owner = partition.split('-')[1];
+        if (!this.retained141.has(owner) || saved.qqLogins[owner]?.rejected ||
+            saved.qqLogins[owner]?.protectedZones || (!original && pending.has(partition))) continue;
+        pending.delete(partition);
+        this.unlinked141.push(partition);
+      }
+    }
     this.items = items;
     this.passwords = passwords;
     this.pendingPartitions = [...pending];
     const payload = this.payload(items, passwords, this.groups, this.pendingPartitions);
-    if (JSON.stringify(payload) !== JSON.stringify(saved)) {
+    const comparison = this.retained141.size ? {...saved} : saved;
+    if (this.retained141.size) delete comparison.qqLogins;
+    if (!require('util').isDeepStrictEqual(payload, comparison)) {
       if (!hasNativeSessions && list.length && vault.backup) vault.backup('browser-environments');
       this.commit(items, passwords, this.groups, this.pendingPartitions);
     }
   }
 
-  payload(items, passwords, groups, pending) {
+  payload(items, passwords, groups, pending, forget) {
     const owners = new Set(items.map(card => accountKey(card.qq)));
     const retained = Object.fromEntries(Object.entries(passwords).filter(([qq]) => owners.has(accountKey(qq))));
     return { format: 4, nativeSessions: NATIVE_SESSION_FORMAT, accounts: items, groups, passwords: retained,
-      pendingPartitions: [...new Set(pending)] };
+      pendingPartitions: [...new Set(pending)], ...this.originalOwners(owners, forget) };
   }
 
-  commit(items, passwords = this.passwords, groups = this.groups, pending = this.pendingPartitions) {
-    const payload = this.payload(items, passwords, groups, pending);
+  originalOwners(owners, forget) {
+    const retained141 = [...this.retained141].filter(qq => owners.has(qq) && qq !== forget);
+    return this.originalLayout ? {retained141} : {};
+  }
+
+  commit(items, passwords = this.passwords, groups = this.groups, pending = this.pendingPartitions, forget) {
+    const retired = forget ? this.unlinked141.filter(p => p.startsWith('persist:qq-' + forget + '-zone-')) : [];
+    const payload = this.payload(items, passwords, groups, pending.concat(retired), forget);
     this.vault.write(payload);
+    if (retired.length) this.unlinked141 = this.unlinked141.filter(p => !retired.includes(p));
+    this.retained141 = new Set(payload.retained141 || []);
     this.items = items;
     this.passwords = payload.passwords;
     this.groups = groups;
@@ -103,8 +199,11 @@ class Accounts {
   }
 
   view(card) {
-    const { browserPartition, heldPartition, ...metadata } = card;
-    if (heldPartition) metadata.loginNeedsReview = true;
+    const { browserPartition, heldPartition, legacyLogin, originalRevision, ...metadata } = card;
+    if (legacyLogin === 'candidate' && originalRevision) metadata.canContinueLocal = true;
+    if (this.retained141.has(normalizeUin(card.qq))) metadata.originalLoginStored = true;
+    if (legacyLogin === 'candidate') metadata.canVerifyLegacy = true;
+    else if (heldPartition) metadata.loginNeedsReview = true;
     delete metadata.loginRoute;
     delete metadata.sessionTicket;
     return { ...metadata, qqPwd: this.passwords[passwordKey(this.passwords, card.qq)] || '', deviceRemembered: !!browserPartition };
@@ -134,6 +233,8 @@ class Accounts {
     if (changedIdentity) {
       delete account.browserPartition;
       delete account.heldPartition;
+      delete account.legacyLogin;
+      delete account.originalRevision;
       delete account.loginRoute;
       delete account.sessionTicket;
       delete account.weeklyPower;
@@ -151,7 +252,7 @@ class Accounts {
     }
     const retired = changedIdentity && (old.browserPartition || old.heldPartition);
     const pending = this.pendingPartitions.concat(retired ? [retired] : []);
-    this.commit(items, passwords, this.groups, pending);
+    this.commit(items, passwords, this.groups, pending, changedIdentity ? normalizeUin(old.qq) : undefined);
     return this.view(account);
   }
 
@@ -175,7 +276,7 @@ class Accounts {
     const card = this.find(key);
     if (!card) return;
     this.commit(this.items.filter(a => a !== card), this.passwords, this.groups,
-      this.pendingPartitions.concat([card.browserPartition, card.heldPartition].filter(Boolean)));
+      this.pendingPartitions.concat([card.browserPartition, card.heldPartition].filter(Boolean)), normalizeUin(card.qq));
   }
 
   reorder(ids) {
@@ -262,26 +363,60 @@ class Accounts {
   // Keep the browser data for manual cleanup, but never offer an unverified
   // profile to a new tab or put its partition name in a renderer payload.
   holdLogin(partition, qq, zone) {
-    if (!isRememberedPartition(partition)) return false;
     const card = this.items.find(c => c.browserPartition === partition) || (qq && zone && this.findZone(qq, zone));
+    if (!isRememberedPartition(partition) && !linkedLegacyProfile(card,partition)) return false;
     if (!card || card.heldPartition || (card.browserPartition && card.browserPartition !== partition)) return false;
     const held = { ...card, heldPartition: partition };
+    if (held.legacyLogin) {
+      held.legacyLogin = 'candidate';
+      held.originalRevision = null;
+    }
     delete held.browserPartition;
     this.commit(this.items.map(c => c === card ? held : c), this.passwords, this.groups,
       this.pendingPartitions.filter(p => p !== partition));
     return true;
   }
 
-  clearLogin(key, zone) {
+  // Keep the on-disk login in the existing protected store. Recheck the
+  // reference immediately before the normal session manager opens this role.
+  originalSession(card, partition) {
+    const owner = normalizeUin(card?.qq);
+    if (!card?.originalRevision || !this.retained141.has(owner) ||
+        this.find(card.id) !== card || !linkedLegacyProfile(card, partition) ||
+        this.pendingPartitions.includes(partition) ||
+        this.items.some(item => item !== card && normalizeUin(item.qq) === owner)) return;
+    const saved = this.vault.read();
+    const bound = saved.accounts?.find(item => item.id === card.id);
+    const record = saved.qqLogins?.[owner];
+    if (saved.nativeSessions !== NATIVE_SESSION_FORMAT || !saved.retained141?.includes(owner) ||
+        !linkedLegacyProfile(bound,partition) || bound.originalRevision !== card.originalRevision ||
+        record?.revision !== card.originalRevision) return;
+    return checkOriginalLogin(card,record).session;
+  }
+
+  retireOriginalSession(qq, zone, partition) {
+    const card = this.findZone(qq, zone);
+    if (!card?.originalRevision || !linkedLegacyProfile(card,partition)) return false;
+    const next = {...card};
+    next.originalRevision = null;
+    this.commit(this.items.map(item => item === card ? next : item));
+    this.originalStatus.set(card.id,'localInactive');
+    return true;
+  }
+
+  clearLogin(key, zone, forgetOriginal = true) {
     const card = this.find(key);
     if (!card || (zone && String(zone) !== card.zoneId)) return false;
-    if (card.browserPartition || card.heldPartition || card.sessionTicket) {
+    const owner = forgetOriginal ? normalizeUin(card.qq) : undefined;
+    if (card.browserPartition || card.heldPartition || card.sessionTicket || this.retained141.has(owner)) {
       const { browserPartition, heldPartition, ...metadata } = card;
       const retired = browserPartition || heldPartition;
+      delete metadata.legacyLogin;
+      delete metadata.originalRevision;
       delete metadata.loginRoute;
       delete metadata.sessionTicket;
       this.commit(this.items.map(c => c === card ? metadata : c), this.passwords, this.groups,
-        retired ? [...this.pendingPartitions, retired] : this.pendingPartitions);
+        retired ? [...this.pendingPartitions, retired] : this.pendingPartitions, owner);
     }
     return true;
   }
@@ -293,13 +428,17 @@ class Accounts {
     const card = { ...(old || { id: id(), qq, windowName: '', autoSaved: true, groupId: this.groups[0].id }),
       lastLoginAt: Date.now(), zoneId: zone, lastZoneId: zone, zoneName: String(zoneName || old?.zoneName || zone).slice(0, 80) };
     let pending = this.pendingPartitions;
-    if (isRememberedPartition(partition) &&
+    const legacy = linkedLegacyProfile(old,partition);
+    if ((isRememberedPartition(partition) || legacy) &&
         !this.items.some(a => a !== old && (a.browserPartition === partition || a.heldPartition === partition))) {
       if (old?.browserPartition && old.browserPartition !== partition) pending = [...pending, old.browserPartition];
       if (old?.browserPartition !== partition && old?.heldPartition !== partition) {
         delete card.loginRoute;
         delete card.sessionTicket;
+        delete card.originalRevision;
       }
+      if (legacy) card.legacyLogin = 'verified';
+      else delete card.legacyLogin;
       card.browserPartition = partition;
       if (old?.heldPartition && old.heldPartition !== partition) pending = [...pending, old.heldPartition];
       delete card.heldPartition;
@@ -333,4 +472,4 @@ class Accounts {
     return true;
   }
 }
-module.exports = { Accounts };
+module.exports = { Accounts, confirmLegacyUpgrade };

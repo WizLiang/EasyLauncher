@@ -291,3 +291,44 @@ test('ordinary launch configures Flash before ready, checks the notice, then sta
     assert.deepEqual(calls,['configure','ready','notice',accept?'start':'quit']);
   }
 });
+
+test('side-by-side card import keeps original vault intact and uses a separate metadata-only key', t => {
+  const {Vault} = require('../app/src/main/vault');
+  const {importCards} = require('../app/src/main/import-cards');
+  const dir = temp(t), source = path.join(dir,'source'), target = path.join(dir,'target');
+  const protect = bytes => Buffer.from(bytes);
+  const old = new Vault(source,protect);
+  const accounts = Array.from({length:30},(_,i)=>({
+    id:'demo'+i,qq:String(100000000+Math.floor(i/2)),zoneId:String(i%2+1),groupId:'g',
+    windowName:'demo'+i,qqPwd:'TEST_SECRET',sessionTicket:{marker:'TEST_SECRET'}
+  }));
+  old.write({format:4,accounts,groups:[{id:'g',name:'demo'}],passwords:{demo:'TEST_SECRET'},
+    qqLogins:{demo:'TEST_SECRET'}});
+  const before = [source,source+'.key'].map(f=>fs.readFileSync(f));
+  assert.equal(importCards(source,target,protect),30);
+  const result = new Vault(target,protect).read();
+  assert.equal(result.nativeSessions,2);
+  assert.deepEqual(result.groups,[{id:'g',name:'demo'}]);
+  assert.deepEqual(result.accounts.map(a=>a.windowName),accounts.map(a=>a.windowName));
+  assert.doesNotMatch(JSON.stringify(result),/TEST_SECRET|qqLogins|sessionTicket|browserPartition/);
+  assert.notDeepEqual(fs.readFileSync(target+'.key'),before[1]);
+  assert.throws(()=>importCards(source,target,protect));
+  assert.deepEqual(new Vault(target,protect).read(),result);
+  assert.deepEqual([source,source+'.key'].map(f=>fs.readFileSync(f)),before);
+});
+
+test('missing key, unreadable vault and existing destination key prevent side-by-side writes', t => {
+  const {importCards} = require('../app/src/main/import-cards');
+  const dir = temp(t), source = path.join(dir,'source'), target = path.join(dir,'target');
+  fs.writeFileSync(source,'bad');
+  const attempt = ()=>importCards(source,target,bytes=>bytes);
+  assert.throws(attempt);
+  assert.equal(fs.existsSync(source+'.key'),false);
+  fs.writeFileSync(source+'.key','bad');
+  assert.throws(attempt);
+  assert.equal(fs.existsSync(target+'.key'),false);
+  fs.writeFileSync(target+'.key','keep');
+  assert.throws(attempt,/目录不可用/);
+  assert.equal(fs.readFileSync(target+'.key','utf8'),'keep');
+  assert.equal(fs.existsSync(target),false);
+});

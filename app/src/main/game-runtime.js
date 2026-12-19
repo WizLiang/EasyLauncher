@@ -45,7 +45,7 @@ function loginFallback(entry) {
 
 function attachLoginMemory(guest, confirmRole, log, options = {}) {
   let timer, generation = 0, current = '', last = '', notified = '', stopped = false;
-  let gameFrame = '';
+  let gameFrame = '', playerSeen = false;
   const confirmLogin = options.confirmLogin || (() => false);
   const delay = options.delay === undefined ? 1500 : options.delay;
   const retryDelay = options.retryDelay === undefined ? 2000 : options.retryDelay;
@@ -58,15 +58,31 @@ function attachLoginMemory(guest, confirmRole, log, options = {}) {
       if (!await confirmLogin()) return;
       if (!alive(token)) return;
       const u = new URL(url), zoneId = gameLocation(url).zone;
+      if (!playerSeen) { options.onLoginStep?.('player'); playerSeen = true; }
       let qq = '';
-      for (const name of ['uin', 'p_uin', 'pt2gguin', 'luin', 'ptui_loginuin', 'fake_id']) {
+      // Retained browsers can have stale account hints from a login form.
+      // Only accept unambiguous primary identity on the actual game page.
+      const strict = options.requirePrimaryIdentity;
+      const names = strict ? ['uin','p_uin'] : ['uin','p_uin','pt2gguin','luin','ptui_loginuin','fake_id'];
+      if (strict && ['zone_id','sServerID'].some(key => u.searchParams.getAll(key).some(z => z !== zoneId))) {
+        options.onLoginStep?.('ambiguous');
+        return;
+      }
+      for (const name of names) {
         const cookies = await guest.session.cookies.get({ url: 'https://game.huoying.qq.com/', name });
         if (!alive(token)) return;
-        const identity = cookies.filter(c => c.name === name && /^\.?(?:game\.huoying\.|huoying\.)?qq\.com$/i.test(c.domain))
-          .sort((a, b) => b.domain.length - a.domain.length).find(c => normalizeUin(c.value));
-        if (identity) { qq = normalizeUin(identity.value); break; }
+        const identities = cookies.filter(c => c.name === name && /^\.?(?:game\.huoying\.|huoying\.)?qq\.com$/i.test(c.domain))
+          .sort((a,b) => b.domain.length - a.domain.length).map(c => normalizeUin(c.value)).filter(Boolean);
+        if (!identities.length) continue;
+        if (!qq) qq = identities[0];
+        if (!strict) break;
+        if (identities.some(id => id !== qq)) {
+          options.onLoginStep?.('ambiguous');
+          return;
+        }
       }
-      if (!qq || !await confirmLogin() || !alive(token)) return;
+      if (!qq) { options.onLoginStep?.('missingIdentity'); return; }
+      if (!await confirmLogin() || !alive(token)) return;
       const matched = () => {
         const role = qq + '/' + zoneId;
         if (notified === role) return;
@@ -78,17 +94,29 @@ function attachLoginMemory(guest, confirmRole, log, options = {}) {
         notified = '';
         if (options.onRoleReset) options.onRoleReset();
         last = url;
+        options.onLoginIssue?.('loginRejected');
         log('当前登录与账号卡不符，此标签的会话不会绑定到账号卡');
         return;
       }
       matched();
       last = url;
       if (options.onLoginSaved) options.onLoginSaved();
-    } catch (_) { log('记录已登录的账号区服失败'); }
+    } catch (_) {
+      if (alive(token) && !attempt) {
+        options.onLoginIssue?.('loginCheck');
+        options.onLoginStep?.('checkFailed');
+      }
+      log('记录已登录的账号区服失败');
+    }
     finally {
       if (alive(token) && last !== url) {
         if (attempt + 1 < maxAttempts) timer = setTimeout(() => capture(url, token, attempt + 1), retryDelay);
-        else { current = ''; log('未确认游戏角色身份，已保留原账号数据；可继续使用当前登录会话'); }
+        else {
+          current = '';
+          options.onLoginIssue?.('loginTimeout');
+          options.onLoginStep?.('timeout');
+          log('未确认游戏角色身份，已保留原账号数据；可继续使用当前登录会话');
+        }
       }
     }
   };
@@ -98,6 +126,8 @@ function attachLoginMemory(guest, confirmRole, log, options = {}) {
       last = ''; notified = '';
       if (options.onRoleReset) options.onRoleReset();
     }
+    playerSeen = false;
+    options.onLoginStep?.('game');
     clearTimeout(timer); current = url; const token = ++generation;
     timer = setTimeout(() => capture(url, token, 0), delay);
   };
