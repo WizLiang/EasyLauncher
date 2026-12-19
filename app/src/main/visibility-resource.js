@@ -19,9 +19,15 @@ const { battleUnitPattern, isBattleUnitResource, patchBattleUnitDetails } = requ
 const { madaraEffectPatterns, isMadaraEffectResource, MADARA_EFFECT_MAX, patchMadaraEffect } = require('./madara-effect-swf');
 const { patchWeaponTraining } = require('./weapon-training-swf');
 const { patchActivityCode } = require('./activity-code-swf');
+const { MAP_PATTERNS, MAP_IMAGE_MAX, isMapResource, patchMapImage } = require('./map-resource');
 
-const targetResource = url => isEntryResource(url) || isCoreFrameRateResource(url) || isHuntLifeResource(url) || isDamoResource(url) || isRankingStoreResource(url) || isJigsawResource(url) || isFashionResource(url) || isAssistResource(url) || isMapPlayerResource(url) || isSecretRollResource(url) || isFilteredPracticeResource(url) || isMeowQuizResource(url) || isMailboxResource(url) || isPeinEffectResource(url) || isBattleUnitResource(url) || isMadaraEffectResource(url);
+// 按替换图字节判断真实类型，避免 JPEG URL 返回 PNG 素材时 Chromium 解码失败。
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+const imageMimeOf = bytes => bytes.length >= 4 && bytes.slice(0, 4).equals(PNG_SIGNATURE) ? 'image/png' : 'image/jpeg';
+
+const targetResource = url => isEntryResource(url) || isCoreFrameRateResource(url) || isHuntLifeResource(url) || isDamoResource(url) || isRankingStoreResource(url) || isJigsawResource(url) || isFashionResource(url) || isAssistResource(url) || isMapPlayerResource(url) || isSecretRollResource(url) || isFilteredPracticeResource(url) || isMeowQuizResource(url) || isMailboxResource(url) || isPeinEffectResource(url) || isBattleUnitResource(url) || isMadaraEffectResource(url) || isMapResource(url);
 const patchResource = (bytes, url, enabled) => {
+  if (isMapResource(url)) return patchMapImage(bytes, url, enabled);
   if (isMadaraEffectResource(url)) return patchMadaraEffect(bytes, url);
   if (isBattleUnitResource(url)) return patchBattleUnitDetails(bytes, enabled('battleStatusDisplay'));
   if (isPeinEffectResource(url)) return patchPeinEffect(bytes);
@@ -81,7 +87,8 @@ class VisibilityResource {
       '*://res.huoying.qq.com/*/flash/secretRoll/SecretRollPlugin.swf*',
       '*://res.huoying.qq.com/*/flash/knowledgeTest/KnowledgeTestPlugin.swf*',
       '*://res.huoying.qq.com/*/flash/ninja/NinjaPlugin.swf*',
-      '*://res.huoying.qq.com/*/flash/mail/MailPlugin.swf*'
+      '*://res.huoying.qq.com/*/flash/mail/MailPlugin.swf*',
+      ...MAP_PATTERNS
     ] } = {}) {
     this.contents = contents; this.log = log; this.target = target; this.patch = patch; this.pending = new Set();
     this.api = contents.debugger; this.stopped = false;
@@ -109,8 +116,10 @@ class VisibilityResource {
     let fulfilled = false, release;
     let feature = '玩家显示', setting = null;
     const madara = isMadaraEffectResource(request.request.url);
-    const sizeLimit = madara ? MADARA_EFFECT_MAX : MAX_MOVIE;
+    const map = isMapResource(request.request.url);
+    const sizeLimit = map ? MAP_IMAGE_MAX : madara ? MADARA_EFFECT_MAX : MAX_MOVIE;
     if (madara) feature = '终焉斑特效';
+    if (map) feature = '地图美化';
     if (isBattleUnitResource(request.request.url)) feature = this.enabled('battleStatusDisplay') ? '不良状态显示' : '战斗特效清理';
     if (isPeinEffectResource(request.request.url)) feature = '神罚六天舞特效';
     if (isCoreFrameRateResource(request.request.url)) { feature = '游戏帧率'; setting = 'gameFrameRate'; }
@@ -132,31 +141,41 @@ class VisibilityResource {
     try {
       if (activity && !feature) return;
       if (setting && !this.enabled(setting)) return;
+      // 关闭美化时直接放行，避免读取并复制地图响应体到主进程
+      if (map && !this.enabled('mapBeauty')) return;
       if (!this.target(request.request.url) || request.responseStatusCode !== 200 || request.responseErrorReason) return;
-      const declared = (request.responseHeaders || []).find(h => h.name.toLowerCase() === 'content-length');
-      if (declared && Number(declared.value) > sizeLimit) return;
-      const budget = madara ? effects :
-        (isBattleUnitResource(request.request.url) || isPeinEffectResource(request.request.url)) ? movies : null;
-      if (budget) {
-        release = await budget.acquire(this);
-        if (this.stopped || this.contents.isDestroyed()) return;
-        if (!release) {
-          this.log(feature + '：等待资源处理超时，保留原游戏资源');
-          return;
+      // 地图只用 URL 选图，不读取远端响应体，避免大图占用主进程内存
+      let bytes = null;
+      if (!map) {
+        const declared = (request.responseHeaders || []).find(h => h.name.toLowerCase() === 'content-length');
+        if (declared && Number(declared.value) > sizeLimit) return;
+        const budget = madara ? effects :
+          (isBattleUnitResource(request.request.url) || isPeinEffectResource(request.request.url)) ? movies : null;
+        if (budget) {
+          release = await budget.acquire(this);
+          if (this.stopped || this.contents.isDestroyed()) return;
+          if (!release) {
+            this.log(feature + '：等待资源处理超时，保留原游戏资源');
+            return;
+          }
         }
+        const body = await api.sendCommand('Fetch.getResponseBody', { requestId: id });
+        if (this.stopped || this.contents.isDestroyed()) return;
+        if (body.body.length > sizeLimit * (body.base64Encoded ? 1.34 : 1)) return;
+        bytes = Buffer.from(body.body, body.base64Encoded ? 'base64' : 'utf8');
       }
-      const body = await api.sendCommand('Fetch.getResponseBody', { requestId: id });
-      if (this.stopped || this.contents.isDestroyed()) return;
-      if (body.body.length > sizeLimit * (body.base64Encoded ? 1.34 : 1)) return;
-      const bytes = Buffer.from(body.body, body.base64Encoded ? 'base64' : 'utf8');
       const patched = await this.patch(bytes, request.request.url, this.enabled);
       if (this.stopped || this.contents.isDestroyed()) return;
       if (!patched) {
+        if (map) return; // 地图未命中素材 → 静默使用原图
         const resourcePath = new URL(request.request.url).pathname;
         this.log(feature + '：游戏资源版本未适配，保留原资源 ' + resourcePath);
         return;
       }
-      const headers = (request.responseHeaders || []).filter(h => !['content-length', 'content-encoding', 'transfer-encoding', 'etag', 'content-md5'].includes(h.name.toLowerCase()));
+      const dropped = ['content-length', 'content-encoding', 'transfer-encoding', 'etag', 'content-md5'];
+      if (map) dropped.push('content-type'); // 替换图格式可能与请求不同，按实际字节重设
+      const headers = (request.responseHeaders || []).filter(h => !dropped.includes(h.name.toLowerCase()));
+      if (map) headers.push({ name: 'Content-Type', value: imageMimeOf(patched) });
       headers.push({ name: 'Content-Length', value: String(patched.length) }, { name: 'Cache-Control', value: 'no-store' });
       await api.sendCommand('Fetch.fulfillRequest', { requestId: id, responseCode: 200, responseHeaders: headers, body: patched.toString('base64') });
       fulfilled = true; if (!this.stopped) this.log(feature + '：Flash 资源已加载');

@@ -10,7 +10,7 @@ const defaults = Object.freeze({ theme: 'light', followSystem: true, flashChoice
   recordWeeklyPower: false, rememberOfficialLogin: false,
   gameRenderDensity: 'auto', gameFrameRate: 0, isolateMapPlayers: true, mapPlayersHidden: false, speedMode: 'tab', speedToggleRate: 10, shortcuts: shortcutKeys.defaults, autoEightGates: true, autoDamo: false,
   autoNinjaJigsaw: false, weaponTrainingAssist: true, autoMerchantPotions: false, autoOnlineGifts: false, dailyTasks: true, meowQuizAssist: true, mailAssist: true, battleReplayCapture: true, fragmentDetails: true, fashionFilters: true, assistLevels: true, autoFairyActivity: false, recordPotionGains: false, operationRecording: true, skipUsageNotice: false,
-  skillTooltipScroll: true, combatChangeDetails: true, battleStatusDisplay: true, shopAutoPurchase: true, missionCardsAssist: true, autoFestivalGifts: true, tabDisplayMode: 'taskbar', minimalBattle: false, h264Cache: true, forceGpu: true, softwareRender: false, gameEntry: 'qqgame', muted: false, audioVolume: 100 });
+  skillTooltipScroll: true, combatChangeDetails: true, battleStatusDisplay: true, shopAutoPurchase: true, missionCardsAssist: true, autoFestivalGifts: true, tabDisplayMode: 'taskbar', minimalBattle: false, h264Cache: true, forceGpu: true, softwareRender: false, gameEntry: 'qqgame', muted: false, mapBeauty: false, audioVolume: 100 });
 const renderDensityDefaultsVersion = 3;
 const speedModeDefaultsVersion = 1;
 function normalize(key, value) {

@@ -1520,6 +1520,11 @@ function start({ app, paths, settings, resource }) {
       videoCache.minimal = settings.get('minimalBattle');
       if (videoCache.enabled || videoCache.minimal) await videoCache.start();
     } catch (_) { log('奥义缓存：预置资源不可用，使用官方原片'); }
+    try {
+      const { initialize: initMapBeauty } = require('./map-resource');
+      const counts = initMapBeauty(path.dirname(paths.root), log);
+      log('地图美化素材：战斗 ' + counts.battle + ' 张、结界 ' + counts.enchantment + ' 张、公共 ' + counts.all + ' 张（用户：' + counts.userDir + '；默认：' + counts.defaultDir + '）');
+    } catch (_) { log('地图美化：素材扫描失败，将使用原图'); }
     requestRouter = new RequestRouter(videoCache);
     const dpapi = resource('native', 'easy-dpapi.exe');
     const vault = new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi));

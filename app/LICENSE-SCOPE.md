@@ -45,6 +45,7 @@ app/src/main/game-page-settings.js
 app/src/main/guest-listeners.js
 app/src/main/gvg.js
 app/src/main/import-window.js
+app/src/main/map-resource.js
 app/src/main/ninja-awakening-view.js
 app/src/main/ninja-awakening.js
 app/src/main/official-sessions.js
