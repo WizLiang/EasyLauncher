@@ -1983,7 +1983,7 @@ test('same-directory role verification uses only public entry flags and the orig
   for(const cause of ['offline','wrong zone','valid']){
     const accounts=open();
     const fromPartition=name=>{assert.equal(name,disk[0]);return session;};
-    const session={cookies:{set:()=>assert.fail('no legacy ticket transfer')}};
+    const session={cookies:{get:async()=>[],set:()=>assert.fail('no legacy ticket transfer')}};
     const sessions=new OfficialSessions(accounts,fromPartition,()=>{},()=>{});
     const owner={}, tab='tab-1-1', role=accounts.find('a');
     assert.ok(sessions.prepare(owner,tab,role,role,undefined,OFFICIAL).verifyLegacy);
@@ -2091,6 +2091,8 @@ test('absent Windows partition root remains distinguishable from empty and unrel
   assert.ok(!fs.existsSync(dir));
   fs.mkdirSync(dir);
   assert.equal((await inspectAccountPartitions(root)).layout,'empty');
+  fs.writeFileSync(path.join(dir,'note.txt'),'');
+  assert.equal((await inspectAccountPartitions(root)).layout,'empty');
   fs.mkdirSync(path.join(dir,'unrelated'));
   assert.equal((await inspectAccountPartitions(root)).layout,'other');
   fs.mkdirSync(path.join(dir,rolePartition(card).slice(8)));
@@ -2123,6 +2125,45 @@ test('converted accounts can retry a matching original browser after a verified 
   retried.retireOriginalSession(qq,'1',disk[0]);
   assert.equal(open().originalStatus.get('a'),'localInactive');
   assert.equal(open(disk).pick('a').canVerifyLegacy,undefined);
+});
+
+test('a mismatched legacy login stays revoked after cleanup and restart',async t=>{
+  const {saved,disk}=localUpgradeFixture();
+  const {open,vault}=upgradeFixture(t,saved,disk);
+  const accounts=open(),owner={},tab='tab-1-1';
+  const ses={cookies:cookieJar(),clearStorageData:async()=>{},clearCache:async()=>{}};
+  const sessions=new OfficialSessions(accounts,()=>ses,()=>{},()=>{});
+  const plan=choose({accounts,sessions},'a',owner,tab).prepare('verify-legacy');
+  assert.ok(await sessions.restoreTicket(owner,tab));
+  assert.ok(sessions.authorize(owner,plan.partition,plan.url));
+  const ctx=sessions.attach(owner,ses);
+  assert.equal(sessions.confirm(ctx,'987654321','1','demo'),false);
+  await sessions.release(ctx);
+  await sessions.drain();
+  assert.deepEqual(vault.read().pendingPartitions,[]);
+  for(const restart of [open(),open()]) {
+    assert.equal(restart.pick('a').canVerifyLegacy,undefined);
+    assert.equal(restart.find('a').originalRevision,null);
+  }
+});
+
+test('old browser verification rejects unavailable identity checks with or without a ticket',async t=>{
+  for(const ticket of [true,false]) for(const failure of ['missing','error','different']) {
+    const {saved,disk}=localUpgradeFixture();
+    if(!ticket) delete saved.qqLogins[qq].cookies;
+    const {open}=upgradeFixture(t,saved,disk);
+    const accounts=open(),owner={},tab='tab-1-1';
+    const cookies={set:()=>assert.fail('no writes')};
+    if(failure!=='missing') cookies.get=async()=>{
+      if(failure==='error') throw Error('offline');
+      return [{name:'uin',value:'987654321'}];
+    };
+    const sessions=new OfficialSessions(accounts,()=>({cookies}),()=>{},()=>{});
+    const plan=choose({accounts,sessions},'a',owner,tab).prepare('verify-legacy');
+    await assert.rejects(sessions.restoreTicket(owner,tab),/无法核对|账号与角色卡不符/);
+    assert.equal(sessions.authorize(owner,plan.partition,plan.url),false);
+    assert.equal(open().pick('a').canVerifyLegacy,true);
+  }
 });
 
 test('surviving browser hints do not skip normal startup or override role confirmation',async t=>{

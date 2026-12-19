@@ -8,7 +8,7 @@ const { linkedLegacyProfile } = require('./legacy-profile');
 // Surviving account hints can rule out a profile, but they cannot prove
 // that Chromium retained the full login across a process restart.
 async function originalBrowserConflict(ses, qq) {
-  if (!ses?.cookies?.get) return false;
+  if (!ses?.cookies?.get) throw Error('无法核对原浏览器');
   for (const name of ['uin','p_uin']) {
     const owners = await ses.cookies.get({url:'https://game.huoying.qq.com/main.html',name});
     if (owners.some(c => c.name === name && normalizeUin(c.value) !== qq)) return true;
@@ -239,7 +239,8 @@ class OfficialSessions {
     const plan = this.plans.get(owner)?.get(tabId);
     if (!plan || plan.ctx.revoked || this.pendingUnlinks.has(plan.ctx.partition)) return false;
     const { ctx } = plan;
-    if (ctx.pendingTicket && !ctx.restoring) {
+    const checkBrowser = ctx.legacyBrowser && (ctx.verifyingLegacy || ctx.continuingLocal) && !ctx.browserChecked;
+    if ((ctx.pendingTicket || checkBrowser) && !ctx.restoring) {
       const ticket = ctx.pendingTicket;
       ctx.pendingTicket = null;
       // Hold the partition until all writes settle. Closing one of several
@@ -249,16 +250,19 @@ class OfficialSessions {
         const alive = () => ctx.uses > 1 && !ctx.revoked && !ctx.unverified.size &&
           this.live.get(ctx.partition) === ctx && !this.pendingUnlinks.has(ctx.partition);
         if (!alive()) return false;
+        if (checkBrowser) ctx.browserConflict = true;
         const ses = this.fromPartition(ctx.partition);
-        if (ctx.legacyBrowser && ctx.continuingLocal) {
+        if (checkBrowser) {
           const conflict = await originalBrowserConflict(ses,ctx.qq);
           if (!alive()) return false;
+          ctx.browserChecked = true;
+          ctx.browserConflict = conflict;
           if (conflict) {
-            ctx.browserConflict = true;
             this.loginStep('ambiguous');
             return false;
           }
         }
+        if (!ticket) return false;
         return applySessionTicket(ses, ticket, ctx.qq, Date.now() / 1000, alive);
       }).catch(() => {
         this.log('恢复已保存的会话票据失败');
@@ -273,6 +277,7 @@ class OfficialSessions {
     if (ctx.revoked || this.plans.get(owner)?.get(tabId) !== plan) return false;
     if (ctx.browserConflict) {
       this.cancel(owner,tabId);
+      if (!ctx.browserChecked) throw Error('无法核对原区服浏览器中的账号，请稍后重试，原登录未修改');
       throw Error('原区服浏览器中的账号与角色卡不符，已停止打开，原登录未修改');
     }
     if (ctx.continuingLocal) {

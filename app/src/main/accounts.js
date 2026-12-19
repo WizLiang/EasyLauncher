@@ -276,6 +276,7 @@ class Accounts {
     const retired = changedIdentity && (old.browserPartition || old.heldPartition);
     const pending = this.pendingPartitions.concat(retired ? [retired] : []);
     this.commit(items, passwords, this.groups, pending, changedIdentity ? normalizeUin(old.qq) : undefined);
+    if (changedIdentity) this.originalStatus.delete(account.id);
     return this.view(account);
   }
 
@@ -435,7 +436,9 @@ class Accounts {
       const { browserPartition, heldPartition, ...metadata } = card;
       const retired = browserPartition || heldPartition;
       delete metadata.legacyLogin;
-      delete metadata.originalRevision;
+      // Rejected roles must stay inactive after the browser cleanup completes.
+      if (!forgetOriginal && this.retained141.has(normalizeUin(card.qq))) metadata.originalRevision = null;
+      else delete metadata.originalRevision;
       delete metadata.loginRoute;
       delete metadata.sessionTicket;
       this.commit(this.items.map(c => c === card ? metadata : c), this.passwords, this.groups,

@@ -25,7 +25,7 @@ async function inspectAccountPartitions(profile) {
     if (!(await fs.lstat(directory)).isDirectory()) throw new Error('游戏分区路径不是普通目录');
     const entries = await fs.readdir(directory, { withFileTypes: true });
     const partitions = entries.filter(entry => entry.isDirectory()).map(entry => 'persist:' + entry.name).filter(isAccountPartition);
-    const layout = partitions.some(isLegacyAccountPartition) ? 'legacy' : entries.length ? 'other' : 'empty';
+    const layout = partitions.some(isLegacyAccountPartition) ? 'legacy' : entries.some(entry => entry.isDirectory()) ? 'other' : 'empty';
     return {partitions,layout};
   } catch (error) {
     if (error.code === 'ENOENT') return {partitions:[],layout:'absent'};
