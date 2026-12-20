@@ -144,6 +144,19 @@ import flash.system.ApplicationDomain;
   return target.parent==common && common.getChildIndex(window)<common.getChildIndex(target);
  }
 
+ static function controlType(node:DisplayObject):String {
+  var type:String=untyped __global__["flash.utils.getQualifiedClassName"](node);
+  return type.split("::").pop();
+ }
+
+ // SpringBathView reports enabled=false even while its own close button
+ // accepts clicks. Only ignore that flag on this specific outer window.
+ static function bathClose(panel:DisplayObjectContainer,button:DisplayObject):Bool {
+  return button!=null && button.parent!=null && button.parent.parent==panel &&
+   controlType(panel)=="SpringBathView" && controlType(button.parent)=="UIbg" &&
+   controlType(button)=="ButtonClose" && button.hasEventListener("click");
+ }
+
  // The skin and its close button can be siblings. Bind the hint to the actual
  // open window, never to the stage or a different window's close button.
  static function springClose(hint:DisplayObject,legacy:DisplayObjectContainer,boxes:Dynamic):DisplayObject {
@@ -196,7 +209,9 @@ import flash.system.ApplicationDomain;
    var cursor=candidate;
    var event:String=null;
    while(cursor!=null){
-    if(!cursor.visible || cursor.alpha<=0 || (untyped __in__("enabled",cursor) && untyped cursor.enabled==false)){event=null;break;}
+    if(!cursor.visible || cursor.alpha<=0 ||
+       (untyped __in__("enabled",cursor) && (untyped cursor.enabled)==false &&
+        !(cursor==panel && bathClose(panel,receiver)))){event=null;break;}
     // A skin may be a Shape or ignore mouse input. Its first interactive
     // parent must itself be a button. Never fall back to a general panel.
     if(cursor!=candidate && cursor!=panel){

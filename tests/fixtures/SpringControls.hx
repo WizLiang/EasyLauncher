@@ -8,6 +8,7 @@ import flash.text.TextField;
 
 private class WindowSkin extends Sprite {
  public var isShow=true;
+ public var enabled=true;
  public var btnClose:Sprite;
 }
 private class HotSpringView extends WindowSkin {}
@@ -16,16 +17,21 @@ private class TestButton extends Sprite {
  public var enabled=true;
 }
 private class BaseButton extends TestButton {}
+private class SpringBathView extends WindowSkin {}
+private class UIbg extends Sprite {}
+private class ButtonClose extends TestButton {}
 
 @:access(EasyPriority)
 class SpringControls {
  static function check(mode:String,shouldClose:Bool):Bool {
   var root=flash.Lib.current;
-  var panel:WindowSkin=mode=="legacy"?new HotSpringView():new WindowSkin();
+  var bath=mode.indexOf("bath")==0;
+  var panel:WindowSkin=bath && mode!="bathOtherWindow"?new SpringBathView():mode=="legacy"?new HotSpringView():new WindowSkin();
+  if(bath)panel.enabled=false;
   var other=new WindowSkin();
   root.addChild(panel);
   root.addChild(other);
-  var skin=new Sprite();
+  var skin=bath?new UIbg():new Sprite();
   panel.addChild(skin);
   var hint=new TextField();
   hint.text="今日帮忙搓澡次数";
@@ -33,10 +39,22 @@ class SpringControls {
   var passive=mode=="passive" || mode=="shape" || mode=="disabledHost" || mode=="notButton";
   var wrapped=mode=="wrapper" || mode=="skin" || mode=="disabledWrapper" || (passive && mode!="notButton");
   var close:Sprite=mode=="class"?new CommonCloseButtonUI():wrapped?new BaseButton():new TestButton();
+  if(bath){
+   if(mode!="bathOtherButton")close=new ButtonClose();
+   close.mouseChildren=false;
+   skin.addChild(close);
+   if(mode=="bathDisabled")untyped close.enabled=false;
+   if(mode=="bathMouse")close.mouseEnabled=false;
+   if(mode=="bathDouble"){
+    var second=new ButtonClose();
+    second.addEventListener("click",function(_){});
+    skin.addChild(second);
+   }
+  }else panel.addChild(close);
   close.graphics.beginFill(0);
   close.graphics.drawRect(0,0,20,20);
-  panel.addChild(close);
-  if(mode=="named" || mode=="legacy")close.name="closeButton";
+  if(bath)close.name="buttonClose";
+  else if(mode=="named" || mode=="legacy")close.name="closeButton";
   else if(mode!="class" && mode!="skin" && !passive)panel.btnClose=close;
   if(mode=="shape"){
    var face=new flash.display.Shape();
@@ -82,9 +100,10 @@ class SpringControls {
 
  static function main(){
   var failures=[];
-  for(mode in ["named","legacy","class","property","press","bubble","aside","reverse","large","wrapper","skin","behind","passive","shape"])
+  for(mode in ["named","legacy","class","property","press","bubble","aside","reverse","large","wrapper","skin","behind","passive","shape","bath"])
    if(!check(mode,true))failures.push(mode);
-  for(mode in ["covered","hidden","disabled","disabledWrapper","disabledHost","notButton","multiple","stale"])
+  for(mode in ["covered","hidden","disabled","disabledWrapper","disabledHost","notButton","multiple","stale",
+               "bathOtherWindow","bathOtherButton","bathDisabled","bathMouse","bathDouble"])
    if(!check(mode,false))failures.push(mode);
   var report=failures.length==0?"TEST OK":"TEST FAILED "+failures.join(",");
   var output=new TextField();
