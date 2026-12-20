@@ -77,16 +77,29 @@ function captureMessage(status){
  }
 }
 
+function inside(state){
+ return typeof state==='string'&&/^inside:[1-9]\d*$/.test(state);
+}
+
 // Only the booking check can grant admission from outside. Older bridges
 // reporting "open" for the feature switch alone must not interrupt a task.
-async function captureBlocker(call,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
- let state=await call('booking');
- for(let i=0;i<22&&state==='pending';i++){
-  await sleep(300);
-  state=await call('booking-result');
+async function captureBlocker(call,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),timeout=8000){
+ // The Flash timeout cannot help if the evaluation itself never returns.
+ let timer,expired=false;
+ const deadline=new Promise(resolve=>{
+  timer=setTimeout(()=>{expired=true;resolve('unknown');},timeout);
+ });
+ try{
+  let state=await Promise.race([call('booking'),deadline]);
+  for(let i=0;i<22&&state==='pending';i++){
+   await Promise.race([sleep(300),deadline]);
+   if(expired)return captureMessage('unknown');
+   state=await Promise.race([call('booking-result'),deadline]);
+  }
+  return state==='booked'||inside(state)?'':captureMessage(state);
+ }finally{
+  clearTimeout(timer);
  }
- if(state==='booked'||/^inside:[1-9]\d*$/.test(state))return '';
- return captureMessage(state);
 }
 
 function foxDelay(now){
@@ -109,7 +122,7 @@ async function enterBoss({kind,call,now,sleep,notify,reserve,formation=0,prepara
   if(ended())return {message:'九尾活动时间已结束，已停止'};
   const state=await call('state');
   if(ended())return {message:'九尾活动时间已结束，已停止'};
-  if(/^inside:[1-9]\d*$/.test(state)){
+  if(inside(state)){
    if(!sent)reserve?.();
    return {scene:Number(state.slice(7))};
   }
@@ -140,14 +153,25 @@ async function enterBoss({kind,call,now,sleep,notify,reserve,formation=0,prepara
      await sleep(250);
      result=await call('selected:'+formation);
     }
+    const confirmed=result==='ready'?await call('state'):result;
+    if(inside(confirmed)){
+     reserve?.();
+     return {scene:Number(confirmed.slice(7))};
+    }
     if(result!=='ready')throw Error('通灵兽出战编队未确认，未进场');
-    const confirmed=await call('state');
     if(confirmed!=='open')return {message:captureMessage(confirmed)};
    }
-   reserve?.();
+   const undo=reserve?.();
    notify(fox?'九尾已开放，正在进场':'组织通灵兽抓捕已开放，正在进场');
    if(ended())return {message:'九尾活动时间已结束，未进场'};
    const result=await call('enter');
+   if(!fox&&inside(result))return {scene:Number(result.slice(7))};
+   // Only these Flash replies prove it returned before calling the game.
+   // A missing reply, exception or unconfirmed map still retains the guard.
+   if(!fox&&['unverified','planned','closed','ended','moving','busy','pending'].includes(result)){
+    if(typeof undo==='function')undo();
+    return {message:captureMessage(result)};
+   }
    if(result!=='sent')return {message:'活动状态变化，未确认进场，已停止'};
    sent=true;
    if(fox)limit=now()+18000;

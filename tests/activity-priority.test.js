@@ -97,6 +97,23 @@ test('a stale guild booking cannot leave the spring, stop hosting or start a cap
   assert.deepEqual(log,state==='daily'?['wanted','survival']:[]);
  }
 });
+test('restore hosting if a guild booking expires after stopping, only in a verified village',async()=>{
+ for(const scene of ['village','busy']){
+  const {q,log,priority,ui}=fixture();
+  let open=true;
+  q.services.trusteeship={active:true,async stop(){
+   log.push('stop');this.active=false;open=false;
+  }};
+  let reads=0;
+  ui.read=async()=>!reads++?'village':scene;
+  await priority.run('组织通灵兽',()=>true,async alive=>{
+   assert.equal(open,false);
+   return await ui.read()==='village'&&alive();
+  },{confirm:async()=>open});
+  assert.deepEqual(log,scene==='village'?['stop','restore']:['stop']);
+  assert.equal(priority.owner,null);
+ }
+});
 test('a pending activity pauses only at next(), retains the cursor and resumes once',async()=>{
  const {q,log,tasks,priority}=fixture();
  q.start();

@@ -23,6 +23,17 @@ test('one booking request, bounded read-only polling, never dispatch or retry on
   assert.deepEqual(calls,['booking',...Array(reply==='pending'?22:1).fill('booking-result')]);
  }
 });
+test('a hung Flash evaluation cannot keep a booking check pending',async()=>{
+ for(const stop of ['booking','booking-result']){
+  const calls=[];
+  const reason=await captureBlocker(action=>{
+   calls.push(action);
+   return action===stop?new Promise(()=>{}):'pending';
+  },async()=>{},15);
+  assert.match(reason,/未确认/);
+  assert.equal(calls.at(-1),stop);
+ }
+});
 test('a scene change during booking and expiry during formation never reserve a capture',async()=>{
  const readyContexts=new Set([1]);
  const api={async sendCommand(){return {result:{value:'pending'}};}};
@@ -40,6 +51,34 @@ test('a scene change during booking and expiry during formation never reserve a 
  }
 });
 
+test('manual scene arrival during formation never dispatches another entry',async()=>{
+ for(const replies of [['open','inside:12'],['open','sent','inside:12'],['open','ready','inside:12']]){
+  let reservations=0;
+  const result=await enterBoss({kind:'beast',formation:2,now:()=>0,sleep:async()=>{},
+   call:async action=>{assert.notEqual(action,'enter');return replies.shift();},
+   notify:assert.fail,reserve:()=>reservations++});
+  assert.deepEqual(result,{scene:12});
+  assert.equal(reservations,1);
+ }
+});
+test('only an explicit non-dispatch releases the same attempt, never an ambiguous result',async()=>{
+ for(const response of ['unverified','closed','planned','ended','busy','moving','unknown','missing','inside:7','exception']){
+  const actions=[];
+  const result=enterBoss({kind:'beast',now:()=>0,sleep:assert.fail,notify(){},
+   reserve(){actions.push('reserve');return ()=>actions.push('undo');},
+   call:async action=>{
+    actions.push(action);
+    if(action==='state')return 'open';
+    if(response==='exception')throw Error('页面丢失');
+    return response;
+   }});
+  if(response==='exception')await assert.rejects(result,/页面丢失/);
+  else if(response==='inside:7')assert.deepEqual(await result,{scene:7});
+  else assert.ok((await result).message);
+  const keep=['unknown','missing','inside:7','exception'].includes(response);
+  assert.deepEqual(actions,['state','reserve','enter',...(keep?[]:['undo'])]);
+ }
+});
 function simulate(states,kind='beast'){
  let time=0;
  const calls=[];
@@ -228,12 +267,14 @@ test('only Flash-verified points may clear an overlay, including in an outer fra
  assert.equal(await call('controls'),'unknown');
 });
 
-test('Haxe controls handles display trees, split counts, overlays and retreat',t=>{
+function runHaxe(t,file){
  const {spawnSync,execFileSync}=require('node:child_process');
  const python=process.platform==='win32'?'python':'python3';
  if(spawnSync('haxe',['--version']).error?.code==='ENOENT'||spawnSync(python,['--version']).error?.code==='ENOENT'){
-  t.skip('Requires Haxe and Python 3 to run the display tree harness');
+  t.skip('Requires Haxe and Python 3 to run the Flash harness');
   return;
  }
- execFileSync(python,[require.resolve('./boss-controls.py')],{stdio:'pipe'});
-});
+ execFileSync(python,[require.resolve(file)],{stdio:'pipe'});
+}
+test('Haxe controls handles display trees, split counts, overlays and retreat',t=>runHaxe(t,'./boss-controls.py'));
+test('Haxe booking cache expires on the game clock and rejects late callbacks',t=>runHaxe(t,'./boss-booking.py'));

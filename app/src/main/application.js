@@ -636,13 +636,17 @@ function start({ app, paths, settings, resource }) {
       const confirmCapture=async allowed=>{
         const ready=()=>allowed()&&!rounds.jobs.has(guest)&&service.state(guest).mode==='idle'&&
           !binding.gvg?.request&&!binding.gvg?.attempt;
-        if(!ready())return false;
+        const unavailable=()=>{
+          if(!scheduled&&current())notify('当前角色忙，未启动通灵兽抓捕。请等日常或托管停止后重试');
+          return false;
+        };
+        if(!ready())return unavailable();
         const check=()=>{if(!ready())throw Error('角色或预约已变化');};
         const {adapter,captureBlocker}=require('./boss-entry');
         let reason;
         try{reason=await captureBlocker(adapter(controller,'beast',check));}
         catch{reason='未确认本组织的抓捕状态，未进场';}
-        if(!ready())return false;
+        if(!ready())return unavailable();
         binding.captureStatus=reason;
         if(reason&&!scheduled)notify(reason);
         return !reason;
@@ -685,7 +689,7 @@ function start({ app, paths, settings, resource }) {
         if(action==='auto')win.on('resize',resizeBattle);
         const reserve=kind==='beast'&&action==='auto'?()=>{
           if(!valid())throw Error('角色或配置已变化');
-          activities.reserveCapture(binding,scheduled);
+          return activities.reserveCapture(binding,scheduled);
         }:undefined;
         // A skipped entry must not hold the activity queue for a 30-minute map exit.
         let entered=false;
