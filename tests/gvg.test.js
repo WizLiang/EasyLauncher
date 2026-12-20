@@ -163,6 +163,54 @@ test('no entry for wrong mode, ambiguous contexts, stale polls, or unknown state
     assert.ok(!events.some(e=>e.action==='enter'));
   }
 });
+// Run the AS3 eligibility and command dispatch functions with fake game
+// classes. The mock clock only controls the time window in this VM.
+function springWar({home=true,loaded=true,battle=false}={}){
+ const as=require('fs').readFileSync(require.resolve('../scripts/gvg/EasyGvg.as'),'utf8');
+ const fn=name=>as.match(new RegExp('function '+name+'\\([^]*?\\n        }'))[0]
+  .replace(/:(Class|Object|String|Number|int|Boolean|Function|Error|void)\b/g,'');
+ const actions=[];
+ const self={mobile:false,isBattling:battle,state:{getFlagByName:()=>self.mobile}};
+ const app={selfInfo:self,globelInfo:{sceneId:1}};
+ const game={
+  'base.ApplicationData':{singleton:app},
+  'world.SceneConfig':{getSceneInfo:()=>({name:home?'家园':'战场'})},
+  'com.tencent.morefun.framework.base.CommandEvent':{FINISH:'ok',FAILD:'fail'},
+  'gvg.command.OpenGvgPanelCommand':class {call(){actions.push('enter');}}
+ };
+ if(loaded)game['gvg.command.RequestGvgInfoCommand']=class {
+  addEventListener(name,fn){this[name]=fn;}
+  removeEventListener(){}
+  call(){actions.push('query');this.gvgInfo={round:1,canEnter:true};this.ok({type:'ok'});}
+ };
+ const run=vm.runInNewContext(fn('request')+'\n'+fn('run')+'\nrun',{
+  lookup(name){if(!game[name])throw Error('missing');return game[name];},
+  Date:class extends Date {
+   constructor(ms=start){super(ms);}
+   get time(){return this.getTime();}
+   get hoursUTC(){return this.getUTCHours();}
+  },
+  int:Math.trunc,enterAfter:0,entryFull:false,view:()=>'',observe(){},loadPage(){actions.push('open');return 'loading';}
+ });
+ return {actions,self,call:action=>run(action,'test','war')};
+}
+test('GVG can only read eligibility when the spring blocks transport, without navigating or entering',()=>{
+ const t=springWar();
+ assert.equal(t.call('query'),'pending');
+ assert.equal(t.call('poll'),'ready:1:10');
+ assert.equal(t.call('enter'),'busy');
+ assert.deepEqual(t.actions,['query']);
+ t.self.mobile=true;
+ assert.equal(t.call('query'),'pending');
+ assert.equal(t.call('poll'),'ready:1:10');
+ assert.equal(t.call('enter'),'sent');
+ assert.deepEqual(t.actions,['query','query','enter']);
+ for(const options of [{home:false},{battle:true},{loaded:false}]){
+  const blocked=springWar(options);
+  assert.equal(blocked.call('query'),'busy');
+  assert.deepEqual(blocked.actions,[]);
+ }
+});
 test('bridge compiled for AVM2 contains the narrow callback and game commands',()=>{
   const abc=Buffer.from(require('../app/src/main/gvg-bridge.json'),'base64');
   assert.equal(abc.readUInt16LE(2),46);

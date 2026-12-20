@@ -196,7 +196,17 @@ class FairyActivity {
       }
       // Game-side auto-entry can move the player without a command from the launcher.
       // Hold the daily boundary even if a previous session already set the checkbox.
-      if(this.priority&&action==='wait'&&progress.mayAutoEnter)claim();
+      if (this.priority && action === 'wait') {
+        if (progress.mayAutoEnter) claim();
+        else if (state.phase === 2 && state.busy) {
+          // In phase 2, decide() returns wait only for an eligible but busy
+          // participant. A spring can block transport until we close it.
+          // Leave nextAction as query to recheck eligibility after returning.
+          const scene = await this.priority.ui.read();
+          if (!this.active || epoch !== this.epoch) return;
+          if (scene === 'spring') claim();
+        }
+      }
       this.nextAction = action === 'wait' ? 'query' : action;
       if (action !== 'wait') {
         this.schedule(1000);

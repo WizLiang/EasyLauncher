@@ -127,6 +127,102 @@ test('spring waits through transient loading and requires a confirmed village be
  }),true);
  assert.deepEqual(log,['trust','stop','spring','leave','home','exit','escort','restore']);
 });
+// The eligibility adapters may poll more than once. Only a successful click
+// advances a dialog, and a map load is not proof of arrival in the village.
+function inSpring(key){
+ const {c,ui,priority,log}=fixture();
+ const route=['spring','leave','home','exit'];
+ let index=0,arrived=false,resume;
+ ui.read=async()=>{
+  if(index<route.length)return route[index];
+  if(index++===route.length)return 'ready';
+  arrived=true;
+  return 'village';
+ };
+ ui.click=async scene=>{
+  assert.equal(scene,route[index++]);
+  log.push(scene);
+  return true;
+ };
+ const turn=()=>new Promise(resolve=>setImmediate(resolve));
+ priority.order=[key];
+ priority.sleep=()=>priority.owner?.ready?new Promise(resolve=>{resume=resolve;}):Promise.resolve();
+ return {c,priority,log,arrived:()=>arrived,
+  async admit(){
+   assert.equal(priority.pending.has(key),true);
+   priority.choose();
+   await turn();
+   assert.deepEqual(log,route);
+   assert.equal(arrived,true);
+   assert.equal(priority.owner?.key,key);
+   assert.equal(priority.owner.ready,true);
+  },
+  async released(){
+   resume();
+   await turn();
+   assert.equal(priority.owner,null);
+   assert.deepEqual(log,route);
+  }};
+}
+test('ordinary and cross-server war recheck eligibility after leaving the spring before entering',async()=>{
+ const {Gvg}=require('../app/src/main/gvg');
+ for(const [mode,key,flags] of [['war','autoWar','10'],['cross','autoCross','01']]){
+  const t=inSpring(key),calls=[];
+  t.c.readyContexts=new Set([1]);
+  t.c.api={async sendCommand(_,args){
+   const action=args.expression.match(/\("([^"]+)","[^"]+","[^"]+"\)$/)[1];
+   calls.push(action);
+   const value=action==='query'?'pending':action==='poll'?'ready:1:'+flags:'inside:'+mode;
+   return {result:{value}};
+  }};
+  const gvg=new Gvg(t.c,mode,{now:()=>hour(20),setTimeout(){},clearTimeout(){}});
+  gvg.priority=t.priority;
+  await gvg.tick();await gvg.tick();
+  assert.deepEqual(calls,['query','poll']);
+  await t.admit();
+  await gvg.tick();await gvg.tick();
+  assert.deepEqual(calls,['query','poll','query','poll','enter']);
+  await t.released();
+ }
+});
+test('both fairy events can leave a busy spring, but must query again before entering',async()=>{
+ const {FairyActivity}=require('../app/src/main/fairy-activity');
+ for(const [key,at] of [['battlefield','2026-12-15T19:42'],['arena','2026-12-19T15:42']]){
+  const t=inSpring(key),calls=[];
+  const clock={now:()=>Date.parse(at+':00+08:00'),setTimeout(){},clearTimeout(){}};
+  const fairy=new FairyActivity({async sendCommand(_,args){
+   const [,kind,action]=args.expression.match(/\("([^"]+)","([^"]+)","[^"]+"\)$/);
+   assert.equal(kind,key);
+   calls.push(action);
+   const state={phase:2,player:1,camp:0,auto:false,entered:false,now:1100,open:1090,enterEnd:1400,
+    reconnectTimes:0,busy:!t.arrived(),signupPresent:false,reconnectTooLate:false};
+   return {result:{value:action==='enter'?{status:'entered'}:{status:'ok',state}}};
+  }},()=>[1],()=>{},clock);
+  fairy.priority=t.priority;
+  fairy.start();
+  await fairy.tick();
+  assert.deepEqual(calls,['query']);
+  await t.admit();
+  await fairy.tick();await fairy.tick();
+  assert.deepEqual(calls,['query','query','enter']);
+  await t.released();
+ }
+});
+test('scheduled beast and manual fox preparation both wait for the village after a spring',async()=>{
+ for(const [label,key] of [['组织通灵兽','beast'],['九尾','fox']]){
+  const t=inSpring(key);
+  let entries=0;
+  const work=t.priority.run(label,()=>true,async()=>{
+   assert.ok(t.arrived());
+   entries++;
+   return true;
+  },{key:key==='beast'?key:undefined});
+  if(key==='beast')t.priority.choose();
+  assert.equal(await work,true);
+  assert.equal(entries,1);
+  assert.deepEqual(t.log,['spring','leave','home','exit']);
+ }
+});
 test('spring failure does not reserve an escort or confirm a prompt it did not open',async()=>{
  for(const state of ['missing','no-change','unrelated','empty']){
   const {q,c,priority,ui,log}=fixture();

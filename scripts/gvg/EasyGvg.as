@@ -35,10 +35,10 @@ package {
             }
             return "loading";
         }
-        private static function request(id:String, mode:String, now:Number):String {
+        private static function request(id:String, mode:String, now:Number, canTravel:Boolean):String {
             var query:Class;
             try { query = lookup("gvg.command.RequestGvgInfoCommand"); }
-            catch (missing:Error) { return loadPage(mode, now); }
+            catch (missing:Error) { return canTravel ? loadPage(mode, now) : "busy"; }
             var events:Class = lookup("com.tencent.morefun.framework.base.CommandEvent");
             var cmd:Object = new query();
             var finish:Function = function(event:Object):void {
@@ -135,9 +135,16 @@ package {
                 if (ticket != id || player !== p || now >= expires) return "expired";
                 var inside:String = view();
                 if (inside) return "inside:" + inside;
-                if (app.isFightLock || p.isBattling || p.isInDungeon || p.isEscort || Number(p.teamId) > 0 ||
-                    !p.state.getFlagByName("ACTION_CAN_CHANGE_SCENE") || !p.state.getFlagByName("ACTION_CAN_TRANSPORT")) return "busy";
-                if (action == "query") return request(id, mode, now);
+                if (app.isFightLock || p.isBattling || p.isInDungeon || p.isEscort || Number(p.teamId) > 0) return "busy";
+                var canTravel:Boolean = p.state.getFlagByName("ACTION_CAN_CHANGE_SCENE") && p.state.getFlagByName("ACTION_CAN_TRANSPORT");
+                if (!canTravel) {
+                    // The spring can block transport. Only read eligibility at
+                    // home so the scheduler can decide whether to leave it.
+                    if (action != "query" && action != "poll") return "busy";
+                    var world:Class = lookup("world.SceneConfig");
+                    if (String(world["getSceneInfo"](scene.sceneId).name).indexOf("家园") != 0) return "busy";
+                }
+                if (action == "query") return request(id, mode, now, canTravel);
                 if (pending) return "pending";
                 if (!info || info.round == null || !(info.round >= 0) || int(info.round) != info.round) return "unknown";
                 if (action == "poll") return "ready:" + int(info.round) + ":" +
