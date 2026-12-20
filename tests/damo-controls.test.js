@@ -47,6 +47,16 @@ test('Damo keeps displaced cylinders in reach but ignores ejected ones', t => {
       for (dx in [0,0,13,-24,36,49]) if (!inReach(dx,250+dx,230)) throw "lost cylinder";
       for (dx in [-400,400]) if (inReach(dx,250,230)) throw "ejected cylinder";
       if (inReach(0,119,230) || inReach(0,250,340)) throw "outside hammer area";
+      // At six units per frame the last zone [95,101] cannot tolerate
+      // reacting to one extra frame recorded on the preceding hit.
+      var samples:Array<Float>=[];
+      var lead:Float=2;
+      for (delay in [2,2,3]) lead=estimateLead(samples,delay,lead);
+      if (lead!=2 || !due(84,98,6,6,lead) || due(78,98,6,6,lead)) throw "isolated delay";
+      if (!due(78,98,6,6,3) || Math.abs(78+6*2-98)<=3) throw "invalid control";
+      if (estimateLead(samples,21,lead)!=lead || samples.length!=3) throw "bad contact";
+      if (estimateLead(samples,3,lead)!=3 || samples.length!=3) throw "persistent delay";
+      if (estimateLead([],4,2)!=4) throw "new game";
       for (frames in [0,2,4,6]) {
         var clicks=0;
         for (i in 0...40) {
