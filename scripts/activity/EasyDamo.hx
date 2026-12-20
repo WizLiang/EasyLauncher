@@ -16,6 +16,7 @@ import flash.geom.Point;
  static var previousX:Float;
  static var step:Float;
  static var lead:Float;
+ static var contacts:Array<Float>;
  static var pending:DisplayObject;
  static var launchX:Float;
  static var launchStep:Float;
@@ -100,6 +101,7 @@ import flash.geom.Point;
   tutorial=false;
   started=false;
   lead=2;
+  contacts=[];
   misses=0;
   launchWidth=0;
   game.addEventListener(Event.REMOVED_FROM_STAGE,stop);
@@ -125,7 +127,7 @@ import flash.geom.Point;
   pending=null;
   if(last==null || last.parent==null || launchStep<=0) return;
   var frames=(last.x-launchX)/launchStep;
-  if(frames>=0 && frames<=20) lead=Math.round(frames);
+  lead=estimateLead(contacts,frames,lead);
  }
 
  // Two cylinder radii in local Flash units, independent of stage zoom.
@@ -136,6 +138,17 @@ import flash.geom.Point;
  static function due(x:Float,center:Float,width:Float,speed:Float,frames:Float):Bool {
   var error=x+speed*frames-center;
   return speed>0 && error>=-speed/2 && Math.abs(error)<=width/2;
+ }
+
+ // One unusual contact should not shift the next strike by a whole frame.
+ // Keep the original estimate until three measurements are available.
+ static function estimateLead(samples:Array<Float>,frames:Float,current:Float):Float {
+  if(!(frames>=0 && frames<=20)) return current;
+  if(samples.length==3) samples.shift();
+  samples.push(Math.round(frames));
+  if(samples.length<3) return samples[samples.length-1];
+  var a=samples[0], b=samples[1], c=samples[2];
+  return a+b+c-Math.min(a,Math.min(b,c))-Math.max(a,Math.max(b,c));
  }
 
  static function frame(e:Event) {
