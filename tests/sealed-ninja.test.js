@@ -23,7 +23,10 @@ async function run(file,results=[],options={}){
  const clock={now:()=>time,setTimeout(){},clearTimeout(){}};
  const movie={
   easySealedResult(action,token,npc){
-   if(action==='watch'){watched={token,npc};result='';return 'ready';}
+   if(action==='watch'){
+    if(options.listenerFailed)return '';
+    watched={token,npc};result='';return 'ready';
+   }
    return watched?.token===token?result:'';
   },
   easySealedNinja(action,to,npc,token){
@@ -34,14 +37,16 @@ async function run(file,results=[],options={}){
     scene=1;
    }
    if(action==='fight'){
-    assert.deepEqual(watched,{token,npc});
+    if(!options.legacy && !options.listenerFailed)assert.deepEqual(watched,{token,npc});
+    if(options.blocked)return '{"status":"blocked"}';
     const win=results[ended++];
     if(win!==null)result=JSON.stringify({npc:options.wrongNpc?9:npc,win,at:time});
    }
    if(action==='approach'&&options.gone)return '{"status":"gone"}';
    if(action==='state'){
     const npcs=scene===ROUTE[0].id?results.map((_,i)=>({id:i+100})):[];
-    return JSON.stringify({status:'ok',count:ended,scene,village:scene===1,command:'ok',allowed:true,npcs});
+    return JSON.stringify({status:'ok',count:options.noEnd?0:options.jump?ended*2:ended,scene,village:scene===1,
+     command:options.failed&&ended?'failed':'ok',target:0,allowed:true,npcs});
    }
    return '{"status":"ok"}';
   }
@@ -173,13 +178,81 @@ test('confirmed settlement survives stop or a failed trip home, without double c
  assert.equal((await run(file,[true])).ended,0);
 });
 
-test('a missing or mismatched settlement never grants a reward or triggers a second fight',async t=>{
- for(const options of [{legacy:true},{wrongNpc:true},{}]){
-  const failed=await run(history(t),[options.wrongNpc?true:null,true],options);
-  assert.equal(failed.ended,options.legacy?0:1);
-  assert.equal(failed.results[item.type],'error');
-  assert.equal(failed.report.today,0);
-  assert.equal(failed.report.retryable,1);
+test('a matching legacy END counts without a result window and records how the count was obtained',async t=>{
+ for(const options of [{},{legacy:true},{listenerFailed:true}]){
+  const file=history(t);
+  const first=await run(file,[null],{...options,other:true,trust:true});
+  assert.equal(first.ended,1);
+  assert.equal(first.results[item.type],'incomplete');
+  assert.equal(first.quiz,1);
+  assert.equal(first.trust,1);
+  assert.equal(first.service.waitingResult,false);
+  assert.equal(first.report.sealedWins,0);
+  assert.equal(first.report.sealedByEnd,1);
+  assert.match(first.report.notice,/1\/2.*按战斗结束计.*只补 1 场/);
+  assert.doesNotMatch(first.report.notice,/已领奖/);
+  assert.equal(first.store.checkSealedBattle(role,first.queue.day()),1);
+  const next=await run(file,[true,true],{newConfig:true,formation:2});
+  assert.equal(next.ended,1);
+  assert.equal(next.results[item.type],'success');
+  assert.equal(next.report.sealedByEnd,1);
+  assert.equal(next.report.sealedWins,1);
+  assert.match(next.service.summary,/2\/2.*按战斗结束计/);
+  assert.equal((await run(file,[true])).ended,0);
+ }
+});
+test('a loss, no fight or a repeated END cannot become a second reward',async t=>{
+ const file=history(t);
+ const first=await run(file,[false,null,true]);
+ assert.equal(first.ended,2);
+ assert.equal(first.service.completed,1);
+ assert.equal(first.report.sealedByEnd,1);
+ assert.equal(first.report.sealedWins,0);
+ const none=await run(file,[]);
+ assert.equal(none.ended,0);
+ assert.equal(none.service.completed,1);
+ const next=await run(file,[null,null]);
+ assert.equal(next.ended,1);
+ assert.equal(next.report.sealedByEnd,2);
+ assert.equal(next.report.sealedWins,0);
+ assert.equal(next.results[item.type],'success');
+ const tomorrow=await run(file,[],{time:noon+86400000});
+ assert.equal(tomorrow.service.completed,0);
+ assert.equal(tomorrow.report.sealedByEnd,0);
+});
+test('a mismatched result or missing END cannot grant a reward or trigger another fight',async t=>{
+ for(const options of [{wrongNpc:true},{noEnd:true},{jump:true},{failed:true}]){
+  const result=await run(history(t),[options.wrongNpc?true:null,true],options);
+  assert.equal(result.ended,1);
+  assert.equal(result.results[item.type],'error');
+  assert.equal(result.report.today,0);
+  assert.equal(result.report.retryable,1);
+  assert.equal(result.report.sealedByEnd,0);
+ }
+});
+test('an old unfinished reservation skips only the patrol and starts the next daily task',async t=>{
+ const file=history(t);
+ new DailyPlans(file).beginSealedBattle(role,dailyDay(noon));
+ const result=await run(file,[true,true],{other:true});
+ assert.equal(result.ended,0);
+ assert.equal(result.quiz,1);
+ assert.equal(result.results[item.type],'incomplete');
+ assert.equal(result.report.retryable,0);
+ assert.match(result.report.notice,/未确认.*暂停/);
+ assert.equal(result.report.sealedWins,0);
+ assert.throws(()=>result.store.checkSealedBattle(role,dailyDay(noon)),/结算未确认/);
+});
+
+test('a rejected challenge or explicit FAIL with no END releases the reservation and does not stop the queue',async t=>{
+ for(const options of [{blocked:true},{noEnd:true,failed:true}]){
+  const file=history(t);
+  const attempt=await run(file,[null],{...options,other:true});
+  assert.equal(attempt.ended,options.blocked?0:1);
+  assert.equal(attempt.results[item.type],'incomplete');
+  assert.equal(attempt.quiz,1);
+  assert.equal(attempt.service.waitingResult,false);
+  assert.equal(attempt.store.checkSealedBattle(role,dailyDay(noon)),0);
+  assert.equal((await run(file,[true,true])).ended,2);
  }
 });
 
@@ -212,7 +285,7 @@ test('a failed settlement write keeps the known win in memory and blocks duplica
 
 test('an unfinished battle survives a restart and does not masquerade as an empty patrol',async t=>{
  const file=history(t);
- const failed=await run(file,[null,true]);
+ const failed=await run(file,[null,true],{noEnd:true});
  assert.equal(failed.ended,1);
  assert.equal((await run(file,[true,true])).ended,0);
 });
@@ -314,6 +387,26 @@ test('corrupt history stops before a fight without changing anyone’s records',
  assert.equal(failed.results[item.type],'error');
  assert.deepEqual(failed.calls,[]);
  assert.equal(fs.readFileSync(file+'.completed.json','utf8'),'broken');
+});
+
+test('a legacy END from a patrol started before the reset does not use a new-day slot',async t=>{
+ const file=history(t);
+ const result=await run(file,[null,true],{time:Date.parse('2026-03-06T04:59:30+08:00'),afterReset:true});
+ assert.equal(result.ended,1);
+ assert.equal(result.store.sealedProgress(role,result.queue.day()-1).byEnd,1);
+ assert.equal(result.store.sealedProgress(role,result.queue.day()).total,0);
+ assert.equal(result.results[item.type],'incomplete');
+});
+
+test('reject invalid fallback counts before spending a fight',async t=>{
+ for(const byEnd of [-1,1.5,2,'1',null]){
+  const file=history(t);
+  fs.writeFileSync(file+'.completed.json',JSON.stringify({[role]:{day:dailyDay(noon),sealedWins:1,sealedByEnd:byEnd,tasks:[]}}));
+  const result=await run(file,[true,true]);
+  assert.equal(result.ended,0);
+  assert.equal(result.report.unavailable,true);
+  assert.equal(result.report.today,0);
+ }
 });
 
 test('compiled result observer corresponds to the checked-in source',()=>{

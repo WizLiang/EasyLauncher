@@ -810,6 +810,7 @@
 .daily-row-main { display:flex; flex-direction:column; align-items:flex-start; gap:4px; min-width:0; flex:1; padding:3px; border:0; background:transparent; color:var(--text); text-align:left; }
 .daily-row-main strong { font-size:13px; line-height:1.5; }
 .daily-item-summary { font-size:11px; color:var(--sub); line-height:1.5; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+.daily-row[data-type="sealed-ninja"] .daily-item-summary { white-space:normal; }
 .daily-result { font-size:10px; color:var(--sub); white-space:nowrap; }
 .daily-result.running { color:var(--accent); }
 .daily-automation { --daily-warning:#995400; }

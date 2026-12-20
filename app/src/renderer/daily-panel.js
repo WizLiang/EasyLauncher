@@ -33,7 +33,7 @@ window.EasyDailyPanel=(()=>{
       <section class="queue-section">
        <h4 class="task-heading">日常任务 <span class="queue-count"></span><small>点击「开始运行」按顺序执行</small></h4>
        <div class="queue-options">
-     <label class="daily-trust-option" title="按角色记录本机完成进度，每天北京时间 05:00 重置。封印忍者共用当天的胜场。按奖励次数的组队副本会重新核对友情资格。全部跳过时仍按下方托管开关执行。"><input type="checkbox" class="daily-skip"> 跳过今日已完成的任务</label>
+     <label class="daily-trust-option" title="按角色记录本机完成进度，每天北京时间 05:00 重置。封印忍者跨配置共用当天进度。按奖励次数的组队副本会重新核对友情资格。全部跳过时仍按下方托管开关执行。"><input type="checkbox" class="daily-skip"> 跳过今日已完成的任务</label>
      <label class="daily-trust-option" title="普通运行即使全跳过也会进入托管，仅重试失败任务时除外。使用游戏内已配置的托管项目，当日首次托管可能消耗1张已有托管卡，不自动购买。"><input type="checkbox" class="daily-trust"> 完成后进入游戏托管</label>
        </div>
        <div class="daily-list"></div>
@@ -45,7 +45,7 @@ window.EasyDailyPanel=(()=>{
     <aside class="daily-monitor" aria-label="运行监控">
      <div class="daily-run-controls"><p class="daily-run-status" role="status">正在读取队列…</p><div class="daily-run-buttons"><button type="button" class="daily-run" disabled>▷ 开始运行</button><button type="button" class="daily-stop" disabled>停止</button></div></div>
      <div class="daily-report" style="padding:10px 16px;font-size:13px;line-height:1.7;border-bottom:1px solid var(--border)">
-      <div title="封印忍者按当前角色的今日胜场统计，其他任务按相同选项统计。按奖励次数的组队副本不计入今日进度。"></div>
+      <div title="封印忍者按当前角色的今日进度统计，其他任务按相同选项统计。按奖励次数的组队副本不计入今日进度。"></div>
       <div></div><div class="daily-incomplete" role="status" hidden></div><button type="button" class="daily-retry" hidden>仅重试失败任务</button>
      </div>
      <button type="button" class="timed-overview">查看限时活动 →</button>
@@ -107,7 +107,7 @@ window.EasyDailyPanel=(()=>{
     }
    }
    query('.daily-run-status').textContent=summary;
-   const nextKey=JSON.stringify([items,state?.results,state?.current,counts?.sealedWins,disabled,[...expanded]]);
+   const nextKey=JSON.stringify([items,state?.results,state?.current,counts?.sealedWins,counts?.sealedByEnd,disabled,[...expanded]]);
    if(queueKey!==nextKey){queueKey=nextKey;renderQueue(items,disabled);}
    renderFeed();
   }
@@ -174,9 +174,9 @@ window.EasyDailyPanel=(()=>{
      ${opened?`<div class="daily-configuration">${fields || '<p>无需额外配置，使用当前编队。可点击右侧 ⓘ 查看巡查路线和任务说明。</p>'}${roundsHint}</div>`:''}
     </article>`;
    }).join('');
-   const wins=state.report?.sealedWins;
+   const wins=state.report?.sealedWins,byEnd=state.report?.sealedByEnd||0;
    const sealed=list.querySelector('[data-expand="sealed-ninja"] .daily-item-summary');
-   if(sealed && [0,1,2].includes(wins))sealed.append(' · 今日已领奖 '+wins+'/2 次');
+   if(sealed && [0,1,2].includes(wins))sealed.append(' · '+catalog.sealedProgressText(wins+byEnd,byEnd));
    if(focus)list.querySelector(`[data-focus="${focus}"]`)?.focus({preventScroll:true});
   }
   function renderFeed(){

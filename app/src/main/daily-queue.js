@@ -7,8 +7,9 @@ const { COMPLETED: PURSUIT_COMPLETED, ALREADY_HOME: PURSUIT_ALREADY_HOME, CLOSED
 const { CLOSED: TEAM_DUNGEON_CLOSED, ROUNDS_DONE } = require('./team-dungeon');
 const { COMPLETED: RANKED_COMPLETED, CUSTOM_COMPLETED: RANKED_CUSTOM_COMPLETED } = require('./ranked-battle');
 const KEYS={'sealed-ninja':'sealedNinja','team-dungeon':'teamDungeon',treasure:'treasure',abundance:'abundance','ninja-quiz':'ninjaQuiz',survival:'survival','ranked-battle':'rankedBattle',befall:'befall',wanted:'wanted','weekend-pursuit':'weekendPursuit',escort:'escort','arena-ranked':'arena','arena-casual':'arena','arena-first-win':'arena','double-arena':'arena'};
-function incompleteNotice(wins){
- return '封印忍者未完成，今日已领奖 '+wins+'/2 次。下次运行'+(wins?'只补 1 场。':'会再次巡查。');
+function incompleteNotice(count,byEnd,pending){
+ if(pending)return '封印忍者上次战斗未确认结束，今日暂停此项，其他任务继续。';
+ return '封印忍者未完成，'+catalog.sealedProgressText(count,byEnd)+'。下次运行'+(count?'只补 1 场。':'会再次巡查。');
 }
 function normalizeItem(item,seen){
  if(item?.type==='arena')item={...item,type:item.options?.mode==='ranked'?'arena-ranked':'arena-casual',options:{}};
@@ -40,9 +41,14 @@ class DailyQueue {
   const counts={total:0,today:0,tracked:0,success:0,incomplete:0,already:0,skipped:0,error:0,stopped:0,running:0,waiting:0};
   const day=this.day();
   for(const item of this.items){
-   if(item.type==='sealed-ninja' && this.profile?.store.sealedWins){
-    try{counts.sealedWins=this.profile.store.sealedWins(this.profile.key,day);}
-    catch{counts.unavailable=true;}
+   if(item.type==='sealed-ninja' && this.profile?.store.sealedProgress){
+    try{
+     const progress=this.profile.store.sealedProgress(this.profile.key,day);
+     counts.sealedWins=progress.wins;
+     counts.sealedByEnd=progress.byEnd;
+     if(item.enabled && this.results[item.type]==='incomplete' && progress.total<2)
+      counts.notice=incompleteNotice(progress.total,progress.byEnd,progress.pending);
+    }catch{counts.unavailable=true;}
    }
    if(!item.enabled)continue;
    counts.total++;
@@ -53,7 +59,6 @@ class DailyQueue {
    const result=this.results[item.type] || 'waiting';
    counts[result==='skipped' && this.already?.has(item.type)?'already':result]++;
   }
-  if(counts.incomplete && [0,1].includes(counts.sealedWins))counts.notice=incompleteNotice(counts.sealedWins);
   counts.retryable=counts.error+(this.retry?counts.stopped:0);
   counts.unavailable=!!(counts.unavailable || this.profile?.store.historyUnavailable);
   return counts;
@@ -254,7 +259,7 @@ class DailyQueue {
   if(state.stopping){this.schedule(()=>this.observe(epoch));return;}
   if(state.active){
    let message=state.summary || '正在执行';
-   if(Number.isInteger(state.completed))message+=type==='sealed-ninja'?' · 今日已领奖 '+state.completed+'/2 次':' · 已完成 '+state.completed+' 次';
+   if(Number.isInteger(state.completed))message+=type==='sealed-ninja'?' · '+catalog.sealedProgressText(state.completed,state.sealedByEnd):' · 已完成 '+state.completed+' 次';
    if(Number.isInteger(state.remaining))message+=' · 剩余 '+state.remaining+' 次';
    if(message!==this.lastProgress){this.lastProgress=message;this.add(task.label+'：'+message,'running',type);}
    this.schedule(()=>this.observe(epoch));return;
@@ -264,7 +269,7 @@ class DailyQueue {
    this.results[type]='incomplete';
    this.add(task.label+'：'+reason,'incomplete',type);
    this.schedule(()=>this.next(epoch),0);
-   this.onIncomplete?.(incompleteNotice(state.completed));
+   this.onIncomplete?.(this.report().notice||incompleteNotice(state.completed,state.sealedByEnd));
    return;
   }
   const cleanupFailed=this.roundsRewarded(state) && reason!==ROUNDS_DONE;
@@ -272,7 +277,7 @@ class DailyQueue {
    cleanupFailed || reason===FIRST_WIN_COMPLETED || reason===ARENA_CUSTOM_COMPLETED || reason===PURSUIT_COMPLETED || reason===PURSUIT_ALREADY_HOME || reason===RANKED_COMPLETED || reason===RANKED_CUSTOM_COMPLETED || reason==='羁绊对决已完成' || reason==='竞技场日常已结束' || reason==='竞技场战令已用完' || reason==='通缉任务已完成，已返回木叶村' || reason==='生存演习已完成' || reason==='忍者测验已完成' || reason===ROUNDS_DONE || reason==='奖励次数已用完';
   const skipped=reason===PURSUIT_CLOSED || reason===TEAM_DUNGEON_CLOSED || /^强者降临当前未开放|^体力不足|^所选生存演习难度尚未开放|^所选副本或难度尚未开放/.test(reason);
   this.results[type]=success?'success':skipped?'skipped':'error';this.add(task.label+'：'+reason,this.results[type],type);
-  // Sealed wins are written at settlement, before the return to the village.
+  // Sealed progress is saved per battle, before the return to the village.
   if(success && type!=='sealed-ninja' && this.profile && (type!=='team-dungeon' || this.current.options.rounds>0)){
    try{this.profile.store.markCompleted?.(this.profile.key,this.day(this.roundsRewarded(state)?service.rewardedAt ?? service.finishedAt:service.finishedAt),this.current);}
    catch{this.completionWriteFailed(this.current);}

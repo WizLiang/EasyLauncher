@@ -34,7 +34,7 @@
   ],description:'自动完成生存演习并领取奖励。按所选顺序挑战已解锁且有剩余次数的关卡。勾选的忍者出现在对手阵容时，先打其他关卡，积分仍不足时再打这些关卡。有重置次数时，最多重置一次。\n\n启动前请退出队伍，并准备至少4名携带忍者。极限难度未解锁时会使用一张极限之卷，没有则改用精英。\n\n领奖完成后结束；战败、忍者全灭或异常时停止。'},
   {type:'ninja-quiz',label:'忍者测验',defaults:{},fields:[],summary:'固定选择第一项，完成后领奖',description:'自动完成忍者测验并领取奖励。每题固定选择第一项，不保证答对。\n\n领取奖励后结束；当天已领取奖励时直接结束。'},
   {type:'sealed-ninja',label:'封印忍者',defaults:{formation:0},fields:[formation],
-   description:'切换到所选编队，巡查一遍指定地图后返回木叶村。每胜一场自动领奖一次，当天最多两次。\n\n只统计本机自动日常确认的胜场。未找齐或战败会标为「未完成」，继续其他任务。当天已领一次，下次最多再打一次。不同配置和编队共用进度，每天北京时间 05:00 重置。'},
+   description:'切换到所选编队，巡查一遍指定地图后返回木叶村。每胜一场自动领奖一次，当天最多两次。\n\n本机只统计自动日常发起的挑战。明确战败不计，确认目标战斗结束但未读到胜负时，按战斗结束计 1 场并标注。未满两场时显示「未完成」，继续其他任务，下次仅补剩余场次。不同配置和编队共用进度，每天北京时间 05:00 重置。'},
   {type:'team-dungeon',label:'组队副本',defaults:{formation:0,dungeon:dungeons[0],difficulty:1,rounds:0},
    fields:[formation,{key:'dungeon',label:'副本',choices:dungeons.map(value=>({value,label:value}))},{key:'difficulty',label:'难度',choices:[{value:1,label:'简单'},{value:2,label:'普通'},{value:3,label:'困难'}]},
     {key:'rounds',label:'挑战场次',choices:[{value:0,label:'按奖励次数'},...Array.from({length:10},(_,i)=>({value:i+1,label:(i+1)+' 场'}))]}],
@@ -73,5 +73,8 @@
    return field.label+'：'+field.choices.find(choice=>choice.value===selected)?.label;
   }).filter(Boolean).join(' · ') || task.summary || '使用当前编队，按固定路线巡查';
  }
- return {tasks,get,normalize,summary,visibleFields};
+ function sealedProgressText(count,byEnd=0){
+  return byEnd?'今日进度 '+count+'/2（'+byEnd+' 场按战斗结束计）':'今日已领奖 '+count+'/2 次';
+ }
+ return {tasks,get,normalize,summary,visibleFields,sealedProgressText};
 });

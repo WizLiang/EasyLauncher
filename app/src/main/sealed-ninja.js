@@ -1,7 +1,7 @@
 'use strict';
-const {normalize}=require('../shared/daily-tasks');
+const {normalize,sealedProgressText}=require('../shared/daily-tasks');
 const {dailyDay}=require('./daily-plans');
-function flashCall(action,scene,npc,token,slot) {
+function flashCall(action,scene,npc,token,slot,watching) {
  const movies=document.querySelectorAll('object,embed');
  for(let i=0;i<movies.length;i++){
   if(slot!==null && slot!==i)continue;
@@ -9,18 +9,24 @@ function flashCall(action,scene,npc,token,slot) {
   try{
    if(typeof movie.easySealedNinja!=='function')continue;
    if(action==='observe'||action==='detach'){
+    if(!watching)return {status:'unsupported'};
     const raw=movie.easySealedResult(action==='observe'?'state':'stop',token,0);
     return {status:'ok',result:raw?JSON.parse(raw):null};
    }
-   if(action==='fight' && (typeof movie.easySealedResult!=='function' || movie.easySealedResult('watch',token,npc)!=='ready'))
-    return {status:'no-result'};
+   if(action==='fight'){
+    // A legacy movie may expose only the target-specific END counter.
+    watching=false;
+    try{watching=typeof movie.easySealedResult==='function' && movie.easySealedResult('watch',token,npc)==='ready';}
+    catch{}
+   }
    const state=JSON.parse(movie.easySealedNinja(action,scene,action==='stop'?0:npc,token));
-   if((action==='stop'||(action==='state'&&state.count>0)) && typeof movie.easySealedResult==='function'){
+   if(watching && (action==='stop'||(action==='state'&&state.count>0))){
     // Stop movement immediately, but retain the read-only observer for a pending battle.
-    const result=movie.easySealedResult(action==='stop'&&!npc?'stop':'state',token,0);
+    let result;
+    try{result=movie.easySealedResult(action==='stop'&&!npc?'stop':'state',token,0);}catch{}
     if(result)state.result=JSON.parse(result);
    }
-   return {...state,slot:i};
+   return {...state,slot:i,watching};
   }catch(_){
    // Only discovery may skip a stale embed. Never replay a command on another movie.
    if(action!=='start')return {status:'unavailable'};
@@ -36,12 +42,12 @@ const ROUTE=Object.freeze([
 ].map(Object.freeze));
 class SealedNinja {
  constructor(api, contexts, log, clock={now:Date.now,setTimeout,clearTimeout}) {Object.assign(this,{api,contexts,log,clock});this.active=false;this.epoch=0;this.summary='未启动';}
- state(){return {active:this.active,stopping:!!this.stopCount,summary:this.summary,outcome:this.outcome,completed:this.completed||0,visited:this.visited?.size||0};}
+ state(){return {active:this.active,stopping:!!this.stopCount,summary:this.summary,outcome:this.outcome,completed:this.completed||0,sealedByEnd:this.sealedByEnd||0,visited:this.visited?.size||0};}
  async call(action,scene=0,npc=0){
   for(const contextId of this.contexts()) {
    if(this.contextId!==undefined && this.contextId!==contextId)continue;
    const token=this.token;
-   const args=[action,scene,npc,token,this.slot??null].map(JSON.stringify).join(',');
+   const args=[action,scene,npc,token,this.slot??null,!!this.watching].map(JSON.stringify).join(',');
    let r;
    try{r=await this.api.sendCommand('Runtime.evaluate',{contextId,returnByValue:true,expression:'('+flashCall.toString()+')('+args+')'});}
    catch(error){if(action==='start' && this.active && token===this.token)continue;throw error;}
@@ -63,11 +69,17 @@ class SealedNinja {
   const {store,key}=profile;
   if(store.sealedPatrols.has(key))throw Error('该角色已在其他标签页巡查封印忍者');
   this.day=dailyDay(this.clock.now());
-  this.completed=store.checkSealedBattle(key,this.day);
+  const progress=store.sealedProgress(key,this.day);
+  this.completed=progress.total;this.sealedByEnd=progress.byEnd;this.watching=false;
   this.limit=2-this.completed;this.battles=0;this.pendingNpc=null;this.outcome=null;
   this.refreshed=new Set();this.visited=new Set();this.skipped=new Set();this.attempted=new Set();
   if(!this.limit){
-   this.outcome='success';this.summary='今日已领奖 2/2 次，无需再次巡查';
+   this.outcome='success';this.summary=sealedProgressText(this.completed,this.sealedByEnd)+'，无需再次巡查';
+   return this.state();
+  }
+  if(progress.pending){
+   // A previous process may have stopped before END. Never repeat that fight.
+   this.outcome='incomplete';this.summary='上次战斗未确认结束，今日暂停此项，其他任务继续';
    return this.state();
   }
   this.formation=normalize('sealed-ninja',options).formation;
@@ -97,24 +109,31 @@ class SealedNinja {
   this.fightRequestedAt=this.clock.now();
   this.pendingNpc=npc;
   const response=await this.call('fight',0,npc);
-  if(['no-result','gone','failed','unsupported'].includes(response.status))this.cancelBattle();
+  this.watching=!!response.watching;
+  if(['gone','blocked','failed','unsupported'].includes(response.status))this.cancelBattle();
   return response;
  }
  cancelBattle(){
   this.pendingNpc=null;
   this.profile.store.settleSealedBattle(this.profile.key,this.day,false);
  }
- // The legacy count is the number of END events, never the number of rewards.
- // Consume each armed target once, including a result arriving just before Stop.
- settleResult(result){
-  if(!this.pendingNpc || !result || result.npc!==this.pendingNpc || typeof result.win!=='boolean' ||
-    !Number.isSafeInteger(result.at) || result.at<this.fightRequestedAt || result.at>this.clock.now())
+ // Only the active patrol can confirm a matching END. Stop and delayed
+ // observers must provide an explicit result for the armed target.
+ settleResult(result,ended=false){
+  const byEnd=ended && result==null;
+  if(!this.pendingNpc || (!byEnd && (!result || result.npc!==this.pendingNpc || typeof result.win!=='boolean' ||
+    !Number.isSafeInteger(result.at) || result.at<this.fightRequestedAt || result.at>this.clock.now())))
    return '战斗结算未确认，请核对封印忍者奖励';
   this.pendingNpc=null;this.battles++;
   try{
-   this.completed=this.profile.store.settleSealedBattle(this.profile.key,dailyDay(result.at),result.win);
-   if(!result.win){this.log('封印忍者：本场战败，未计入领奖次数');return;}
-   this.log('封印忍者：本场胜利，今日已领奖 '+this.completed+'/2 次');
+   // END alone has no timestamp. Keep it in the period that reserved the fight.
+   const day=byEnd?this.day:dailyDay(result.at);
+   const {store,key}=this.profile;
+   this.completed=store.settleSealedBattle(key,day,byEnd?'ended':result.win);
+   this.sealedByEnd=store.sealedProgress(key,day).byEnd;
+   if(byEnd)this.log('封印忍者：本场未读取到胜负，按战斗结束计 1 场');
+   else if(!result.win)this.log('封印忍者：本场战败，未计入领奖次数');
+   else this.log('封印忍者：本场胜利，'+sealedProgressText(this.completed,this.sealedByEnd));
   }catch{return '封印忍者领奖记录保存失败，请核对今日进度';}
  }
  // Do not block Stop or start new fights while waiting for an already issued fight.
@@ -165,11 +184,12 @@ class SealedNinja {
   this.summary='巡查结束，准备返回木叶村';
  }
  finishPatrol(){
-  if(this.completed===2)return this.stop('今日已领奖 2/2 次，已返回木叶村','success');
+  const progress=sealedProgressText(this.completed,this.sealedByEnd);
+  if(this.completed===2)return this.stop(progress+'，已返回木叶村','success');
   const reason=this.battles?'本轮战斗 '+this.battles+' 场':
    this.attempted.size?'已发现封印忍者，未战斗':'未检测到封印忍者，未战斗';
   const skipped=this.skipped.size?'，跳过 '+this.skipped.size+' 处':'';
-  return this.stop('未完成，'+reason+skipped+'，今日已领奖 '+this.completed+'/2 次，已返回木叶村','incomplete');
+  return this.stop('未完成，'+reason+skipped+'，'+progress+'，已返回木叶村','incomplete');
  }
  async returnHome(s,epoch){
   if(s.busy || s.moving || s.target){
@@ -209,11 +229,13 @@ class SealedNinja {
    }
    if(s.count!==this.battles){
     if(s.count!==this.battles+1 || this.phase!=='battle')return this.stop('封印忍者战斗次数异常，已停止');
-    const error=this.settleResult(s.result);
+    // The original bridge increments count and clears target only on this NPC's END.
+    const error=this.settleResult(s.result,s.command==='ok' && s.target===0);
     if(error)return this.stop(error);
    }
    const today=dailyDay(this.clock.now());
-   this.completed=this.profile.store.sealedWins(this.profile.key,today);
+   const progress=this.profile.store.sealedProgress(this.profile.key,today);
+   this.completed=progress.total;this.sealedByEnd=progress.byEnd;
    if(!step || this.completed===2 || this.battles>=this.limit || today!==this.day)this.finish();
    if(!s.allowed)return this.stop('已离开大地图，已停止');
    if(this.phase==='formation'){
@@ -277,7 +299,6 @@ class SealedNinja {
      try{r=await this.fighting;}finally{this.fighting=null;}
      if(!this.active||epoch!==this.epoch)return;
      if(r.status==='save-failed')return this.stop('封印忍者进度保存失败，未发起挑战');
-     if(r.status==='no-result')return this.stop('无法确认封印忍者胜负，请刷新游戏后重试');
      if(['ok','pending'].includes(r.status)){this.phase='battle';this.deadline=this.clock.now()+15*60000;this.summary='正在挑战封印忍者';}
      else if(this.pendingNpc)return this.stop('封印忍者战斗请求未确认，已停止');
      else this.phase='scan';

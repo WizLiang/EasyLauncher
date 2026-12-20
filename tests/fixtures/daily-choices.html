@@ -189,8 +189,17 @@
       delete state.report.notice;
       await open('sealed-ninja');
       check(get('[data-type=sealed-ninja] .daily-item-summary').textContent.includes('今日已领奖 1/2 次'),'role wins shown without a current run');
+      state.report.sealedWins=0;
+      state.report.sealedByEnd=1;
+      await open('sealed-ninja');
+      const progress=get('[data-type=sealed-ninja] .daily-item-summary');
+      progress.style.width='170px';
+      check(progress.scrollWidth<=progress.clientWidth,'fallback progress wraps in a narrow row');
+      const detail=progress.textContent;
+      check(detail.includes('1/2') && detail.includes('1 场按战斗结束计') && !detail.includes('已领奖'),'fallback progress is labeled');
       state.items.pop();
       delete state.report.sealedWins;
+      delete state.report.sealedByEnd;
       state.configurations.push({id:'other', name:'第二项'});
       await open('double-arena');
       check(get('.daily-incomplete').hidden && !get('.daily-incomplete').textContent,'clear notice on next run');

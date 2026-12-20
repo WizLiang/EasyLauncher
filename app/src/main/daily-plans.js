@@ -60,7 +60,7 @@ class DailyPlans {
    const period=dailyDay(lastWrite);
    for(const entry of Object.values(saved)){
     if(entry && entry.resetHour===undefined && Array.isArray(entry.tasks) &&
-       entry.sealedWins===undefined && entry.sealedPending===undefined){
+       entry.sealedWins===undefined && entry.sealedByEnd===undefined && entry.sealedPending===undefined){
      if(entry.day===period+1 && entry.day===Math.floor((lastWrite+8*3600000)/86400000))entry.day=period;
      entry.resetHour=5;
     }
@@ -83,16 +83,21 @@ class DailyPlans {
   if(![0,1,2].includes(entry.sealedWins))throw Error('封印忍者领奖记录无效，请先核对今日进度');
   return entry.sealedWins;
  }
- checkSealedBattle(key,day){
+ // Keep confirmed wins separate from matching END events without a verdict.
+ sealedProgress(key,day){
   const wins=this.sealedWins(key,day);
   const entry=this.completed[key];
-  if(entry?.day===day && entry.sealedPending)
-   throw Error('上一场封印忍者结算未确认，请核对奖励。今日请先取消勾选该任务');
-  return wins;
+  const byEnd=entry?.day===day && entry.sealedByEnd!==undefined?entry.sealedByEnd:0;
+  if(![0,1,2].includes(byEnd) || wins+byEnd>2)throw Error('封印忍者进度无效，请先核对今日进度');
+  return {wins,byEnd,total:wins+byEnd,pending:entry?.day===day && !!entry.sealedPending};
+ }
+ checkSealedBattle(key,day){
+  const {total,pending}=this.sealedProgress(key,day);
+  if(pending)throw Error('上一场封印忍者结算未确认，请核对奖励');
+  return total;
  }
  beginSealedBattle(key,day){
-  const wins=this.checkSealedBattle(key,day);
-  if(wins===2)throw Error('今日封印忍者已领奖两次');
+  if(this.checkSealedBattle(key,day)===2)throw Error('今日封印忍者已完成两场');
   const previous=this.completed[key];
   const entry=previous?.day===day?previous:{day,tasks:[]};
   // Reserve before dispatch. A crash or failed settlement write must never
@@ -101,12 +106,13 @@ class DailyPlans {
   this.persist(this.historyFile,next);
   this.completed=next;
  }
- settleSealedBattle(key,day,won){
-  const wins=this.sealedWins(key,day);
+ settleSealedBattle(key,day,outcome){
+  const {wins,byEnd,total}=this.sealedProgress(key,day);
   const previous=this.completed[key];
   const entry=previous?.day===day?previous:{day,tasks:[]};
-  const count=Math.min(2,wins+(won?1:0));
-  const settled={...entry,resetHour:5,sealedWins:count};
+  const settled={...entry,resetHour:5,sealedWins:wins,sealedByEnd:byEnd};
+  if(total<2 && outcome===true)settled.sealedWins++;
+  if(total<2 && outcome==='ended')settled.sealedByEnd++;
   delete settled.sealedPending;
   const next={...this.completed,[key]:settled};
   try{this.persist(this.historyFile,next);}
@@ -116,12 +122,15 @@ class DailyPlans {
    throw error;
   }
   this.completed=next;
-  return count;
+  return settled.sealedWins+settled.sealedByEnd;
  }
  hasCompleted(key,day,item){
   if(this.historyUnavailable)this.loadHistory();
   const entry=this.completed[key];
-  if(item.type==='sealed-ninja')return entry?.day===day && entry.sealedWins===2;
+  if(item.type==='sealed-ninja'){
+   try{return this.sealedProgress(key,day).total===2;}
+   catch{return false;}
+  }
   return entry?.day===day && Array.isArray(entry.tasks) && entry.tasks.includes(JSON.stringify([item.type,item.options]))===true;
  }
  markCompleted(key,day,item){
