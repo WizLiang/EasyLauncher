@@ -67,6 +67,28 @@ function adapter(controller,kind,check){
  };
 }
 
+function captureMessage(status){
+ switch(status){
+ case 'closed':return '本组织未开启通灵兽抓捕';
+ case 'planned':return '本组织已预约通灵兽抓捕，还没到开场时间';
+ case 'ended':return '本次组织通灵兽抓捕已结束';
+ case 'busy':case 'moving':return '请等待角色空闲、切图完成后再检查通灵兽';
+ default:return '未确认本组织的抓捕状态，未进场';
+ }
+}
+
+// Only the booking check can grant admission from outside. Older bridges
+// reporting "open" for the feature switch alone must not interrupt a task.
+async function captureBlocker(call,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
+ let state=await call('booking');
+ for(let i=0;i<22&&state==='pending';i++){
+  await sleep(300);
+  state=await call('booking-result');
+ }
+ if(state==='booked'||/^inside:[1-9]\d*$/.test(state))return '';
+ return captureMessage(state);
+}
+
 function foxDelay(now){
  const bj=new Date(now+28800000);
  const minute=bj.getUTCHours()*60+bj.getUTCMinutes();
@@ -92,7 +114,8 @@ async function enterBoss({kind,call,now,sleep,notify,reserve,formation=0,prepara
    return {scene:Number(state.slice(7))};
   }
   if(state==='busy'&&!sent)return {message:'当前角色忙，已跳过'};
-  if(!sent && !fox && state==='closed')return {message:'组织未开启抓捕，已跳过'};
+  if(!sent && !fox && ['closed','planned','ended','unverified'].includes(state))
+   return {message:captureMessage(state)};
   if(!sent && fox && ['closed','missing','loading','unknown'].includes(state)){
    // WBModel may lag behind the real event. Let a manual map transition take
    // over this same job. Only refresh status, never infer permission from time.
@@ -118,9 +141,11 @@ async function enterBoss({kind,call,now,sleep,notify,reserve,formation=0,prepara
      result=await call('selected:'+formation);
     }
     if(result!=='ready')throw Error('通灵兽出战编队未确认，未进场');
+    const confirmed=await call('state');
+    if(confirmed!=='open')return {message:captureMessage(confirmed)};
    }
    reserve?.();
-   notify('活动已开放，正在进场');
+   notify(fox?'九尾已开放，正在进场':'组织通灵兽抓捕已开放，正在进场');
    if(ended())return {message:'九尾活动时间已结束，未进场'};
    const result=await call('enter');
    if(result!=='sent')return {message:'活动状态变化，未确认进场，已停止'};
@@ -129,7 +154,7 @@ async function enterBoss({kind,call,now,sleep,notify,reserve,formation=0,prepara
   }
   await sleep(600);
  }
- return {message:sent?'未确认进入活动地图，已停止，不会重复进场':
+ return {message:sent?(fox?'未确认进入九尾地图':'未确认进入组织通灵兽地图')+'，已停止，不会重复进场':
   waiting?'未确认九尾开放或进场，已停止。可在九尾地图内重新启动':'未读到活动状态，请打开游戏活动页再试'};
 }
-module.exports={adapter,enterBoss,foxDelay};
+module.exports={adapter,enterBoss,foxDelay,captureBlocker};

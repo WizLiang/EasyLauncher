@@ -54,6 +54,15 @@ class Item {
 class Smoke {
 '''+s+'''
  static function main(){
+  if(captureWindow(0,200,600,1)!="closed" ||
+     captureWindow(300,200,600,1)!="planned" ||
+     captureWindow(200,200,600,2)!="planned" ||
+     captureWindow(100,200,0,1)!="ended" ||
+     captureWindow(100,200,-10,2)!="ended" ||
+     captureWindow(100,0,60,1)!="unknown" ||
+     captureWindow(100,200,60,0)!="unknown" ||
+     captureWindow(100,200,60,1)!="open" ||
+     captureWindow(100,200,60,2)!="open") throw "guild capture booking";
   var stage=new Item();
   function verify(expected:String,battle=false,beast=true) {
    var got=controls(stage,beast,battle);

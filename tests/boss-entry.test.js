@@ -1,7 +1,44 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {adapter,enterBoss,foxDelay}=require('../app/src/main/boss-entry');
+const {adapter,enterBoss,foxDelay,captureBlocker}=require('../app/src/main/boss-entry');
+
+test('only a current guild booking or an existing capture scene admits the job',async()=>{
+ for(const [state,reason] of [['open',/未确认/],['closed',/未开启/],['ended',/已结束/],
+  ['planned',/没到开场/],['missing',/未确认/],['unknown',/未确认/],['busy',/空闲/],
+  ['inside:0',/未确认/],['booked',/^$/],['inside:71',/^$/]]){
+  const calls=[];
+  assert.match(await captureBlocker(async action=>{calls.push(action);return state;},assert.fail),reason);
+  assert.deepEqual(calls,['booking']);
+ }
+});
+test('one booking request, bounded read-only polling, never dispatch or retry on timeout',async()=>{
+ for(const reply of ['booked','closed','pending']){
+  const calls=[];
+  const result=await captureBlocker(async action=>{
+   calls.push(action);
+   return action==='booking'?'pending':reply;
+  },async()=>{});
+  assert.equal(!result,reply==='booked');
+  assert.deepEqual(calls,['booking',...Array(reply==='pending'?22:1).fill('booking-result')]);
+ }
+});
+test('a scene change during booking and expiry during formation never reserve a capture',async()=>{
+ const readyContexts=new Set([1]);
+ const api={async sendCommand(){return {result:{value:'pending'}};}};
+ const call=adapter({readyContexts,api},'beast',()=>{});
+ await assert.rejects(captureBlocker(call,async()=>readyContexts.clear()),/页面已变化/);
+ for(const state of ['unverified','ended','closed','planned']){
+  const calls=[];
+  const result=await enterBoss({kind:'beast',formation:2,now:()=>0,notify:assert.fail,
+   reserve:assert.fail,sleep:assert.fail,call:async action=>{
+    calls.push(action);
+    return ['open','ready',state][calls.length-1];
+   }});
+  assert.ok(result.message);
+  assert.deepEqual(calls,['state','formation:2','state']);
+ }
+});
 
 function simulate(states,kind='beast'){
  let time=0;
@@ -18,7 +55,7 @@ test('enter only once, including delayed map transitions and timeouts',async()=>
  assert.deepEqual(await s.run(),{scene:17});
  assert.equal(s.calls.filter(a=>a==='enter').length,1);
  const stuck=simulate(['open']);
- assert.match((await stuck.run()).message,/不会重复/);
+ assert.match((await stuck.run()).message,/组织通灵兽地图.*不会重复/);
  assert.equal(stuck.calls.filter(a=>a==='enter').length,1);
 });
 test('closed, busy, already inside or missing bridge never dispatch entry',async()=>{

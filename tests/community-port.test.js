@@ -23,9 +23,9 @@ test('only damaged living beasts meet a selected retreat condition',()=>{
 test('formation must be confirmed before a single entry',async()=>{
  const actions=[];
  const result=await enterBoss({kind:'beast',formation:3,notify(){},now:()=>0,sleep:async()=>{},
-  call:async a=>{actions.push(a);return ['open','sent','ready','sent','inside:5'][actions.length-1];}});
+  call:async a=>{actions.push(a);return ['open','sent','ready','open','sent','inside:5'][actions.length-1];}});
  assert.equal(result.scene,5);
- assert.deepEqual(actions,['state','formation:3','selected:3','enter','state']);
+ assert.deepEqual(actions,['state','formation:3','selected:3','state','enter','state']);
 });
 
 test('native controls confirm HP, retreat, reward and reduced quota before next attempt',async()=>{
