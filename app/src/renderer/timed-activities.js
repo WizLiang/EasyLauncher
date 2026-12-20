@@ -197,6 +197,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   display('autoEscort','每天 11:00 / 18:00',escort?.start||now,value.autoEscort,escort?.status||'检查中',!!escort?.finished);
   rows.autoEscort.querySelector('[data-escort]').textContent=escort?.status||'';
   restartButton.hidden=!escort?.canRestart||!value.autoEscort||dirty.size>0;
+  restartButton.textContent=escort?.active?'重新检测并押镖':'重新开启，开放后检测';
   for(const k of ['arena','battlefield']){
    const w=data.windows[k];
    const finished=w.finished||now>=w.end;
@@ -250,7 +251,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   }
   try{
    const payload=save?{value,token:data.token}:null;
-   if(save && value.autoEscort && (restart || restartEscort))payload.restartEscort=true;
+   if(save && value.autoEscort && (restart || restartEscort))payload.restartEscort=data.escort.end;
    const next=await invoke('timed-activities',id,payload);
    if(closed||inFlight!==request)return;
    if(!save&&data&&data.token!==next.token){status.textContent='角色或配置已变化，请重新打开活动页';clearInterval(interval);overview.textContent='限时设置已变化，请重新打开';data=null;return;}

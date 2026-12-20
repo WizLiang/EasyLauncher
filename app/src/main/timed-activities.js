@@ -57,7 +57,11 @@ class Activities{
     binding.recordEscort=day=>{
      const role={...this.roles[key],escortDay:day};
      // An earlier window's stop must not allow retrying a later ambiguous run.
-     if(role.stops?.escortUntil){role.stops={...role.stops};delete role.stops.escortUntil;}
+     if(role.stops?.escortUntil){
+      role.stops={...role.stops};
+      delete role.stops.escortUntil;
+      delete role.stops.escortRunDay;
+     }
      const next={...this.roles,[key]:role};
      atomicWrite(this.file,JSON.stringify(next));this.roles=next;
     };
@@ -145,7 +149,12 @@ class Activities{
   const stops=role?.stops?.day===day?{...role.stops}:{day};
   switch(owner.label){
   case '组织通灵兽': stops.capture=true;break;
-  case '押镖': stops.escortUntil=owner.slot;break;
+  case '押镖':
+   stops.escortUntil=owner.slot;
+   // Only a stop of the dispatched run itself may re-arm it later today.
+   if(owner.escortStarted)stops.escortRunDay=role.escortDay;
+   else delete stops.escortRunDay;
+   break;
   case '仙界': stops.fairy=owner.slot;break;
   case '忍战':
    if(owner.unconfirmed)stops.pendingRounds=[...new Set([...(Array.isArray(stops.pendingRounds)?stops.pendingRounds:[]),owner.slot])];
@@ -211,16 +220,23 @@ class Activities{
   if(!binding||!controller.hasAuthenticatedPlayer())throw Error('请先进入游戏角色');
   const {key}=binding;
   const now=Date.now(),slot=escortWindow(now);
-  const stopped=()=>slot.active && binding.escortStoppedUntil===slot.end &&
-   this.roles[key]?.stops?.day===beijingDate(now) && this.roles[key].stops.escortUntil===slot.end;
+  const stopped=()=>{
+   const role=this.roles[key],stops=role?.stops;
+   if(!Number.isFinite(stops?.escortUntil) || stops.escortUntil!==binding.escortStoppedUntil ||
+      stops.day!==beijingDate(now) || stops.day!==beijingDate(slot.start))return false;
+   if(slot.active && stops.escortUntil===slot.end)return true;
+   // A noon stop before dispatch cannot authorize a different evening run.
+   return stops.escortUntil<slot.end && Number.isSafeInteger(stops.escortRunDay) &&
+    stops.escortRunDay===role.escortDay && role.escortDay===controller.dailyQueue?.day?.();
+  };
   let value=this.read(key);
   if(payload!==undefined && payload!==null){
    if(payload.token!==binding.token)throw Error('角色或设置已变化，请重新打开活动页');
    const wasEnabled=value.autoEscort;
    value=validate(payload.value);
-   if(payload.restartEscort===true && (!stopped() || !value.autoEscort))
+   if(payload.restartEscort!==undefined && (payload.restartEscort!==slot.end || !stopped() || !value.autoEscort))
     throw Error('押镖状态已变化，请重新打开活动页');
-   const restart=value.autoEscort && stopped() && (!wasEnabled || payload.restartEscort===true);
+   const restart=value.autoEscort && stopped() && (!wasEnabled || payload.restartEscort===slot.end);
    const role={...this.roles[key],...value};
    if(restart){
     for(const [c,b] of this.bindings)if(b.key===key &&
@@ -230,6 +246,7 @@ class Activities{
     // list and quota again. Completion records and other activities stay intact.
     role.stops={...role.stops};
     delete role.stops.escortUntil;
+    delete role.stops.escortRunDay;
     delete role.escortDay;
    }
    const next={...this.roles,[key]:role};

@@ -53,9 +53,9 @@ test('only an explicit re-enable releases the manual escort stop and its reserva
 test('retry button rechecks quota before leaving the spring and ignores a repeated request',async t=>{
  const {a,c,save,run,log,ui}=setup(t);
  const old=a.state(c);
- save({},{restartEscort:true});
- assert.throws(()=>a.state(c,{...old,restartEscort:true}),/变化/);
- assert.throws(()=>save({},{restartEscort:true}),/变化/);
+ save({},{restartEscort:end});
+ assert.throws(()=>a.state(c,{...old,restartEscort:end}),/变化/);
+ assert.throws(()=>save({},{restartEscort:end}),/变化/);
  ui.checkEscort=async()=>{log.push('query');return 'empty';};
  await run();await run();
  assert.deepEqual(log,['query']);
@@ -63,7 +63,7 @@ test('retry button rechecks quota before leaving the spring and ignores a repeat
 });
 test('retry honors the after-free policy and waits for a verified task state',async t=>{
  const {save,run,log,ui}=setup(t);
- save({escortAfterFree:'stop'},{restartEscort:true});
+ save({escortAfterFree:'stop'},{restartEscort:end});
  const responses=['unknown','coins:1','ongoing'];
  ui.checkEscort=async()=>{log.push('query');return responses.shift();};
  await run();await run();
@@ -73,7 +73,7 @@ test('retry honors the after-free policy and waits for a verified task state',as
 });
 test('settings cannot bypass an ambiguous run without a manual stop',async t=>{
  const {save,run,log,saved}=setup(t,{stops:{}});
- assert.throws(()=>save({},{restartEscort:true}),/变化/);
+ assert.throws(()=>save({},{restartEscort:end}),/变化/);
  save({autoEscort:false});save({autoEscort:true});
  await run();
  assert.deepEqual(log,[]);
@@ -82,7 +82,7 @@ test('settings cannot bypass an ambiguous run without a manual stop',async t=>{
 test('retry waits until a pending stop has finished, preserving completed tasks',async t=>{
  const {c,save,run,log,store,saved}=setup(t);
  c.escort.stopCount=1;
- assert.throws(()=>save({},{restartEscort:true}),/停止中/);
+ assert.throws(()=>save({},{restartEscort:end}),/停止中/);
  assert.equal(saved().a.stops.escortUntil,end);
  c.escort.stopCount=0;
  store.hasCompleted=()=>true;
@@ -125,7 +125,39 @@ test('an earlier manual stop cannot clear a reservation in a different escort wi
  const request=a.state(c);
  Date.now.mock.mockImplementation(()=>evening);
  assert.equal(a.state(c).escort.canRestart,false);
- assert.throws(()=>a.state(c,{...request,restartEscort:true}),/变化/);
+ assert.throws(()=>a.state(c,{...request,restartEscort:end}),/变化/);
  save({autoEscort:false});save({autoEscort:true});
  assert.equal(saved().a.escortDay,day);
+});
+test('a later window only rechecks a manually stopped dispatch after a fresh opt-in',async t=>{
+ const {a,b,c,save,run,log,saved}=setup(t);
+ b.recordEscort(day);
+ a.rememberStop(b,{label:'押镖',slot:end,escortStarted:true},c);
+ const old=a.state(c);
+ assert.equal(saved().a.stops.escortRunDay,day);
+ const evening=Date.parse('2026-12-20T18:30:00+08:00');
+ Date.now.mock.mockImplementation(()=>evening);
+ await run();
+ assert.deepEqual(log,[]);
+ assert.throws(()=>a.state(c,{...old,restartEscort:old.escort.end}),/变化/);
+ const current=a.state(c);
+ assert.ok(current.escort.canRestart);
+ save({},{restartEscort:current.escort.end});
+ await run();
+ assert.deepEqual(log,['query','scene','dispatch coins']);
+ assert.equal(saved().a.stops.escortRunDay,undefined);
+ assert.ok(!a.state(c).escort.canRestart);
+});
+test('re-enabling a confirmed stop between windows waits until the next opening',async t=>{
+ const {a,b,c,save,run,log}=setup(t);
+ b.recordEscort(day);
+ a.rememberStop(b,{label:'押镖',slot:end,escortStarted:true},c);
+ const afternoon=Date.parse('2026-12-20T15:00:00+08:00');
+ Date.now.mock.mockImplementation(()=>afternoon);
+ save({autoEscort:false});save({autoEscort:true});
+ await run();
+ assert.deepEqual(log,[]);
+ Date.now.mock.mockImplementation(()=>afternoon+3*3600000);
+ await run();
+ assert.deepEqual(log,['query','scene','dispatch coins']);
 });
