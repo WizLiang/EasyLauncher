@@ -224,8 +224,16 @@ class Activities{
   const now=Date.now();
   if(scheduled&&!this.canCapture(binding,now))throw Error('已过预约时间或今天已启动抓捕');
   const key=binding.key;
-  const next={...this.roles,[key]:{...this.roles[key],...binding.value,captureDate:beijingDate(now)}};
+  const previous=this.roles[key]?.captureDate;
+  const day=beijingDate(now);
+  const next={...this.roles,[key]:{...this.roles[key],...binding.value,captureDate:day}};
   atomicWrite(this.file,JSON.stringify(next));this.roles=next;
+  // A manual retry cannot undo an earlier run or another tab's reservation.
+  return ()=>{
+   if(previous===day||this.roles[key]!==next[key])return;
+   const restored={...this.roles,[key]:{...next[key],captureDate:previous}};
+   atomicWrite(this.file,JSON.stringify(restored));this.roles=restored;
+  };
  }
  state(controller,payload){
   const binding=this.bindings.get(controller);

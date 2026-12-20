@@ -109,6 +109,31 @@ test('daily reservation persists through saves and restarts, isolates roles and 
  now+=86400000;
  assert.ok(restored.canCapture(restored.bindings.get(c),now));
 });
+test('rolling back a rejected entry preserves older and newer reservations across restarts',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'booking-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'state.json');
+ const a=new Activities(file,()=>false);
+ const binding={key:'role',value:{...a.read('role'),beastCapture:true}};
+ const now=Date.parse('2026-12-13T18:15:00+08:00');
+ t.mock.method(Date,'now',()=>now);
+ const saved=()=>{
+  const next=new Activities(file,()=>false);
+  next.read(binding.key);
+  return !next.canCapture(binding,now);
+ };
+ a.roles.role={captureDate:'2026-12-12'};
+ const undo=a.reserveCapture(binding,true);
+ assert.ok(saved());
+ undo();
+ assert.equal(a.roles.role.captureDate,'2026-12-12');
+ assert.equal(saved(),false);
+ const stale=a.reserveCapture(binding,true);
+ const manual=a.reserveCapture(binding,false);
+ stale();
+ manual();
+ assert.ok(saved());
+});
 test('pending scheduler never overlaps or resurrects after release',async t=>{
  const {watch,schedule}=require('../app/src/main/beast-schedule');
  t.mock.method(Date,'now',()=>Date.parse('2026-12-13T18:15:00+08:00'));

@@ -73,6 +73,47 @@ test('a busy beast map can resume only after the beast bridge confirms the curre
   assert.equal(ran,expected);
  }
 });
+test('a stale guild booking cannot leave the spring, stop hosting or start a capture',async()=>{
+ for(const state of ['spring','trust','daily']){
+  const {q,log,tasks,priority,ui}=fixture();
+  if(state==='daily'){
+   q.start();
+   await tasks.shift()();
+  }else{
+   ui.read=async()=>state;
+   ui.click=assert.fail;
+   if(state==='trust')q.services.trusteeship={active:true,stop:assert.fail};
+  }
+  let checks=0;
+  const result=await priority.run('组织通灵兽',()=>true,assert.fail,{confirm:async valid=>{
+   assert.ok(valid());
+   checks++;
+   return false;
+  }});
+  assert.equal(result,false);
+  assert.equal(checks,1);
+  assert.equal(priority.owner,null);
+  while(tasks.length)await tasks.shift()();
+  assert.deepEqual(log,state==='daily'?['wanted','survival']:[]);
+ }
+});
+test('restore hosting if a guild booking expires after stopping, only in a verified village',async()=>{
+ for(const scene of ['village','busy']){
+  const {q,log,priority,ui}=fixture();
+  let open=true;
+  q.services.trusteeship={active:true,async stop(){
+   log.push('stop');this.active=false;open=false;
+  }};
+  let reads=0;
+  ui.read=async()=>!reads++?'village':scene;
+  await priority.run('组织通灵兽',()=>true,async alive=>{
+   assert.equal(open,false);
+   return await ui.read()==='village'&&alive();
+  },{confirm:async()=>open});
+  assert.deepEqual(log,scene==='village'?['stop','restore']:['stop']);
+  assert.equal(priority.owner,null);
+ }
+});
 test('a pending activity pauses only at next(), retains the cursor and resumes once',async()=>{
  const {q,log,tasks,priority}=fixture();
  q.start();

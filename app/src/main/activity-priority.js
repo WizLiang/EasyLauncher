@@ -193,7 +193,7 @@ class ActivityPriority {
    while(ready()&&q.active&&!q.paused)await this.sleep();
    if(owner.dailyStopped&&q.stopping)await q.stopWork;
    if(!ready()||(wasRunning&&!q.active&&!owner.dailyStopped)||
-      (wasRunning&&confirm&&(!await confirm(ready)||!ready()))){
+      (confirm&&(wasRunning||label==='组织通灵兽')&&(!await confirm(ready)||!ready()))){
     if(q.paused||owner.queued)safe=!!await resumableScene();
     return false;
    }

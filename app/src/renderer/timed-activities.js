@@ -38,7 +38,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
    el('button',action,'进入九尾')
   ];
   if(k==='beast')return [
-   hint('自动检查是否开放，未开放就跳过。进场后按剩余次数开战，直读血量后撤退并领奖，尝试开启自动战斗和二倍速。'),
+   hint('先确认本组织的抓捕已开始。未开放或查不到预约时，自动检查不会打断其他任务。进场后按剩余次数开战，直读血量后撤退并领奖，尝试开启自动战斗和二倍速。'),
    toggle('beastCapture','自动抓捕组织通灵兽'),
    el('label',{},'进场编队',el('select',{name:'beastFormation'},...Array.from({length:9},(_,i)=>option(i,i?'编队 '+i:'当前编队')))),
    el('label',{},'撤退条件',el('select',{name:'beastRetreat'},option('damage','掉血即撤'),option('below447','低于满血同位数的 447 开头阈值'))),
@@ -214,7 +214,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   const manual=value.beastMode==='manual',week=manual?value.captureDays:days;
   const time=manual?value.captureTime:'18:00';
   const [hour,minute]=time.split(':').map(Number);
-  const label=manual&&week.length?week.map(d=>'周'+'日一二三四五六'[d]).join('、')+' '+time:'自动识别 · 18:00–23:00';
+  const label=manual&&week.length?week.map(d=>'周'+'日一二三四五六'[d]).join('、')+' '+time:'每天 18:00–23:00 检查';
   const reserved=data.captureStatus==='今日已启动，不再自动重试';
   const start=next(week,hour,minute,23);
   display('beast',label,start,value.beastCapture,data.captureStatus||'等待前台检查',reserved&&start<=now);

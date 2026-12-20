@@ -633,6 +633,28 @@ function start({ app, paths, settings, resource }) {
         (capture&&owned ? win.isVisible()&&!win.isMinimized() : focused()) &&
         visibleGuests.get(win)===id && visibilityControllers.get(guest)===controller &&
         activities.bindings.get(controller)===binding && binding.token===token && controller.hasAuthenticatedPlayer();
+      const notify=(message,running=false)=>{
+        if(capture&&/^[\u4e00-\u9fff0-9 ，。、：]+$/.test(message))log('组织通灵兽：'+message);
+        if(!win.isDestroyed())win.webContents.send('activity-round-status',id,message,running);
+      };
+      const confirmCapture=async allowed=>{
+        const ready=()=>allowed()&&!rounds.jobs.has(guest)&&service.state(guest).mode==='idle'&&
+          !binding.gvg?.request&&!binding.gvg?.attempt;
+        const unavailable=()=>{
+          if(!scheduled&&current())notify('当前角色忙，未启动通灵兽抓捕。请等日常或托管停止后重试');
+          return false;
+        };
+        if(!ready())return unavailable();
+        const check=()=>{if(!ready())throw Error('角色或预约已变化');};
+        const {adapter,captureBlocker}=require('./boss-entry');
+        let reason;
+        try{reason=await captureBlocker(adapter(controller,'beast',check));}
+        catch{reason='未确认本组织的抓捕状态，未进场';}
+        if(!ready())return unavailable();
+        binding.captureStatus=reason;
+        if(reason&&!scheduled)notify(reason);
+        return !reason;
+      };
       if(binding.priority&&!owned&&action==='auto'){
         if(kind==='fox'&&require('./boss-entry').foxDelay(Date.now())===null)
           throw Error('九尾仅在北京时间周四 20:10–20:59 可启动');
@@ -642,13 +664,7 @@ function start({ app, paths, settings, resource }) {
           if(scheduled)return;
           throw Error('请确认角色空闲且没有其他限时活动运行');
         }
-        if(scheduled){
-          const check=()=>{if(!eligible())throw Error('角色或预约已变化');};
-          const state=await require('./boss-entry').adapter(controller,'beast',check)('state');
-          if(state!=='open'&&!/^inside:[1-9]\d*$/.test(state)){
-            binding.captureStatus='等待通灵兽开放';return;
-          }
-        }
+        if(capture&&!await confirmCapture(eligible))return;
         return priority.run(kind==='beast'?'组织通灵兽':'九尾',eligible,async alive=>{
           const completed=await runActivity(win,id,options,scheduled,true);
           if(!alive())return false;
@@ -659,28 +675,14 @@ function start({ app, paths, settings, resource }) {
             await priority.sleep();
           }
           return false;
-        },{key:scheduled?'beast':undefined});
+        },{key:scheduled?'beast':undefined,confirm:capture?confirmCapture:undefined});
       }
       const valid=()=>current() && (owned?!binding.priority?.owner?.manualStop:!binding.priority?.owner) &&
         (!controller.dailyQueue.active||(owned&&controller.dailyQueue.paused)) && !controller.dailyQueue.stopping && !controller.trusteeship?.active &&
         (!scheduled||!activities.busy(controller,Date.now())) &&
         require('./ninja-awakening').officialGuest(guest);
-      if(scheduled){
-        if(!valid()||service.state(guest).mode!=='idle')return;
-        const check=()=>{if(!valid()||rounds.jobs.has(guest)||binding.gvg?.request||binding.gvg?.attempt)throw Error('等待前台角色空闲');};
-        const state=await require('./boss-entry').adapter(controller,'beast',check)('state');
-        check();
-        if(state!=='open'&&!/^inside:[1-9]\d*$/.test(state)){
-          binding.captureStatus=state==='closed'?'尚未开放，稍后再检查':'等待角色空闲或活动状态更新';
-          return;
-        }
-        if(!activities.canCapture(binding,Date.now()))return;
-      }
+      if(capture&&!await confirmCapture(()=>valid()&&(!scheduled||activities.canCapture(binding,Date.now()))))return;
       if(!valid())throw Error('请保持游戏在前台，先停止日常或托管');
-      const notify=(message,running=false)=>{
-        if(capture&&/^[\u4e00-\u9fff0-9 ，。、：]+$/.test(message))log('组织通灵兽：'+message);
-        if(!win.isDestroyed())win.webContents.send('activity-round-status',id,message,running);
-      };
       let size=win.getContentSize(),revision=0;
       const resizeBattle=()=>{
         if(!capture)return rounds.cancel(guest,'窗口尺寸变化，操作已停止');
@@ -691,7 +693,7 @@ function start({ app, paths, settings, resource }) {
         if(action==='auto')win.on('resize',resizeBattle);
         const reserve=kind==='beast'&&action==='auto'?()=>{
           if(!valid())throw Error('角色或配置已变化');
-          activities.reserveCapture(binding,scheduled);
+          return activities.reserveCapture(binding,scheduled);
         }:undefined;
         // A skipped entry must not hold the activity queue for a 30-minute map exit.
         let entered=false;
