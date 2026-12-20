@@ -55,7 +55,10 @@ class Activities{
     const {ui,live,plans}=environment;
     binding.escortReserved=day=>this.roles[key]?.escortDay===day;
     binding.recordEscort=day=>{
-     const next={...this.roles,[key]:{...this.roles[key],escortDay:day}};
+     const role={...this.roles[key],escortDay:day};
+     // An earlier window's stop must not allow retrying a later ambiguous run.
+     if(role.stops?.escortUntil){role.stops={...role.stops};delete role.stops.escortUntil;}
+     const next={...this.roles,[key]:role};
      atomicWrite(this.file,JSON.stringify(next));this.roles=next;
     };
     binding.priority=new ActivityPriority(controller,ui,live);
@@ -207,20 +210,46 @@ class Activities{
   const binding=this.bindings.get(controller);
   if(!binding||!controller.hasAuthenticatedPlayer())throw Error('请先进入游戏角色');
   const {key}=binding;
+  const now=Date.now();
+  const stopped=()=>this.roles[key]?.stops?.day===beijingDate(now) &&
+   Number.isFinite(binding.escortStoppedUntil) && this.roles[key].stops.escortUntil===binding.escortStoppedUntil;
   let value=this.read(key);
   if(payload!==undefined && payload!==null){
    if(payload.token!==binding.token)throw Error('角色或设置已变化，请重新打开活动页');
+   const wasEnabled=value.autoEscort;
    value=validate(payload.value);
-   const next={...this.roles,[key]:{...this.roles[key],...value}};
+   if(payload.restartEscort===true && (!stopped() || !value.autoEscort))
+    throw Error('押镖状态已变化，请重新打开活动页');
+   const restart=value.autoEscort && stopped() && (!wasEnabled || payload.restartEscort===true);
+   const role={...this.roles[key],...value};
+   if(restart){
+    for(const [c,b] of this.bindings)if(b.key===key &&
+        (b.priority?.owner?.label==='押镖' || c.escort?.active || c.escort?.stopCount))
+     throw Error('押镖正在运行或停止中，请稍后重试');
+    // Release only a manual stop. The normal listener must query the live task
+    // list and quota again. Completion records and other activities stay intact.
+    role.stops={...role.stops};
+    delete role.stops.escortUntil;
+    delete role.escortDay;
+   }
+   const next={...this.roles,[key]:role};
    atomicWrite(this.file,JSON.stringify(next));this.roles=next;
-   for(const [c,b] of this.bindings)if(b.key===key)this.apply(c,b,value);
+   for(const [c,b] of this.bindings)if(b.key===key){
+    if(restart){
+     delete b.escortStoppedUntil;
+     b.escortStatus='正在重新检测押镖';
+     b.lastCheck='';
+    }
+    this.apply(c,b,value);
+   }
   }
-  const now=Date.now(),windows={};
+  const windows={};
   for(const kind of ['arena','battlefield']){
    const w=activityWindow(now,kind);
    windows[kind]={start:w.start,end:w.end,finished:controller.fairyActivity.completed.has(w.key)};
   }
   const escort=escortState(controller.dailyQueue,binding,now);
+  escort.canRestart=stopped() && !escort.finished;
   const captureStatus=binding.captureStopped===beijingDate(now)?'已手动停止，今天不再自动抓捕':
    this.roles[key]?.captureDate===beijingDate(now)?'今日已启动，不再自动重试':binding.captureStatus;
   return {token:binding.token,value,control:controller.dailyQueue?.controlState?.(),windows,escort,captureStatus,gvg:binding.gvg?.message||'自动进场未开启'};
