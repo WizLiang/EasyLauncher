@@ -206,8 +206,34 @@
         await open(type);
         check(difficulty().textContent === label && state.items.find(item => item.type === type).options.difficulty === 3, 'reopen difficulty for ' + type);
       }
+      state.items.push({type:'sealed-ninja',enabled:true,options:{formation:0}});
+      state.results['sealed-ninja']='incomplete';
+      state.report={today:0,tracked:1,total:1,success:0,already:0,skipped:0,error:0,stopped:0,waiting:0,running:0,
+        incomplete:1,sealedWins:1,notice:'封印忍者未完成，今日已领奖 1/2 次。下次运行只补 1 场。'};
+      await open('sealed-ninja');
+      check(get('[data-type=sealed-ninja] .daily-result.incomplete')?.textContent==='未完成','sealed row is not successful');
+      check(!get('.daily-incomplete').hidden && get('.daily-incomplete').textContent===state.report.notice,'notice survives empty log');
+      check(get('.daily-retry').hidden,'not a failed task');
+      check(get('.daily-report').textContent.includes('未完成 1'),'incomplete has its own counter');
+      state.results={};
+      state.report.incomplete=0;
+      delete state.report.notice;
+      await open('sealed-ninja');
+      check(get('[data-type=sealed-ninja] .daily-item-summary').textContent.includes('今日已领奖 1/2 次'),'role wins shown without a current run');
+      state.report.sealedWins=0;
+      state.report.sealedByEnd=1;
+      await open('sealed-ninja');
+      const progress=get('[data-type=sealed-ninja] .daily-item-summary');
+      progress.style.width='170px';
+      check(progress.scrollWidth<=progress.clientWidth,'fallback progress wraps in a narrow row');
+      const detail=progress.textContent;
+      check(detail.includes('1/2') && detail.includes('1 场按战斗结束计') && !detail.includes('已领奖'),'fallback progress is labeled');
+      state.items.pop();
+      delete state.report.sealedWins;
+      delete state.report.sealedByEnd;
       state.configurations.push({id:'other', name:'第二项'});
       await open('double-arena');
+      check(get('.daily-incomplete').hidden && !get('.daily-incomplete').textContent,'clear notice on next run');
       checkAction('.daily-config-delete', true);
       get('.daily-config-delete').click();
       const verifiedRevision = state.planRevision;

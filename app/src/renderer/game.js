@@ -99,19 +99,21 @@
         if(item.dataset.guest===String(id)&&(!warOnly||item.dataset.war))item.remove();
       }
     }
-    window.easyIPC.on('gvg-status',(_event,id,text)=>{
-      if(!text)return clearActivityReminders(id,true);
+    function showReminder(id,text,war=false){
+      if(!text)return;
       const tab=tabs.find(item=>guestIdFor(item)===id);
       if(!tab)return;
       const toast=document.createElement('button');
       toast.className='activity-toast';
       toast.dataset.guest=String(id);
-      toast.dataset.war='1';
+      if(war)toast.dataset.war='1';
       toast.textContent=(tab.name||'标签 '+id)+' · '+text+'　×';
       toast.onclick=()=>toast.remove();
       reminders.appendChild(toast);
       setTimeout(()=>toast.remove(),15000);
-    });
+    }
+    window.easyIPC.on('gvg-status',(_event,id,text)=>text?showReminder(id,text,true):clearActivityReminders(id,true));
+    window.easyIPC.on('daily-incomplete',(_event,id,text)=>showReminder(id,text));
     window.easyIPC.on('activity-round-status',(_event,id,message,running)=>{
       roundToasts.get(id)?.();
       const toast=document.createElement('button');
