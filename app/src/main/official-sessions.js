@@ -214,7 +214,9 @@ class OfficialSessions {
     plans.set(tabId, { ctx, url, fallback: url !== entry ? entry : null, started: false });
     this.plans.set(owner, plans);
     ctx.uses++;
-    return { partition, url, entry, ...(ctx.legacyBrowser || sameAccount ? {officialOnly:true} : {}) };
+    return { partition, url, entry, ...(ctx.legacyBrowser || sameAccount ? {officialOnly:true} : {}),
+      ...(ctx.legacyBrowser && directCard && !switchingZone && !ctx.switchingZone && ctx.qq === qq && ctx.zone === zone
+        ? {legacyPasswordFill:true} : {}) };
   }
 
   async restoreReentry(owner, tabId, timeout = 15000) {

@@ -420,11 +420,23 @@
 
     // 尝试自动登录
     function tryPendingInject(tab) {
-      if (tab._officialOnly || !tab._pendingAccount) return;
+      if (!tab._pendingAccount || (tab._officialOnly && !(tab._legacyPasswordFill && tab._pendingAccount.qqPwd))) return;
       if (!tab._webview) return;
 
       const acc = tab._pendingAccount;
-      injectQuickLogin(tab._webview, acc.qq, acc.qqPwd);
+      const attempt = () => {
+        if (!tab._officialOnly) return injectQuickLogin(tab._webview, acc.qq, acc.qqPwd);
+        if (tab._authenticated || tab._revoked || !acc.qqPwd) return;
+        const guest = tab._webview;
+        if (tab._pendingAccount !== acc) return;
+        fillLegacyLogin(guest, acc, tab._legacyEntry).then(handled => {
+          if (!handled || tab._pendingAccount !== acc || tab._webview !== guest) return;
+          tab._pendingAccount = null;
+          clearInterval(tab._injectTimer);
+          tab._injectTimer = null;
+        });
+      };
+      attempt();
 
       // 持续尝试直到成功或超时
       if (!tab._injectTimer) {
@@ -436,14 +448,61 @@
             tab._injectTimer = null;
             return;
           }
-          injectQuickLogin(tab._webview, acc.qq, acc.qqPwd);
-          if (attempts >= 30) {
+          attempt();
+          if (attempts >= (tab._legacyPasswordFill ? 90 : 30)) {
             clearInterval(tab._injectTimer);
             tab._injectTimer = null;
-            tab._pendingAccount = null;
+            // A later official navigation can retry after a long QR wait.
+            if (!tab._legacyPasswordFill) tab._pendingAccount = null;
           }
         }, 2000);
       }
+    }
+
+    // Old profiles may return to the hall after the official session expires.
+    // Only fill a visible password form belonging to the original account.
+    async function fillLegacyLogin(webview, account, entry) {
+      if (!account.qqPwd || !account.qq) return;
+      let url;
+      try { url = new URL(webview.getURL()); } catch { return; }
+      const loginHost = /^(?:(?:[a-z0-9-]+\.)*ptlogin2|login|qlogin)\.qq\.com$/i;
+      if (url.protocol !== 'https:' || url.port || url.username || url.password) return;
+      if (!loginHost.test(url.hostname) &&
+          !(url.hostname === 'huoying.qq.com' && url.pathname === '/') &&
+          !(url.hostname === 'game.huoying.qq.com' && url.pathname === '/main.html' && url.href === entry) &&
+          !(url.hostname === 'minigame.qq.com' && url.pathname === '/plat/social_hall/app_frame/' &&
+            url.searchParams.get('appid') === '10190')) return;
+
+      function fill(page, login, qq, password) {
+        if (window.location.href !== page) return;
+        function visit(frame) {
+          try {
+            const loc = frame.location;
+            if (loc.protocol === 'https:' && !loc.port && !loc.username && !loc.password && login.test(loc.hostname)) {
+              const user = frame.document.querySelector('input#u, input[name="u"], input#qq_num');
+              const pass = frame.document.querySelector('input[type="password"]');
+              const ready = input => input && !input.disabled && !input.readOnly && input.offsetParent !== null;
+              if (ready(user) && ready(pass)) {
+                if (pass.value || (user.value && user.value !== qq)) return true;
+                const write = (field, value) => {
+                  Object.getOwnPropertyDescriptor(frame.HTMLInputElement.prototype, 'value').set.call(field, value);
+                  for (const name of ['input', 'change']) field.dispatchEvent(new frame.Event(name, { bubbles:true }));
+                };
+                if (!user.value) write(user, qq);
+                if (user.value === qq && !pass.value && pass.isConnected && user.isConnected) write(pass, password);
+                return true;
+              }
+            }
+            for (let i = 0; i < frame.frames.length; i++) if (visit(frame.frames[i])) return true;
+          } catch { /* Frame navigated or is inaccessible. */ }
+          return false;
+        }
+        return visit(window);
+      }
+      const args = [JSON.stringify(url.href),loginHost.toString(),JSON.stringify(account.qq),JSON.stringify(account.qqPwd)];
+      try {
+        return await webview.executeJavaScript('(' + fill.toString() + ')(' + args.join(',') + ')');
+      } catch { return false; }
     }
 
     const recoveryBar=document.getElementById('recoveryBar');
@@ -612,6 +671,8 @@
       }
       tab._officialEntry = plan.entry;
       tab._officialOnly = !!plan.officialOnly;
+      tab._legacyPasswordFill = plan.legacyPasswordFill === true;
+      if (tab._legacyPasswordFill) tab._legacyEntry = plan.url;
       tab._pendingConfirmation=plan.partition.startsWith('persist:');
       const webview = document.createElement('webview');
       webview.setAttribute('plugins', '');
@@ -1820,6 +1881,11 @@
       const tab = tabs.find(tab => guestIdFor(tab) === guestId);
       if (!tab) return;
       if (revoked) tab._revoked = true;
+      if ((identity || revoked) && tab._legacyPasswordFill) {
+        clearInterval(tab._injectTimer);
+        tab._injectTimer = null;
+        tab._pendingAccount = null;
+      }
       tab._pendingConfirmation = !!pending;
       tab._authenticated = !!identity;
       tab._identity = identity || null;

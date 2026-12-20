@@ -1702,6 +1702,80 @@ test('in-place 1.4.1 preserves by default only for a recognized predecessor and 
   assert.deepEqual(choose(f,'c').offer,{chooseLogin:true});
 });
 
+test('1.4.1 saved password is offered only to the original role on official password forms', async () => {
+  const {saved,disk,candidates} = oldInstall();
+  saved.passwords[qq] = 'DEMO_ONLY';
+  const f = fixture(saved,disk,candidates);
+  const {plan,ctx} = choose(f,'a').open('verify-legacy');
+  assert.equal(plan.legacyPasswordFill,true);
+  assert.equal(plan.officialOnly,true);
+  assert.ok(!JSON.stringify(plan).includes('DEMO_ONLY'));
+  const account = f.accounts.pick('a');
+  assert.equal(account.qqPwd,'DEMO_ONLY');
+  assert.ok(f.sessions.confirm(ctx,qq,'1','one'));
+  await f.sessions.release(ctx);
+  const revisit = choose(f,'a');
+  assert.equal(revisit.offer.legacyPasswordFill,true);
+  f.sessions.cancel(revisit.owner);
+
+  const vm = require('vm');
+  const source = fs.readFileSync(path.join(__dirname, '../app/src/renderer/game.js'), 'utf8');
+  const code = source.slice(source.indexOf('function tryPendingInject('),source.indexOf('const recoveryBar=document'));
+  let tick;
+  const start = vm.runInNewContext(code + '\ntryPendingInject', { URL, setInterval:fn=>{tick=fn;return 1;},clearInterval:()=>{} });
+  class Field {
+    constructor(value) { this.offsetParent = {}; this.isConnected = true; this.current = value; }
+    get value() { return this.current; }
+    set value(v) { this.current = v; }
+    dispatchEvent() {}
+  }
+  function run({host=OFFICIAL,frame='https://ssl.ptlogin2.qq.com/',user='',password='',saved=account,allowed=true,hidden=false,changed=false,entry}={}) {
+    const number = new Field(user), pass = new Field(password);
+    if (hidden) pass.offsetParent = null;
+    const login = {location:new URL(frame),frames:[],HTMLInputElement:Field,Event:class {},
+      document:{querySelector:selector=>selector.includes('password') ? pass : number}};
+    const window = {location:new URL(changed ? 'https://unrelated.invalid/' : host),frames:[login]};
+    let calls=0;
+    const webview = {getURL:()=>host,executeJavaScript(script) {
+      calls++;
+      vm.runInNewContext(script,{window});
+      return Promise.resolve();
+    }};
+    start({_pendingAccount:saved,_officialOnly:true,_legacyPasswordFill:allowed,_legacyEntry:entry,_webview:webview});
+    return [calls,number.value,pass.value];
+  }
+  assert.deepEqual(run(),[1,qq,'DEMO_ONLY']);
+  assert.deepEqual(run({host:'https://minigame.qq.com/plat/social_hall/app_frame/?appid=10190'}),[1,qq,'DEMO_ONLY']);
+  for (const host of ['https://unrelated.invalid/','http://huoying.qq.com/','https://game.huoying.qq.com/main.html'])
+    assert.deepEqual(run({host}),[0,'','']);
+  assert.deepEqual(run({saved:{...account,qqPwd:''}}),[0,'','']);
+  assert.deepEqual(run({allowed:false}),[0,'','']);
+  const entry='https://game.huoying.qq.com/main.html?zone_id=1';
+  assert.deepEqual(run({entry,host:entry}),[1,qq,'DEMO_ONLY']);
+  assert.deepEqual(run({entry,host:entry+'2'}),[0,'','']);
+  assert.deepEqual(run({frame:'https://login.qq.com:8443/'}),[1,'','']);
+  assert.deepEqual(run({user:qq}),[1,qq,'DEMO_ONLY']);
+  assert.deepEqual(run({user:'other'}),[1,'other','']);
+  assert.deepEqual(run({password:'typed'}),[1,'','typed']);
+  const waiting={_pendingAccount:account,_officialOnly:true,_legacyPasswordFill:true,
+    _webview:{getURL:()=>OFFICIAL,executeJavaScript:async()=>false}};
+  start(waiting);
+  const originalPassword=account.qqPwd;
+  account.qqPwd='';
+  waiting._webview.executeJavaScript=()=>assert.fail('cleared password must not be used');
+  for(let i=0;i<90;i++)tick();
+  account.qqPwd=originalPassword;
+  assert.equal(waiting._injectTimer,null);
+  assert.equal(waiting._pendingAccount,account);
+  waiting._webview.executeJavaScript=async()=>true;
+  start(waiting);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(waiting._pendingAccount,null);
+  assert.equal(waiting._injectTimer,null);
+  for (const opts of [{hidden:true},{changed:true},{frame:'http://login.qq.com/'},{frame:'https://login.qq.com.invalid/'}])
+    assert.deepEqual(run(opts),[1,'','']);
+});
+
 test('verification can be retried after closing or restarting, with no ticket import or automatic binding',async () => {
   const {saved,disk,candidates} = oldInstall();
   const f = fixture(saved,disk,candidates);
@@ -1789,6 +1863,7 @@ test('same-QQ explicit visit uses an idle confirmed role only, retaining both or
   const choice = choose(f,'b');
   assert.deepEqual(choice.offer,{chooseLogin:true,verifyLegacy:true,sameAccountZone:'1'});
   const {plan,ctx} = choice.open('same-account');
+  assert.equal(plan.legacyPasswordFill,undefined);
   assert.equal(plan.partition,disk[0]);
   assert.equal(gameLocation(plan.url).zone,'2');
   assert.equal(ctx.pendingTicket,undefined);
