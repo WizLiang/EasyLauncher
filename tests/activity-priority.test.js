@@ -63,6 +63,16 @@ test('busy transport permits only a verified in-map fox job, with a fresh eligib
   assert.equal(ran,expected);
  }
 });
+test('a busy beast map can resume only after the beast bridge confirms the current role',async()=>{
+ for(const [inside,switchRole,expected] of [[true,false,true],[false,false,false],[true,true,false]]){
+  const {priority,ui}=fixture();
+  let active=true,ran=false;
+  ui.read=async()=>'busy';
+  ui.insideBeast=async()=>{if(switchRole)active=false;return inside;};
+  await priority.run('组织通灵兽',()=>active,async()=>{ran=true;return false;});
+  assert.equal(ran,expected);
+ }
+});
 test('a pending activity pauses only at next(), retains the cursor and resumes once',async()=>{
  const {q,log,tasks,priority}=fixture();
  q.start();

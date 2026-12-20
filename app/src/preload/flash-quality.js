@@ -1,6 +1,27 @@
 'use strict';
 
 // Runs in the page's main world, including game iframes. No Node APIs are exposed to page scripts.
+function installCrewRefresh(page) {
+  if ('elCrewAgain' in page) return;
+  const original=page.location.href;
+  let scheduled=false,disposed=false;
+  page.addEventListener('pagehide',()=>{disposed=true;},{once:true});
+  page.elCrewAgain=()=>{
+    if(scheduled||disposed||page.location.href!==original)return;
+    const url=new URL(original);
+    const servers=url.searchParams.getAll('sServerID'), zones=url.searchParams.getAll('zone_id');
+    const zone=servers[0]??zones[0];
+    if(url.origin!=='https://game.huoying.qq.com'||url.username||url.password||url.pathname!=='/main.html'||
+       servers.length>1||zones.length>1||zones.some(value=>value!==zone)||!/^[1-9]\d{0,7}$/.test(zone)){
+      if(typeof page.reLoginGame==='function')return page.reLoginGame();
+      return;
+    }
+    scheduled=true;
+    page.setTimeout(()=>{
+      if(!disposed&&page.location.href===original)page.location.reload();
+    },150);
+  };
+}
 function installFlashQuality(initialQuality, requestedMode) {
   if (window.__easyLauncherFlashQuality) { window.__easyLauncherFlashQuality.set(initialQuality); return; }
   let quality = normalize(initialQuality);
@@ -163,8 +184,9 @@ function installFlashQuality(initialQuality, requestedMode) {
   refresh();
 }
 
-if (typeof module !== 'undefined') module.exports = { installFlashQuality };
+if (typeof module !== 'undefined') module.exports = { installFlashQuality, installCrewRefresh };
 if (typeof process !== 'undefined' && process.type === 'renderer') {
   const settings = require('electron').ipcRenderer.sendSync('get-flash-preload-settings');
+  if (settings && location.hostname==='game.huoying.qq.com') installCrewRefresh(window);
   if (settings) installFlashQuality(settings.quality, settings.renderMode);
 }

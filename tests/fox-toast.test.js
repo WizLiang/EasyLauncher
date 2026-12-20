@@ -33,6 +33,9 @@ test('fox Stop survives the countdown, war expiry and status replacement, then r
  assert.equal(state.roundToasts.size,0);
  status(null,8,'done',false);
  assert.equal([...timers][0].ms,48000);
+ state.reminders.children[0].onclick();
+ assert.equal(calls.length,1);
+ status(null,8,'done',false);
  [...timers][0].fn();
  assert.equal(state.reminders.children.length,0);
  status(null,8,'waiting',true);

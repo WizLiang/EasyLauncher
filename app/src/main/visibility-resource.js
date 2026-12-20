@@ -18,10 +18,12 @@ const { peinEffectPattern, isPeinEffectResource, patchPeinEffect } = require('./
 const { battleUnitPattern, isBattleUnitResource, patchBattleUnitDetails } = require('./battle-unit-details-swf');
 const { madaraEffectPatterns, isMadaraEffectResource, MADARA_EFFECT_MAX, patchMadaraEffect } = require('./madara-effect-swf');
 const { patchWeaponTraining } = require('./weapon-training-swf');
-const { patchActivityCode } = require('./activity-code-swf');
+const { patchActivityCode, attachDamoControls } = require('./activity-code-swf');
 
-const targetResource = url => isEntryResource(url) || isCoreFrameRateResource(url) || isHuntLifeResource(url) || isDamoResource(url) || isRankingStoreResource(url) || isJigsawResource(url) || isFashionResource(url) || isAssistResource(url) || isMapPlayerResource(url) || isSecretRollResource(url) || isFilteredPracticeResource(url) || isMeowQuizResource(url) || isMailboxResource(url) || isPeinEffectResource(url) || isBattleUnitResource(url) || isMadaraEffectResource(url);
-const patchResource = (bytes, url, enabled) => {
+const {isCrew,patchCrew}=require('./crew-refresh');
+const targetResource = url => isCrew(url) || isEntryResource(url) || isCoreFrameRateResource(url) || isHuntLifeResource(url) || isDamoResource(url) || isRankingStoreResource(url) || isJigsawResource(url) || isFashionResource(url) || isAssistResource(url) || isMapPlayerResource(url) || isSecretRollResource(url) || isFilteredPracticeResource(url) || isMeowQuizResource(url) || isMailboxResource(url) || isPeinEffectResource(url) || isBattleUnitResource(url) || isMadaraEffectResource(url);
+const patchResource = (bytes, url, enabled, onDamoFallback) => {
+  if(isCrew(url))return patchCrew(bytes);
   if (isMadaraEffectResource(url)) return patchMadaraEffect(bytes, url);
   if (isBattleUnitResource(url)) return patchBattleUnitDetails(bytes, enabled('battleStatusDisplay'));
   if (isPeinEffectResource(url)) return patchPeinEffect(bytes);
@@ -55,7 +57,12 @@ const patchResource = (bytes, url, enabled) => {
       const jigsaw = patchActivityWithJigsaw(bytes, damoEnabled);
       if (jigsaw) return jigsaw;
     }
-    return damoEnabled ? patchDamo(bytes) : null;
+    if (!damoEnabled) return null;
+    const legacy = patchDamo(bytes);
+    if (legacy) return legacy;
+    const controls = attachDamoControls(bytes);
+    if (controls && onDamoFallback) onDamoFallback();
+    return controls;
   }
   if (isRankingStoreResource(url)) return patchRankingStore(bytes);
   if (isJigsawResource(url)) return patchJigsaw(bytes);
@@ -67,6 +74,7 @@ class VisibilityResource {
     enabled = key => key !== 'autoMerchantPotions' && key !== 'autoNinjaJigsaw' && key !== 'mapPlayersHidden' && key !== 'gameFrameRate',
     patterns = [
       '*://res.huoying.qq.com/*/entry.swf*',
+      '*://res.huoying.qq.com/*/flash/crew/CrewPlugin.swf*',
       corePattern,
       peinEffectPattern,
       ...madaraEffectPatterns,
@@ -122,6 +130,7 @@ class VisibilityResource {
     if (isAssistResource(request.request.url)) { feature = '忍者协助'; setting = 'assistLevels'; }
     if (isFashionResource(request.request.url)) { feature = '时装筛选'; setting = 'fashionFilters'; }
     if (isHuntLifeResource(request.request.url)) { feature = '八门修炼'; setting = 'autoEightGates'; }
+    if(isCrew(request.request.url))feature='转职后原页刷新';
     const activity = isDamoResource(request.request.url);
     if (activity) {
       const features = [['autoDamo', '一键达摩'], ['autoNinjaJigsaw', '忍者拼图'], ['missionCardsAssist', '任务总动员辅助'], ['weaponTrainingAssist', '忍具特训辅助']];
@@ -149,7 +158,11 @@ class VisibilityResource {
       if (this.stopped || this.contents.isDestroyed()) return;
       if (body.body.length > sizeLimit * (body.base64Encoded ? 1.34 : 1)) return;
       const bytes = Buffer.from(body.body, body.base64Encoded ? 'base64' : 'utf8');
-      const patched = await this.patch(bytes, request.request.url, this.enabled);
+      const patched = await this.patch(bytes, request.request.url, this.enabled, () => {
+        const missing = feature.split('、').filter(label => label !== '一键达摩');
+        if (missing.length) this.log(missing.join('、') + '：游戏资源版本未适配，保留原功能');
+        feature = '一键达摩（控件识别）';
+      });
       if (this.stopped || this.contents.isDestroyed()) return;
       if (!patched) {
         const resourcePath = new URL(request.request.url).pathname;

@@ -16,7 +16,7 @@ import flash.system.ApplicationDomain;
  }
 
  // Only return verified control points, never stage text or a callable object.
- static function controls(stage:flash.display.Stage,beast:Bool,battle:Bool):String {
+ static function controls(stage:flash.display.Stage,beast:Bool,battle:Bool,request:String=""):String {
   if(stage==null || stage.stageWidth<=0 || stage.stageHeight<=0) return "unknown";
   var todo:Array<DisplayObject>=[stage];
   var visited=0;
@@ -31,6 +31,7 @@ import flash.system.ApplicationDomain;
   var reward:DisplayObjectContainer=null;
   var rewardText:DisplayObject=null;
   var enter:DisplayObject=null;
+  var matchedHeader=false;
   var retreat:DisplayObject=null;
   var hands:DisplayObject=null;
   var health:DisplayObject=null;
@@ -246,6 +247,7 @@ import flash.system.ApplicationDomain;
     }
     if(portrait==null || (enter!=null && portrait!=enter)) return "no-portrait";
     enter=portrait;
+    matchedHeader=true;
    }
    if(left==0) return "map0";
    view="map"+left;
@@ -296,10 +298,18 @@ import flash.system.ApplicationDomain;
   if(box.width<4 || box.height<4 || box.width>stage.stageWidth*.4 || box.height>stage.stageHeight*.4) return "unknown";
   var point=new flash.geom.Point(box.x+box.width/2,box.y+box.height/2);
   var foxRetreat=!beast && battle && view=="fight";
-  // Portrait and fox artwork use only the verified center. Ignore passive
-  // decoration, but never click through a different interactive receiver.
+  // Portrait artwork may have a transparent center. Probe inside this
+  // same control, checking the top mouse receiver at each point.
   var foxToggle=!beast && !battle;
-  var centerOnly=view=="map1" || view=="map2" || foxRetreat || foxToggle;
+  var isPortrait=view=="map1" || view=="map2";
+  var beastRetreat=beast && battle && view=="fight";
+  var dispatchable=isPortrait || beastRetreat;
+  var centerOnly=foxRetreat || foxToggle;
+  var blocked=false;
+  var direct=false;
+  var obstacle="layer";
+  var sprite:flash.display.Sprite=untyped __as__(target,flash.display.Sprite);
+  var eventType=target.hasEventListener("click") ? "click" : target.hasEventListener("mouseDown") ? "mouseDown" : "";
   var offsets=[0,0,-1,0,1,0,0,-1,0,1];
   var points="";
   for(i in 0...(centerOnly ? 1 : 5)) {
@@ -312,12 +322,14 @@ import flash.system.ApplicationDomain;
     var leaf:DisplayObject=hits.pop();
     var receiver:flash.display.InteractiveObject=null;
     var inTarget=false;
+    var hitArea=false;
     var hidden=false;
     var modal=false;
     var cursor:DisplayObject=leaf;
     while(cursor!=null && cursor!=stage) {
+     if(dispatchable && sprite!=null && sprite.hitArea==cursor) hitArea=true;
      if(!cursor.visible || cursor.alpha<=0){hidden=true;break;}
-     if(centerOnly && !inTarget && cursor!=target) {
+     if((centerOnly || dispatchable) && !inTarget && cursor!=target) {
       var layerType:String=untyped __global__["flash.utils.getQualifiedClassName"](cursor);
       var tag=layerType.toLowerCase()+" "+(cursor.name==null ? "" : cursor.name.toLowerCase());
       if(tag.indexOf("dialog")>=0 || tag.indexOf("modal")>=0 || tag.indexOf("alert")>=0 ||
@@ -332,15 +344,52 @@ import flash.system.ApplicationDomain;
      cursor=cursor.parent;
     }
     if(hidden) continue;
-    if(modal && !inTarget) return foxToggle ? "auto-dialog" : foxRetreat ? "retreat-dialog" : "portrait-dialog";
+    if(modal && !inTarget) return foxToggle ? "auto-dialog" : (foxRetreat || beastRetreat) ? "retreat-dialog" : "portrait-dialog";
+    // A Sprite's assigned hitArea can be a separate mouse-disabled sibling.
+    if(hitArea && eventType!="") { direct=true;break; }
     if(receiver==null || !receiver.mouseEnabled) continue;
     if(inTarget) {
      if(points!="") points+=";";
      points+=point.x+":"+point.y;
+    } else {
+     blocked=true;
+     // A verified header may draw the art and counter in different layers.
+     // Dispatch to the portrait itself, never to the object over it.
+     if(eventType=="") obstacle="listener";
+     else if(receiver==hud) obstacle="label";
+     else if(dispatchable) {
+      var section=target.parent;
+      while(section!=null && section!=stage && !section.contains(receiver)) section=section.parent;
+      var other:DisplayObject=receiver;
+      while(other!=null && other!=section && other!=stage &&
+            !other.hasEventListener("click") && !other.hasEventListener("mouseDown")) other=other.parent;
+      if(other!=null && other!=section) {
+       // A broad scene layer can listen for map clicks behind a transparent
+       // portrait. Never direct a physical click to that layer.
+       var bounds=other.getBounds(stage);
+       var background=bounds.width>=stage.stageWidth*.8 && bounds.height>=stage.stageHeight*.8;
+       obstacle=background ? "scene" : (other==receiver ? "button" : "ancestor");
+       if(matchedHeader && background && other!=receiver && !receiver.hasEventListener("click") &&
+          !receiver.hasEventListener("mouseDown")) direct=true;
+      } else if(other==section && section!=null && (matchedHeader || receiver!=section)) {
+       // Named guild portraits can sit behind a passive layer separate
+       // from the counter. The walk above excluded competing listeners.
+       direct=true;
+      } else obstacle=receiver==section ? "parent" : "layer";
+     }
     }
     break;
    }
+   if(isPortrait && points!="") break;
   }
+  if(dispatchable && points=="" && direct) {
+   if(request=="press-"+view+"-"+eventType) {
+    target.dispatchEvent(new flash.events.MouseEvent(eventType,true,false,box.width/2,box.height/2,null,false,false,false,eventType=="mouseDown"));
+    return "sent";
+   }
+   return "direct-"+eventType+"-"+view+":"+stage.stageWidth+":"+stage.stageHeight+";"+(box.x+box.width/2)+":"+(box.y+box.height/2);
+  }
+  if(isPortrait && points=="") return blocked ? "portrait21-"+(matchedHeader?"layout":"named")+"-"+obstacle : "portrait-empty";
   if(points=="") return "covered";
   return view+":"+stage.stageWidth+":"+stage.stageHeight+";"+points;
  }
@@ -377,9 +426,21 @@ import flash.system.ApplicationDomain;
    // The official map can already be loaded during preparation while WBModel is stale.
    // Entry from outside still requires an open event. Actions inside verify the HUD.
    if(inside) {
-    if(action=="controls") {
+   if(beast && action=="leave:"+id && !self.isBattling && !app.isFightLock){
+    if(beastControl(app,id,"inspect:"+id)!="map0")return "unknown";
+    var exit=lookup("guildBeast.command.RequestLeaveGuildBeastDungeonCommand");
+    if(exit==null)return "missing";
+    untyped __new__(exit).call();
+    return "sent";
+   }
+   if(beast && (action.indexOf("inspect:")==0 || action.indexOf("activate:")==0 || action.indexOf("auto:")==0))
+    return beastControl(app,id,action);
+    if(action=="controls" || (beast && self.isBattling &&
+       (action=="press-fight-click:"+id || action=="press-fight-mouseDown:"+id)) || (beast && !self.isBattling &&
+       (action=="press-map1-click:"+id || action=="press-map2-click:"+id ||
+        action=="press-map1-mouseDown:"+id || action=="press-map2-mouseDown:"+id))) {
      var layer=lookup("com.tencent.morefun.naruto.plugin.ui.layer.LayerManager");
-     if(layer!=null) return controls(layer.singleton.stage,beast,self.isBattling);
+     if(layer!=null) return controls(layer.singleton.stage,beast,self.isBattling,action.split(":")[0]);
      return "unknown";
     }
     return "inside:"+id;
@@ -390,6 +451,26 @@ import flash.system.ApplicationDomain;
    if(beast) {
     if(!untyped __in__("guildBeastOpenFlag",app)) return "unknown";
     if(!app.guildBeastOpenFlag) return "closed";
+   if(action.indexOf("formation:")==0){
+    var index=action.charCodeAt(10)-49;
+    if(action.length!=11 || index<0 || index>7)return "invalid";
+    var desired=[0,1,2,5,6,7,3,4][index];
+    var selected=app.getModel(lookup("def.ModelDef").NINJA_SELF).getFormation(0);
+    if(selected.formationIndex==desired)return "ready";
+    var switcher=lookup("ninja.command.RequestSwitchFormationCommand");
+    var cmd:Dynamic=untyped __new__(switcher);
+    cmd.reqIndex=desired;
+    formationTarget=selected;
+    formationCommand=cmd;
+    cmd.addEventListener("finish",formationDone);
+    cmd.addEventListener("faild",formationDone);
+    cmd.call();
+    return "sent";
+   }
+   if(action.indexOf("selected:")==0){
+    var active=app.getModel(lookup("def.ModelDef").NINJA_SELF).getFormation(0);
+    return active.formationIndex==[0,1,2,5,6,7,3,4][action.charCodeAt(9)-49]?"ready":"pending";
+   }
    } else {
     var model=lookup("worldBoss.model.WBModel");
     if(model==null) return "missing";
@@ -410,5 +491,125 @@ import flash.system.ApplicationDomain;
    cmd.call();
    return "sent";
   } catch(e:Dynamic) { return action=="controls" ? "control-error" : "unknown"; }
+ }
+ static var formationTarget:Dynamic;
+ static var formationCommand:Dynamic;
+ static function formationDone(e:Dynamic){
+  var cmd=e.currentTarget;
+  cmd.removeEventListener("finish",formationDone);
+  cmd.removeEventListener("faild",formationDone);
+  if(cmd!=formationCommand)return;
+  var selected=formationTarget;
+  formationCommand=null;
+  formationTarget=null;
+  if(e.type!="finish" || (untyped __in__("ecode",cmd) && cmd.ecode!=0) ||
+     (untyped __in__("errorCode",cmd) && cmd.errorCode!=0))return;
+  var app=lookup("base.ApplicationData").singleton;
+  if(app.getModel(lookup("def.ModelDef").NINJA_SELF).getFormation(0)==selected)
+   selected.formationIndex=cmd.reqIndex;
+ }
+ static function childOf(group:Dynamic,qualified:String):Dynamic {
+  if(group==null)return null;
+  var count:Int=group.numChildren;
+  if(count>1500)return null;
+  var result:Dynamic=null;
+  for(i in 0...count){
+   var node:Dynamic=group.getChildAt(i);
+   if(node.visible && untyped __global__["flash.utils.getQualifiedClassName"](node)==qualified){
+    if(result!=null)return null;
+    result=node;
+   }
+  }
+  return result;
+ }
+ static function layerOf(key:String):Dynamic {
+  var prefix="com.tencent.morefun.naruto.plugin.ui.layer.";
+  var layers=lookup(prefix+"LayerManager");
+  var defs=lookup(prefix+"def.LayerDef");
+  return layers.singleton.findLayerByName(untyped defs[key]);
+ }
+ static function battleComponent(app:Dynamic,key:String):Dynamic {
+  var name="com.tencent.morefun.naruto.plugin.battle."+key;
+  var local=lookup(name);
+  if(local!=null)return local;
+  var plugin=app.getPluginInfo(lookup("def.PluginDef").BATTLE);
+  return plugin!=null && plugin.domain!=null && plugin.domain.hasDefinition(name) ? plugin.domain.getDefinition(name) : null;
+ }
+ static function available(node:Dynamic):Bool {
+  if(node==null || node.stage==null || !node.mouseEnabled ||
+    (untyped __in__("disable",node) && node.disable) || (untyped __in__("enabled",node) && !node.enabled))return false;
+  while(node!=null){
+   if(!node.visible || node.alpha<=0)return false;
+   node=node.parent;
+  }
+  return true;
+ }
+ static function beastControl(app:Dynamic,id:Int,request:String):String {
+  var game="com.tencent.morefun.naruto.plugin.";
+  var scene=game+"guildBeast.view.scene::";
+  var battle=app.getModel(lookup("def.ModelDef").BATTLE);
+  if(battle==null || battle.isWatch)return "unknown";
+  var button:Dynamic=null;
+  var view="";
+  var hp="";
+  var reward:Dynamic=null;
+  if(!app.selfInfo.isBattling){
+   var boxes=lookup(game+"ui.box.BoxManager").showingList;
+   var k=0;
+   while(untyped __has_next__(boxes,k)){
+    var panel:Dynamic=untyped __foreach__(boxes,k);
+    if(!panel.isShow)continue;
+    var type:String=untyped __global__["flash.utils.getQualifiedClassName"](panel);
+    if(type==scene+"GuildBeastSceneRewardPanel")reward=panel;
+    else if(panel.stage!=null && panel.visible)return "portrait-dialog";
+   }
+   if(reward!=null)view="reward";
+   else{
+    var info=childOf(layerOf("MAIN_UI"),scene+"GuildBeastSceneBeastInfo");
+    if(info==null || info.numChildren==0 || info.getBeastId()<=0)return "missing";
+    var ui=info.getChildAt(0);
+    var count:String=untyped ui.timeUI.remainderAttackNumTxt.text.split(" ").join("");
+    if(count=="0/2")return "map0";
+    if(count!="1/2" && count!="2/2")return "no-count";
+    var clock:String=ui.timeUI.remainTimeTf.text;
+    if(clock.indexOf(":")<0 || untyped clock.split(":").join("").split("0").join("")=="")return "no-timer";
+    view="map"+count.charAt(0);
+    button=ui.bossUI.head;
+   }
+  }else{
+   var data=battleComponent(app,"data.BattleData");
+   if(data==null || data.singleton==null)return "loading";
+   var fight=childOf(layerOf("FIGHT_UI"),game+"battle.view::BattleView");
+   var ui=childOf(fight,"ui.battle::BattleViewUI");
+   if(ui==null || ui.giveUpArea==null)return "no-retreat";
+   var area=ui.giveUpArea;
+   if(area.exitAskPanel.visible){
+    view="confirm";button=area.exitAskPanel.yes;
+   }else{
+    if(data.singleton.fightState!=data.FIGHT_STATE_FIGHTING)return "loading";
+    view="fight";
+    button=childOf(area,game+"ui.base::BaseButton");
+    hp=ui.theirs.mainPlayer.hptxt.txt.text;
+   }
+  }
+  if(reward==null && !available(button))return view=="fight"?"no-retreat":"unknown";
+  if(request=="inspect:"+id)return "native:"+view+":"+hp;
+  if(request=="auto:"+id && view=="fight"){
+   var types=battleComponent(app,"data.BattleTypeGroup");
+   if(types==null)return "loading";
+   if(types.isEnableAutoType(battle.type) && !types.getAutoStatus(battle.type)){
+    var auto=battleComponent(app,"command.RequestAutoFightCommand");
+    if(auto!=null)untyped __new__(auto).call();
+   }
+   if(types.isEnableSpeedType(battle.type) && !battleComponent(app,"data.BattleData").singleton.isSpeedUp){
+    var speed=battleComponent(app,"command.SendSpeedMessageCommand");
+    if(speed!=null)untyped __new__(speed,1).call();
+   }
+   return "sent";
+  }
+  if(request!="activate:"+id+":"+view)return "unknown";
+  if(reward!=null)reward.close();
+  else button.dispatchEvent(new flash.events.MouseEvent("click",true));
+  return "sent";
  }
 }

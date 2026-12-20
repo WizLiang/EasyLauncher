@@ -189,6 +189,32 @@ test('fox requires explicit retreat and positive activity identity before touchi
  assert.deepEqual(clicks,[]);
 });
 
+test('beast ignores subframe navigation but still stops on main frame navigation',async t=>{
+ const {args,runner}=mock(t);
+ const pending=runner.run({...args,action:'auto',focused:()=>false});
+ args.guest.emit('did-start-navigation',{},'about:blank',false,false);
+ args.guest.emit('did-start-navigation',{},'about:blank',false,true);
+ await assert.rejects(pending,/游戏页面正在跳转/);
+ assert.equal(args.guest.listenerCount('did-start-navigation'),0);
+});
+test('transient focus loss waits for the selected beast tab and does not send input',async t=>{
+ const {args,runner,movie}=mock(t);
+ let active=false,waited=false;
+ movie.easyBossActivity=(_,action)=>{
+  assert.ok(active);
+  return action==='controls'?'map0':'inside:42';
+ };
+ args.guest.sendInputEvent=()=>assert.fail('unexpected click');
+ const result=await runner.run({...args,action:'auto',focused:()=>active,notify:msg=>{
+  if(msg.includes('前台')){
+   waited=true;
+   args.guest.emit('did-start-navigation',{},'about:blank',false,false);
+   setTimeout(()=>{active=true;},20);
+  }
+ }});
+ assert.ok(waited);
+ assert.match(result,/剩余攻击次数为 0/);
+});
 test('beast uses the movie offset, stage scale and Electron zoom on a 3:2 viewport',async t=>{
  const {args,runner,movie}=mock(t);
  movie.easyBossActivity=(_,action)=>action==='controls'?'map1:400:120:2000:1400':'inside:42';

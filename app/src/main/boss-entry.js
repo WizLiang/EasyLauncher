@@ -9,10 +9,13 @@ function callMovie(kind,action){
  if(result==='map0'&&kind==='beast')return {view:'map0'};
  if(result==='fox0'&&kind==='fox')return {view:'fox0'};
  if(typeof result!=='string'||result.length>320)return null;
- if(/^(no-label|no-count|no-fox-count|no-auto|auto-unknown|auto-dialog|no-timer|no-title|no-portrait|portrait-dialog|retreat-dialog|no-retreat|no-confirm|covered|hud-multiple|stage-limit|control-error)$/.test(result))
+ if(kind==='beast' && /^portrait21-(layout|named)-(layer|listener|label|scene|button|ancestor|parent)$/.test(result))
+  return {view:'unknown',reason:result};
+ if(/^(no-label|no-count|no-fox-count|no-auto|auto-unknown|auto-dialog|no-timer|no-title|no-portrait|portrait-dialog|portrait-blocked|portrait-empty|retreat-dialog|no-retreat|no-confirm|covered|hud-multiple|stage-limit|control-error)$/.test(result))
   return {view:'unknown',reason:result};
  // Accept the single-point format from an already loaded movie as well.
- const [header,...points]=result.split(';');
+ const direct=kind==='beast'&&/^direct-(click|mouseDown)-(?=(?:map[12]|fight):)/.exec(result);
+ const [header,...points]=(direct?result.slice(direct[0].length):result).split(';');
  const [view,...coords]=header.split(':');
  const allowed=kind==='fox'?/^(fight|confirm|fox(On|Off)[12])$/:/^(fight|confirm|reward|map[12])$/;
  if(!allowed.test(view))return null;
@@ -33,7 +36,7 @@ function callMovie(kind,action){
   for(let depth=0;depth<8;depth++){
    if(!(x>=0&&y>=0&&x<win.innerWidth&&y<win.innerHeight))break;
    if(win.document.elementFromPoint(x,y)!==element){reason='page-covered';break;}
-   if(win===win.top)return {view,x,y,width:win.innerWidth,height:win.innerHeight};
+   if(win===win.top)return {view,x,y,width:win.innerWidth,height:win.innerHeight,...(direct?{direct:direct[1]}:{})};
    const frame=win.frameElement;
    if(!frame)return {view:'unknown',reason:'frame'};
    const rect=frame.getBoundingClientRect();
@@ -72,7 +75,7 @@ function foxDelay(now){
 }
 
 // Reads may be retried while the game is loading. Never retry a dispatched entry.
-async function enterBoss({kind,call,now,sleep,notify,reserve,preparation=0,wallTime=Date.now}){
+async function enterBoss({kind,call,now,sleep,notify,reserve,formation=0,preparation=0,wallTime=Date.now}){
  const fox=kind==='fox';
  const opening=now()+(fox?Math.max(0,Math.min(preparation,600000)):0);
  // Allow delayed status or manual entry during the short fight. A dispatched
@@ -108,6 +111,14 @@ async function enterBoss({kind,call,now,sleep,notify,reserve,preparation=0,wallT
    continue;
   }
   if(!sent && state==='open'){
+   if(!fox&&formation){
+    let result=await call('formation:'+formation);
+    for(let n=0;n<20&&['pending','sent'].includes(result);n++){
+     await sleep(250);
+     result=await call('selected:'+formation);
+    }
+    if(result!=='ready')throw Error('通灵兽出战编队未确认，未进场');
+   }
    reserve?.();
    notify('活动已开放，正在进场');
    if(ended())return {message:'九尾活动时间已结束，未进场'};

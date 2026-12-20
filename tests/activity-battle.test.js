@@ -33,8 +33,17 @@ function simulation({kind='beast',left=2,freeze,change,stop,modify,mutate,delaye
    else if(view==='confirm')view='reward';
    else if(view==='reward'){view='map'+(--left);pending=delayed;}
   }};
- return {clicks,receipts,run:()=>autoBattle(api)};
+ return {clicks,receipts,run:overrides=>autoBattle({...api,...overrides})};
 }
+test('Flash portrait dispatch never falls through to a mouse click or repeats on ambiguous result',async()=>{
+ for(const result of ['sent','unknown']){
+  const f=simulation({left:1,modify:p=>({...p,direct:'mouseDown'})});
+  const events=[];
+  await assert.rejects(f.run({pressControl:async(view,event)=>{assert.equal(event,'mouseDown');events.push(view);return result;}}),result==='sent'?/战斗|开战/:/头像点击/);
+  assert.deepEqual(events,['map1']);
+  assert.deepEqual(f.clicks,[]);
+ }
+});
 test('beast uses only remaining attempts after verifying each receipt and reduced count',async()=>{
  for(const left of [0,1,2]){
   const f=simulation({left,delayed:true});
@@ -61,6 +70,22 @@ test('native fox only retreats and confirms once after 3s, never clicks a reward
  assert.deepEqual(f.clicks.map(a=>a.slice(0,2)),[[855,612],[701,523]]);
  assert.ok(f.clicks[0][2]>=3000);
 });
+test('beast resamples on resize before entry and during the retreat check without duplicate input',async()=>{
+ let revision=0,fights=0;
+ const f=simulation({left:1,modify(p,i){
+  if(i===3 || (p.view==='fight'&&++fights===16))revision++;
+  return {...p,x:p.x+100*revision,width:p.width+100*revision};
+ }});
+ await f.run({layoutRevision:()=>revision});
+ assert.equal(revision,2);
+ assert.deepEqual(f.clicks.map(([x])=>x),[413,1055,901,641]);
+});
+test('continuous resizing times out without input',async()=>{
+ let revision=0;
+ const f=simulation();
+ await assert.rejects(f.run({layoutRevision:()=>revision++}),/持续变化/);
+ assert.deepEqual(f.clicks,[]);
+});
 test('unknown, hidden, moved or out-of-bounds controls never authorize an input',async()=>{
  for(const modify of [()=>null,p=>({...p,x:NaN}),p=>({...p,y:p.height}),
   (p,i)=>i>=4?null:p,(p,i)=>i===4?{...p,x:p.x+9}:p,(p,i)=>i===3?{...p,width:800}:p]){
@@ -78,6 +103,16 @@ test('missing portrait and missing attempts give distinct diagnostics without cl
  }
 });
 
+test('battle time starts before the retreat button loads, and Flash dispatch is not repeated',async()=>{
+ let frames=0;
+ const f=simulation({left:1,modify:p=>p.view!=='fight'?p:++frames<=14?
+  {view:'unknown',reason:'no-retreat'}:{...p,direct:'click'}});
+ const events=[],notifications=[];
+ await assert.rejects(f.run({notify:s=>notifications.push(s),pressControl:async view=>{events.push(view);return 'sent';}}),/撤退提示/);
+ assert.ok(notifications.some(s=>s.includes('未识别到撤退按钮')));
+ assert.deepEqual(events,['fight']);
+ assert.equal(f.clicks.length,1);
+});
 test('both activities survive two missed retreat samples and never double-click',async()=>{
  for(const kind of ['fox','beast']){
   let samples=0;

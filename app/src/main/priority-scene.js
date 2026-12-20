@@ -32,14 +32,14 @@ function sceneUI(c,eligible){
   }
   return 'unknown';
  }
- async function insideFox(valid){
+ async function insideBoss(kind,valid){
   if(!eligible()||!valid()||c.readyContexts.size!==1)return false;
-  const check=()=>{if(!eligible()||!valid())throw Error('九尾角色已切换');};
+  const check=()=>{if(!eligible()||!valid())throw Error('活动角色已切换');};
   try{
-   const state=await require('./boss-entry').adapter(c,'fox',check)('state');
+   const state=await require('./boss-entry').adapter(c,kind,check)('state');
    return /^inside:[1-9]\d*$/.test(state);
   }catch(_){return false;}
  }
- return {read,insideFox,click,checkEscort};
+ return {read,insideFox:valid=>insideBoss('fox',valid),insideBeast:valid=>insideBoss('beast',valid),click,checkEscort};
 }
 module.exports={sceneUI};

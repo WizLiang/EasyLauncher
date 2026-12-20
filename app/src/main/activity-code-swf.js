@@ -66,4 +66,24 @@ function patchActivityCode(bytes, features) {
   return Buffer.concat([header, zlib.deflateSync(output)]);
 }
 
-module.exports = { readActivityCode, patchActivityCode };
+// Unknown builds keep their original code. Attach the UI listener only if
+// the plugin still declares the Damo controls used by the adapter.
+function attachDamoControls(bytes) {
+  const movie = readActivityCode(bytes);
+  if (!movie || movie.code.length !== 1) return null;
+  const [original] = movie.code;
+  const required = ['DaMoGame', 'MovePointUI', 'mc_progressBar', 'mc_perfect',
+    'mc_frist', 'btn_start', 'container_cylinder', 'mc_mouse', 'topPoint', 'bottomPoint'];
+  if (!required.every(name => original.data.includes(name)) ||
+      !['daMoTiaoZhan', 'yuanDanJi'].some(name => original.data.includes('plugin.operatingActivity.' + name))) return null;
+  const helper = Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.damoControls\0'),
+    Buffer.from(require('./damo-adapter.json').abc, 'base64')]);
+  const output = Buffer.concat([movie.body.subarray(0, original.offset), tag(82, helper),
+    movie.body.subarray(original.offset)]);
+  const header = Buffer.from(movie.movie.subarray(0, 8));
+  header.write('CWS');
+  header.writeUInt32LE(output.length + 8, 4);
+  return Buffer.concat([header, zlib.deflateSync(output)]);
+}
+
+module.exports = { readActivityCode, patchActivityCode, attachDamoControls };

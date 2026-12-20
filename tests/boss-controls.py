@@ -12,6 +12,8 @@ s=re.sub(r'untyped __as__\((\w+),[\w.]+\)',r'\1',s)
 s=s.replace('untyped __in__(key,button)','Reflect.hasField(button,key)').replace('untyped button[key]','Reflect.field(button,key)').replace('untyped __typeof__(value)!="boolean"','!Std.isOfType(value,Bool)')
 s=s.replace('untyped __in__("enabled",candidate)','true').replace('untyped __in__("enabled",button)','true').replace('new flash.geom.Point(box.x+box.width/2,box.y+box.height/2)','{x:box.x+box.width/2,y:box.y+box.height/2}')
 s=re.sub(r'flash.display.Stage|flash.display.InteractiveObject|DisplayObjectContainer|DisplayObject|TextField','Item',s)
+s=re.sub(r'new flash.events.MouseEvent\(eventType,[^)]*\)','eventType',s)
+s=s.replace('flash.display.Sprite','Item')
 source=('''
 class Item {
  public var parent:Item;
@@ -22,12 +24,16 @@ class Item {
  public var visible=true;
  public var enabled=true;
  public var selected:Dynamic=null;
+ public var clicks=0;
+ public var downs=0;
+ public function dispatchEvent(event:String){if(event=="click") clicks++;else if(event=="mouseDown") downs++;}
  public var checked:Dynamic=null;
  public var isSelected:Dynamic=null;
  public var isChecked:Dynamic=null;
  public var mouseEnabled=true;
  public var mouseChildren=true;
  public var overlay:Item;
+ public var hitArea:Item;
  public var centerOnly=false;
  public var stageWidth=1200;
  public var stageHeight=800;
@@ -38,12 +44,12 @@ class Item {
  public function new(name="",cls="",text=""){this.name=name;this.cls=cls;this.text=text;}
  public function add(node:Item){children.push(node);numChildren++;node.parent=this;return node;}
  public function getChildAt(i:Int) return children[i];
- public function hasEventListener(s:String) return name!="";
+ public function hasEventListener(s:String) return name=="pressOnly" ? s=="mouseDown" : name!="";
  public function contains(o:Item):Bool return o==this || (o.parent!=null && contains(o.parent));
  public var box={width:40,height:30,x:100,y:100};
  public function getBounds(s:Item) return box;
  public function place(x:Int,y:Int,w:Int,h:Int){box={x:x,y:y,width:w,height:h}; return this;}
- public function getObjectsUnderPoint(p:Dynamic) return overlay==null || (centerOnly && p.x!=120) ? [top] : [top,overlay];
+ public function getObjectsUnderPoint(p:Dynamic) return overlay==null || (centerOnly && p.x!=top.box.x+top.box.width/2) ? [top] : [top,overlay];
 }
 class Smoke {
 '''+s+'''
@@ -80,13 +86,22 @@ class Smoke {
   decoration.mouseEnabled=false;
   verify("map2:120:115:1200:800");
   decoration.mouseEnabled=true;
-  verify("covered");
+  verify("direct-click-map2:120:115:1200:800");
+  if(controls(stage,true,false,"press-map2-click")!="sent" || portrait.clicks!=1 || decoration.clicks!=0) throw "named split HUD";
+  decoration.name="competingButton";
+  verify("portrait21-named-button");
+  controls(stage,true,false,"press-map2-click");
+  if(portrait.clicks!=1 || decoration.clicks!=0) throw "competing button";
+  decoration.name="";
   stage.centerOnly=true;
-  verify("covered");
+  verify("map2:110.8:115:1200:800");
+  decoration.cls="ui::ConfirmDialog";
+  verify("portrait-dialog");
+  decoration.cls="";
   stage.centerOnly=false;
   decoration.mouseChildren=false;
   stage.overlay=decoration.add(new Item());
-  verify("covered");
+  verify("direct-click-map2:120:115:1200:800");
   decoration.mouseEnabled=false;
   verify("map2:120:115:1200:800");
   decoration.cls="ui::ConfirmDialog";
@@ -94,13 +109,16 @@ class Smoke {
   decoration.cls="";
   stage.overlay=null;
   hud.mouseChildren=false;
-  verify("covered");
+  verify("portrait21-named-parent");
   hud.mouseChildren=true;
   stage.top.enabled=false;
   verify("no-timer");
   stage.top.enabled=true;
   stage.top=label;
-  verify("covered");
+  verify("portrait21-named-label");
+  label.mouseEnabled=false;
+  verify("portrait-empty");
+  label.mouseEnabled=true;
   label.text="剩余攻击次数：0/2";
   verify("map0");
   stage=new Item();
@@ -109,8 +127,12 @@ class Smoke {
   verify("fight:120:115:1200:800",true,false);
   stage.overlay=stage.add(new Item());
   verify("covered",true,false);
+  verify("direct-click-fight:120:115:1200:800",true,true);
+  if(controls(stage,true,true,"press-fight-click")!="sent" || stage.top.clicks!=1) throw "beast retreat";
+  stage.overlay.name="otherButton";
   verify("covered",true,true);
   stage.overlay.cls="ui::ConfirmDialog";
+  verify("retreat-dialog",true,true);
   verify("retreat-dialog",true,false);
   stage.overlay=null;
   var prompt=stage.add(new Item());
@@ -138,6 +160,43 @@ class Smoke {
   stage.top=hud.add(new Item("instance991")).place(642,24,80,80);
   hud.add(new Item("other")).place(805,46,74,74);
   verify("map2:682:64:1440:810");
+  caption.text="蛞蝓";
+  stage.overlay=stage.add(new Item());
+  stage.centerOnly=true;
+  verify("map2:663.6:64:1440:810");
+  stage.overlay=null;
+  stage.centerOnly=false;
+  stage.overlay=hud.add(new Item());
+  verify("direct-click-map2:682:64:1440:810");
+  controls(stage,true,false,"press-map1-click");
+  if(stage.top.clicks!=0) throw "stale count";
+  if(controls(stage,true,false,"press-map2-click")!="sent" || stage.top.clicks!=1) throw "portrait event";
+  stage.overlay.name="otherButton";
+  verify("portrait21-layout-button");
+  stage.overlay.cls="ui::ConfirmDialog";
+  verify("portrait-dialog");
+  controls(stage,true,false,"press-map2-click");
+  if(stage.top.clicks!=1) throw "unexpected repeat";
+  stage.overlay=stage.add(new Item());
+  hud.width=1440;
+  stage.top.name="pressOnly";
+  verify("direct-mouseDown-map2:682:64:1440:810");
+  controls(stage,true,false,"press-map2-click");
+  if(stage.top.downs!=0 || stage.top.clicks!=1) throw "stale listener";
+  if(controls(stage,true,false,"press-map2-mouseDown")!="sent" || stage.top.downs!=1) throw "mouse down";
+  stage.overlay.name="otherButton";
+  verify("portrait21-layout-button");
+  stage.top.hitArea=stage.overlay;
+  stage.overlay.mouseEnabled=false;
+  verify("direct-mouseDown-map2:682:64:1440:810");
+  stage.top.hitArea=null;
+  var background=stage.add(new Item("scene")).place(0,0,1440,810);
+  stage.overlay=background.add(new Item());
+  verify("direct-mouseDown-map2:682:64:1440:810");
+  background.place(0,0,250,100);
+  verify("portrait21-layout-ancestor");
+  stage.top.name="instance991";
+  stage.overlay=null;
   digit.text="1/2";
   verify("map1:682:64:1440:810");
   digit.text="0/2";

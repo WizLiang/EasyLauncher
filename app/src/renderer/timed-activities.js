@@ -27,7 +27,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   ];
   if(wars.includes(k))return [
    toggle(k,'有资格时自动进场 · 实验性'),
-   hint('普通忍战周三、周六，跨服忍战每天，19:00–23:00 检查，可能打开组织页面。两项均可进场时按列表顺序选择。请自行报名和战斗。识别人满就停止本轮，请手动鼓舞（自动鼓舞待开发）。未确认进场最多重试 3 次。'),
+   hint('普通忍战周三、周六 19:30–23:00 检查，跨服忍战每天 19:00–23:00 检查，可能打开组织页面。两项均可进场时按列表顺序选择。请自行报名和战斗。识别人满就停止本轮，请手动鼓舞（自动鼓舞待开发）。未确认进场最多重试 3 次。'),
    el('small',{'data-gvg':''})
   ];
   const action={type:'button',class:'activity-auto','data-kind':k,'data-round':'auto'};
@@ -37,8 +37,11 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
    el('button',action,'进入九尾')
   ];
   if(k==='beast')return [
-   hint('自动检查是否开放，未开放就跳过。进场后按剩余次数开战，每次战斗 3 秒后撤退并确认奖励。'),
+   hint('自动检查是否开放，未开放就跳过。进场后按剩余次数开战，直读血量后撤退并领奖，尝试开启自动战斗和二倍速。'),
    toggle('beastCapture','自动抓捕组织通灵兽'),
+   el('label',{},'进场编队',el('select',{name:'beastFormation'},...Array.from({length:9},(_,i)=>option(i,i?'编队 '+i:'当前编队')))),
+   el('label',{},'撤退条件',el('select',{name:'beastRetreat'},option('damage','掉血即撤'),option('below447','低于满血同位数的 447 开头阈值'))),
+   hint('先保存设置再手动抓捕。旧桥接无法直读时，默认模式回退到战斗三秒后撤退。'),
    el('div',{'data-schedule':'',hidden:''},
     el('div',{class:'activity-days'},
      el('label',{},el('input',{type:'radio',name:'beastMode',value:'auto',checked:''}),'自动识别'),
@@ -195,7 +198,8 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
     finished?'本场检查结束':'监测中',finished);
   }
   for(const k of wars){
-   display(k,(k==='autoWar'?'周三、周六':'每天')+' 19:00–23:00',next(k==='autoWar'?[3,6]:days,19,0,23),value[k],'监测中');
+   const war=k==='autoWar';
+   display(k,war?'周三、周六 19:30–23:00':'每天 19:00–23:00',next(war?[3,6]:days,19,war?30:0,23),value[k],'监测中');
    rows[k].querySelector('[data-gvg]').textContent=value[k]?data.gvg||'':'';
   }
   const manual=value.beastMode==='manual',week=manual?value.captureDays:days;
@@ -222,6 +226,8 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
    value.activityOrder=order.slice();
    value.escortFormation=Number(form.elements.escortFormation.value);
    value.escortAfterFree=form.elements.escortAfterFree.value;
+   value.beastFormation=Number(form.elements.beastFormation.value);
+   value.beastRetreat=form.elements.beastRetreat.value;
    value.beastCapture=form.elements.beastCapture.checked;
    value.beastMode=form.elements.beastMode.value;
    value.captureDays=reservations.filter(el=>el.checked).map(el=>Number(el.dataset.day));
@@ -247,6 +253,8 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
     arrange(next.value.activityOrder||keys);
     form.elements.escortFormation.value=String(next.value.escortFormation||0);
     form.elements.escortAfterFree.value=next.value.escortAfterFree||'stop';
+    form.elements.beastFormation.value=String(next.value.beastFormation||0);
+    form.elements.beastRetreat.value=next.value.beastRetreat||'damage';
     form.elements.beastCapture.checked=!!next.value.beastCapture;
     form.elements.beastMode.value=next.value.beastMode||'auto';
     form.elements.captureTime.value=next.value.captureTime||'18:00';
@@ -265,7 +273,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
    if(!data||inFlight?.save)return;
    const {kind,round:action}=button.dataset;
    const retreat=kind==='fox'&&form.elements.retreat.checked;
-   const message=kind==='beast'?'活动开放时会进场并用完剩余攻击次数（最多两次），每次战斗 3 秒后撤退并确认奖励。':
+   const message=kind==='beast'?'活动开放时会进场并用完剩余攻击次数（最多两次），直读血量后撤退并领奖，尝试开启自动战斗和二倍速。':
     retreat?'九尾自动流程待实服验证。将尝试开启游戏自动战斗，战斗持续 3 秒后撤退一次。撤退算战败，可能影响奖励。游戏可能继续消耗次数，停止后请核对开关。':'本次仅进场，不会更改自动战斗或撤退。';
    if(!window.confirm(message+'切换标签可停止。未保存的设置会丢失。确定继续？'))return;
    const token=data.token;

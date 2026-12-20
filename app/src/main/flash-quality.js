@@ -1,5 +1,5 @@
 'use strict';
-const { installFlashQuality } = require('../preload/flash-quality');
+const { installFlashQuality,installCrewRefresh } = require('../preload/flash-quality');
 
 class FlashQuality {
   constructor(contents, quality, log, renderMode) {
@@ -19,7 +19,7 @@ class FlashQuality {
       this.queue = debuggerApi.sendCommand('Page.enable').then(() => debuggerApi.sendCommand('Runtime.enable')).then(() => this.register()).catch(() => log('Flash 画质初始化失败'));
     } catch (_) { log('Flash 画质初始化失败'); }
   }
-  source() { return '(' + installFlashQuality.toString() + ')(' + JSON.stringify(this.quality) + ',' + JSON.stringify(this.renderMode) + ');'; }
+  source() { return "if(location.hostname==='game.huoying.qq.com')("+installCrewRefresh.toString()+")(window);" + '(' + installFlashQuality.toString() + ')(' + JSON.stringify(this.quality) + ',' + JSON.stringify(this.renderMode) + ');'; }
   async register(applyToCurrent = true) {
     const api = this.contents.debugger;
     if (this.script) await api.sendCommand('Page.removeScriptToEvaluateOnNewDocument', { identifier: this.script });

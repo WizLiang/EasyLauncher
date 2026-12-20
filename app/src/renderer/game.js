@@ -117,7 +117,7 @@
       const toast=document.createElement('button');
       toast.className='activity-toast';
       toast.dataset.guest=String(id);
-      toast.textContent=message+' · 点击停止或关闭';
+      toast.textContent=message+(running?' · 点击停止':' · 点击关闭');
       function dismiss(){
         clearTimeout(timer);
         if(roundToasts.get(id)===dismiss)roundToasts.delete(id);
@@ -126,7 +126,7 @@
       // Keep Stop available throughout fox preparation. New status or a tab close
       // dismisses the old toast immediately. Use the job limit as a final fallback.
       const timer=setTimeout(dismiss,running===true?725000:48000);
-      toast.onclick=()=>{ipcRenderer.invoke('activity-round',id,{action:'stop'}).catch(()=>{});dismiss();};
+      toast.onclick=()=>{if(running)ipcRenderer.invoke('activity-round',id,{action:'stop'}).catch(()=>{});dismiss();};
       reminders.appendChild(toast);
       roundToasts.set(id,dismiss);
     });

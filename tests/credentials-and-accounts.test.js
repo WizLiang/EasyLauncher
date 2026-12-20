@@ -68,7 +68,7 @@ test('forgetting a shared role stops the other tab’s gift timer without naviga
   controller.readyContexts = new Set([1]);
   controller.revision = 0;
   controller.onlineGifts = new OnlineGifts({}, () => [], () => {});
-  for (const key of ['festivalGifts','fairyActivity','sealedNinja','teamDungeon','abundance','ninjaQuiz',
+  for (const key of ['festivalGifts','fairyActivity','sealedNinja','teamDungeon','treasure','abundance','ninjaQuiz',
     'survival','rankedBattle','arena','befall','wanted','escort','weekendPursuit','trusteeship','dailyQueue','meowQuiz']) {
     controller[key] = {stop() {}};
   }

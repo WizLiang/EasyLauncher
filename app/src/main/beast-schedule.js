@@ -11,7 +11,9 @@ function schedule(value){
   throw Error('请选择每周 1 至 2 个组织预约日');
  if(typeof time!=='string'||!/^(18|19|20|21|22):[0-5]\d$/.test(time))
   throw Error('请填写北京时间 18:00 至 22:59');
- return {beastCapture:enabled,beastMode:mode,captureDays:[...days],captureTime:time};
+ const beastFormation=value.beastFormation??0,beastRetreat=value.beastRetreat??'damage';
+ if(!Number.isInteger(beastFormation)||beastFormation<0||beastFormation>8||!['damage','below447'].includes(beastRetreat))throw Error('通灵兽编队或撤退条件无效');
+ return {beastFormation,beastRetreat,beastCapture:enabled,beastMode:mode,captureDays:[...days],captureTime:time};
 }
 
 function due(value,now){

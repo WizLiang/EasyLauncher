@@ -623,8 +623,11 @@ function start({ app, paths, settings, resource }) {
       }
       if(scheduled&&(!activities.canCapture(binding,Date.now())||rounds.jobs.has(guest)))return;
       const service=getRecorder();
+      const capture=kind==='beast'&&action==='auto';
+      const focused=()=>activeGuest()===id;
       const current=()=>recorder===service && !guest.isDestroyed() && !win.isDestroyed() &&
-        activeGuest()===id && visibleGuests.get(win)===id && visibilityControllers.get(guest)===controller &&
+        (capture&&owned ? win.isVisible()&&!win.isMinimized() : focused()) &&
+        visibleGuests.get(win)===id && visibilityControllers.get(guest)===controller &&
         activities.bindings.get(controller)===binding && binding.token===token && controller.hasAuthenticatedPlayer();
       if(binding.priority&&!owned&&action==='auto'){
         if(kind==='fox'&&require('./boss-entry').foxDelay(Date.now())===null)
@@ -671,11 +674,17 @@ function start({ app, paths, settings, resource }) {
       }
       if(!valid())throw Error('请保持游戏在前台，先停止日常或托管');
       const notify=(message,running=false)=>{
+        if(capture&&/^[\u4e00-\u9fff0-9 ，。、：]+$/.test(message))log('组织通灵兽：'+message);
         if(!win.isDestroyed())win.webContents.send('activity-round-status',id,message,running);
       };
-      const cancelBattle=()=>rounds.cancel(guest);
+      let size=win.getContentSize(),revision=0;
+      const resizeBattle=()=>{
+        if(!capture)return rounds.cancel(guest,'窗口尺寸变化，操作已停止');
+        const next=win.getContentSize();
+        if(next.some((n,i)=>n!==size[i])){size=next;revision++;}
+      };
       try{
-        if(action==='auto')win.on('resize',cancelBattle);
+        if(action==='auto')win.on('resize',resizeBattle);
         const reserve=kind==='beast'&&action==='auto'?()=>{
           if(!valid())throw Error('角色或配置已变化');
           activities.reserveCapture(binding,scheduled);
@@ -683,12 +692,13 @@ function start({ app, paths, settings, resource }) {
         // A skipped entry must not hold the activity queue for a 30-minute map exit.
         let entered=false;
         const result=await rounds.run({reserve,guest,controller,binding,service,valid,action,kind,
-          notify:message=>notify(message,kind==='fox'&&action==='auto'),
+          focused:capture?focused:undefined,layoutRevision:()=>revision,
+          notify:message=>notify(message,action==='auto'),
           retreat:options.retreat===true,onEntered:()=>{entered=true;}});
         notify(result);
         return action!=='auto'||entered;
       }catch(error){notify(error.message);return false;}
-      finally{win.removeListener('resize',cancelBattle);}
+      finally{win.removeListener('resize',resizeBattle);}
   }
   function registerIpc() {
     ipcMain.on('get-flash-preload-settings', event => {
@@ -826,7 +836,7 @@ function start({ app, paths, settings, resource }) {
         broadcast('daily-tasks-enabled', value);
         if (!value) await Promise.all([...visibilityControllers.values()].map(async controller => {
           await controller.dailyQueue.stop('自动日常已关闭');
-          await Promise.all([controller.sealedNinja.stop('自动日常已关闭'), controller.teamDungeon.stop('自动日常已关闭'), controller.abundance.stop('自动日常已关闭'), controller.ninjaQuiz.stop('自动日常已关闭'), controller.survival.stop('自动日常已关闭'), controller.rankedBattle.stop('自动日常已关闭'), controller.arena.stop('自动日常已关闭'), controller.befall.stop('自动日常已关闭'), controller.wanted.stop('自动日常已关闭'), controller.escort.stop('自动日常已关闭')]);
+          await Promise.all([controller.sealedNinja.stop('自动日常已关闭'), controller.teamDungeon.stop('自动日常已关闭'), controller.treasure.stop('自动日常已关闭'), controller.abundance.stop('自动日常已关闭'), controller.ninjaQuiz.stop('自动日常已关闭'), controller.survival.stop('自动日常已关闭'), controller.rankedBattle.stop('自动日常已关闭'), controller.arena.stop('自动日常已关闭'), controller.befall.stop('自动日常已关闭'), controller.wanted.stop('自动日常已关闭'), controller.escort.stop('自动日常已关闭')]);
         }));
       }
       if (key === 'operationRecording') {
