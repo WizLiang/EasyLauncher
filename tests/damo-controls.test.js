@@ -99,3 +99,66 @@ test('only enabled Damo uses the fallback, and other assists are reported separa
   assert.ok(logs.some(msg => msg.includes('任务总动员辅助、忍具特训辅助：游戏资源版本未适配')));
   assert.deepEqual(logs.filter(msg => msg.includes('已加载')), ['一键达摩（控件识别）：Flash 资源已加载']);
 });
+
+test('Damo native callbacks wait for start, throttle reachable hits and stop after six or close', t => {
+  const {spawnSync,execFileSync} = require('node:child_process');
+  if (spawnSync('haxe',['--version']).error?.code === 'ENOENT') return t.skip('requires Haxe');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'damo-frames-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  // Run the production callbacks with a synthetic display tree and virtual clock.
+  const source = fs.readFileSync(require.resolve('../scripts/activity/EasyDamo.hx'),'utf8');
+  const callbacks = source.slice(source.indexOf(' public static function onActivityClose'),
+    source.indexOf(' static function movingPoint'))
+    .replaceAll('flash.Lib.getTimer()', 'clock')
+    .replace('untyped __as__(view.getChildByName("mc_progressBar"),DisplayObjectContainer)',
+      'view.getChildByName("mc_progressBar")');
+  fs.writeFileSync(path.join(dir,'Check.hx'),`import haxe.ds.StringMap;
+    typedef DisplayObject = Dynamic;
+    typedef DisplayObjectContainer = Dynamic;
+    class Point {
+      public var x:Float; public var y:Float;
+      public function new(x:Float,y:Float) { this.x=x;this.y=y; }
+    }
+    class Check {
+      static var clock=0; static var game:Dynamic; static var last:Dynamic;
+      static var nativeLoop=false; static var started=false; static var strikes=0;
+      static var deadline=15000; static var lastStrike=-800;
+      static function movingPoint(bar:Dynamic):Dynamic return {visible:true,x:10};
+      static function stop() game=null;
+      ${callbacks}
+      static function main() {
+        var children=new StringMap<Dynamic>();
+        children.set("btn_start",{visible:false});
+        children.set("mc_frist",{visible:false});
+        children.set("mc_progressBar",{visible:true,getChildByName:function(_){return {visible:true,x:10,width:6};}});
+        var view:Dynamic={visible:true,alpha:1,parent:null,stage:{},getChildByName:children.get,
+          hitTestPoint:function(x:Float,y:Float){return x>0;}};
+        var parts=[for(x in [-1,1]) {floor:1,topGlobal:new Point(x,1),bottomGlobal:new Point(x,3)}];
+        var hits=0;
+        function tick(active:Bool) {
+          onActivityFrame(view,active,false,0,parts,{isPerfect:function(){return true;}},
+            function(p:Point){if(p.x==1 && p.y==2) hits++;});
+        }
+        tick(true);
+        game=view;
+        tick(true);
+        if(game==null || hits!=0) throw "missing child";
+        children.set("mc_mouse",{visible:true});
+        tick(false);
+        if(hits!=0) throw "premature";
+        tick(true);
+        clock=799; tick(true);
+        if(hits!=1 || !nativeLoop) throw "first hit";
+        clock=800; tick(true);
+        clock=16000; tick(true);
+        if(hits!=3) throw "round timeout";
+        for(i in 0...5) {clock+=800;tick(true);}
+        if(hits!=6 || game!=null) throw "limit";
+        game=view; strikes=0;
+        onActivityClose(view); clock+=800;tick(true);
+        if(hits!=6 || game!=null) throw "closed";
+      }
+    }`);
+  execFileSync('haxe',['-main','Check','--interp'],{cwd:dir});
+});

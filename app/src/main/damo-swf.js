@@ -47,10 +47,18 @@ function patchActivity(data, feature) {
 function patchDamo(data) {
   return patchActivity(data, 'damo');
 }
-function patchActivityWithJigsaw(data, damoEnabled) {
-  return (damoEnabled && patchActivity(data, 'both')) || patchActivity(data, 'jigsaw');
+function patchActivityWithJigsaw(data, damoEnabled, report) {
+  const both = damoEnabled && patchActivity(data, 'both');
+  if (both) { report?.('dj'); return both; }
+  const single = patchActivity(data, 'jigsaw');
+  if (single) report?.('j');
+  return single;
 }
-function patchMissionCards(data, damoEnabled = false) {
-  return (damoEnabled && patchActivity(data, 'missionCardsDamo')) || patchActivity(data, 'missionCards');
+function patchMissionCards(data, damoEnabled = false, report) {
+  const both = damoEnabled && patchActivity(data, 'missionCardsDamo');
+  if (both) { report?.('dm'); return both; }
+  const single = patchActivity(data, 'missionCards');
+  if (single) report?.('m');
+  return single;
 }
 module.exports = { isDamoResource, patchDamo, patchActivityWithJigsaw, patchMissionCards };

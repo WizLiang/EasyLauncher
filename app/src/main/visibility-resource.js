@@ -18,11 +18,68 @@ const { peinEffectPattern, isPeinEffectResource, patchPeinEffect } = require('./
 const { battleUnitPattern, isBattleUnitResource, patchBattleUnitDetails } = require('./battle-unit-details-swf');
 const { madaraEffectPatterns, isMadaraEffectResource, MADARA_EFFECT_MAX, patchMadaraEffect } = require('./madara-effect-swf');
 const { patchWeaponTraining } = require('./weapon-training-swf');
-const { patchActivityCode, attachDamoControls } = require('./activity-code-swf');
+const { readActivityCode, patchActivityCode, patchActivityViews, attachDamoControls } = require('./activity-code-swf');
 
 const {isCrew,patchCrew}=require('./crew-refresh');
 const targetResource = url => isCrew(url) || isEntryResource(url) || isCoreFrameRateResource(url) || isHuntLifeResource(url) || isDamoResource(url) || isRankingStoreResource(url) || isJigsawResource(url) || isFashionResource(url) || isAssistResource(url) || isMapPlayerResource(url) || isSecretRollResource(url) || isFilteredPracticeResource(url) || isMeowQuizResource(url) || isMailboxResource(url) || isPeinEffectResource(url) || isBattleUnitResource(url) || isMadaraEffectResource(url);
-const patchResource = (bytes, url, enabled, onDamoFallback) => {
+const activityLabels = [
+  ['autoDamo', '一键达摩', 'd'], ['autoNinjaJigsaw', '忍者拼图', 'j'],
+  ['missionCardsAssist', '任务总动员辅助', 'm'], ['weaponTrainingAssist', '忍具特训辅助', 'w']
+];
+// Whole-movie replacements are keyed to the original response. Never stack
+// two replacements. Apply compatible view hooks to the selected base once.
+function combineActivityFallbacks(bytes, features, movie, report, adapters = {
+  patchMissionCards, patchActivityWithJigsaw, patchWeaponTraining, patchDamo,
+  patchActivityViews, attachDamoControls
+}) {
+  const wants = key => features.includes(key);
+  let applied = '';
+  const record = keys => { applied = keys; };
+  const base = (wants('m') && adapters.patchMissionCards(bytes, wants('d'), record)) ||
+    (wants('j') && adapters.patchActivityWithJigsaw(bytes, wants('d'), record));
+  let output = base || bytes;
+  let mode;
+  const remaining = () => [...features].filter(key => !applied.includes(key)).join('');
+  function addViews() {
+    const keys = remaining();
+    if (!/[dw]/.test(keys)) return;
+    const views = adapters.patchActivityViews(output, keys, output === bytes ? movie : undefined);
+    if (!views) return;
+    output = views.bytes;
+    applied += views.applied;
+    mode = '结构适配';
+  }
+  addViews();
+  if (!base && remaining().includes('w')) {
+    const training = adapters.patchWeaponTraining(bytes);
+    if (training) {
+      // Preserve an existing Damo view if it cannot be reattached to this base.
+      const prior = {output, applied, mode};
+      output = training;
+      applied = 'w';
+      mode = undefined;
+      addViews();
+      if (prior.applied.includes('d') && !applied.includes('d')) {
+        ({output, applied, mode} = prior);
+      }
+    }
+  }
+  if (remaining().includes('d')) {
+    const legacy = !applied && adapters.patchDamo(bytes);
+    const controls = !legacy && adapters.attachDamoControls(output, applied.includes('w'),
+      output === bytes ? movie : undefined);
+    if (legacy || controls) {
+      output = legacy || controls;
+      if (controls) mode = applied ? '含达摩控件识别' : '控件识别';
+      applied += 'd';
+    }
+  }
+  if (!applied) return null;
+  report?.(applied, mode);
+  return output;
+}
+
+const patchResource = (bytes, url, enabled, report) => {
   if(isCrew(url))return patchCrew(bytes);
   if (isMadaraEffectResource(url)) return patchMadaraEffect(bytes, url);
   if (isBattleUnitResource(url)) return patchBattleUnitDetails(bytes, enabled('battleStatusDisplay'));
@@ -42,27 +99,10 @@ const patchResource = (bytes, url, enabled, onDamoFallback) => {
       (enabled('missionCardsAssist') ? 'm' : '') +
       (enabled('weaponTrainingAssist') ? 'w' : '');
     if (!features) return null;
-    const combined = patchActivityCode(bytes, features);
+    const movie = readActivityCode(bytes);
+    const combined = patchActivityCode(bytes, features, movie);
     if (combined) return combined;
-    if (enabled('weaponTrainingAssist')) {
-      const training = patchWeaponTraining(bytes);
-      if (training) return training;
-    }
-    const damoEnabled = enabled('autoDamo');
-    if (enabled('missionCardsAssist')) {
-      const missionCards = patchMissionCards(bytes, damoEnabled);
-      if (missionCards) return missionCards;
-    }
-    if (enabled('autoNinjaJigsaw')) {
-      const jigsaw = patchActivityWithJigsaw(bytes, damoEnabled);
-      if (jigsaw) return jigsaw;
-    }
-    if (!damoEnabled) return null;
-    const legacy = patchDamo(bytes);
-    if (legacy) return legacy;
-    const controls = attachDamoControls(bytes);
-    if (controls && onDamoFallback) onDamoFallback();
-    return controls;
+    return combineActivityFallbacks(bytes, features, movie, report);
   }
   if (isRankingStoreResource(url)) return patchRankingStore(bytes);
   if (isJigsawResource(url)) return patchJigsaw(bytes);
@@ -133,8 +173,7 @@ class VisibilityResource {
     if(isCrew(request.request.url))feature='转职后原页刷新';
     const activity = isDamoResource(request.request.url);
     if (activity) {
-      const features = [['autoDamo', '一键达摩'], ['autoNinjaJigsaw', '忍者拼图'], ['missionCardsAssist', '任务总动员辅助'], ['weaponTrainingAssist', '忍具特训辅助']];
-      feature = features.filter(([key]) => this.enabled(key)).map(([, label]) => label).join('、');
+      feature = activityLabels.filter(([key]) => this.enabled(key)).map(([, label]) => label).join('、');
     }
     if (isRankingStoreResource(request.request.url)) { feature = '商人体力药水'; setting = 'autoMerchantPotions'; }
     if (isJigsawResource(request.request.url)) { feature = '忍者拼图'; setting = 'autoNinjaJigsaw'; }
@@ -158,10 +197,12 @@ class VisibilityResource {
       if (this.stopped || this.contents.isDestroyed()) return;
       if (body.body.length > sizeLimit * (body.base64Encoded ? 1.34 : 1)) return;
       const bytes = Buffer.from(body.body, body.base64Encoded ? 'base64' : 'utf8');
-      const patched = await this.patch(bytes, request.request.url, this.enabled, () => {
-        const missing = feature.split('、').filter(label => label !== '一键达摩');
+      const patched = await this.patch(bytes, request.request.url, this.enabled, (applied, mode) => {
+        const selected = activityLabels.filter(([,label]) => feature.split('、').includes(label));
+        const missing = selected.filter(([, ,key]) => !applied.includes(key)).map(([,label]) => label);
         if (missing.length) this.log(missing.join('、') + '：游戏资源版本未适配，保留原功能');
-        feature = '一键达摩（控件识别）';
+        feature = selected.filter(([, ,key]) => applied.includes(key)).map(([,label]) => label).join('、');
+        if (mode) feature += '（' + mode + '）';
       });
       if (this.stopped || this.contents.isDestroyed()) return;
       if (!patched) {
@@ -181,4 +222,4 @@ class VisibilityResource {
     }
   }
 }
-module.exports = { VisibilityResource };
+module.exports = { VisibilityResource, combineActivityFallbacks };

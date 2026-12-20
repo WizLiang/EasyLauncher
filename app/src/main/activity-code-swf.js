@@ -4,7 +4,8 @@ const { createHash } = require('crypto');
 const zlib = require('zlib');
 const { decodeMovie } = require('./assist-levels-swf');
 const { readSwfBody } = require('./core-frame-rate-swf');
-const { tag } = require('./visibility-swf');
+const { tag, MAX_MOVIE } = require('./visibility-swf');
+const { patchViews, trainingHelper } = require('./activity-views');
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -37,10 +38,9 @@ function readActivityCode(bytes) {
   return null;
 }
 
-function patchActivityCode(bytes, features) {
+function patchActivityCode(bytes, features, movie = readActivityCode(bytes)) {
   const profiles = assets.optional('activity-code-patches.json');
   if (!profiles) return null;
-  const movie = readActivityCode(bytes);
   if (!movie || movie.code.length !== 1) return null;
   const [original] = movie.code;
   const profile = profiles[hash(original.data)];
@@ -60,30 +60,39 @@ function patchActivityCode(bytes, features) {
   const output = Buffer.concat([movie.body.subarray(0, original.offset),
     ...helpers.map(helper => tag(82, Buffer.from(helper, 'base64'))), tag(82, code),
     movie.body.subarray(original.end)]);
+  if (output.length + 8 > MAX_MOVIE) return null;
   const header = Buffer.from(movie.movie.subarray(0, 8));
   header.write('CWS');
   header.writeUInt32LE(output.length + 8, 4);
   return Buffer.concat([header, zlib.deflateSync(output)]);
 }
 
-// Unknown builds keep their original code. Attach the UI listener only if
-// the plugin still declares the Damo controls used by the adapter.
-function attachDamoControls(bytes) {
-  const movie = readActivityCode(bytes);
-  if (!movie || movie.code.length !== 1) return null;
-  const [original] = movie.code;
+function damoHelper() {
+  return Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.damoControls\0'),
+    Buffer.from(require('./damo-adapter.json').abc, 'base64')]);
+}
+
+function patchActivityViews(bytes, features, movie = readActivityCode(bytes)) {
+  const training = features.includes('w') && trainingHelper(assets.optional('activity-code-patches.json'));
+  return patchViews(movie, features, training, damoHelper);
+}
+
+function attachDamoControls(bytes, withTraining = false, movie = readActivityCode(bytes)) {
+  if (!movie || movie.code.some(b => b.data.toString('ascii', 4, 17) === 'EasyLauncher.' &&
+      !(withTraining && b.data.includes('EasyLauncher.weaponTraining\0')))) return null;
   const required = ['DaMoGame', 'MovePointUI', 'mc_progressBar', 'mc_perfect',
     'mc_frist', 'btn_start', 'container_cylinder', 'mc_mouse', 'topPoint', 'bottomPoint'];
-  if (!required.every(name => original.data.includes(name)) ||
-      !['daMoTiaoZhan', 'yuanDanJi'].some(name => original.data.includes('plugin.operatingActivity.' + name))) return null;
-  const helper = Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.damoControls\0'),
-    Buffer.from(require('./damo-adapter.json').abc, 'base64')]);
+  const original = movie.code.find(block => required.every(name => block.data.includes(name)) &&
+    ['daMoTiaoZhan', 'yuanDanJi'].some(name => block.data.includes('plugin.operatingActivity.' + name)));
+  if (!original) return null;
+  const helper = damoHelper();
   const output = Buffer.concat([movie.body.subarray(0, original.offset), tag(82, helper),
     movie.body.subarray(original.offset)]);
+  if (output.length + 8 > MAX_MOVIE) return null;
   const header = Buffer.from(movie.movie.subarray(0, 8));
   header.write('CWS');
   header.writeUInt32LE(output.length + 8, 4);
   return Buffer.concat([header, zlib.deflateSync(output)]);
 }
 
-module.exports = { readActivityCode, patchActivityCode, attachDamoControls };
+module.exports = { readActivityCode, patchActivityCode, patchActivityViews, attachDamoControls };
