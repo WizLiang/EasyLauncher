@@ -6,7 +6,7 @@ const {atomicWrite}=require('./settings');
 const {activityWindow}=require('./fairy-activity');
 const {Gvg,windowAt}=require('./gvg');
 const {ActivityPriority}=require('./activity-priority');
-const {escortSettings,legacyEscort,watchEscort,escortState}=require('./timed-escort');
+const {escortSettings,legacyEscort,watchEscort,escortState,escortWindow}=require('./timed-escort');
 const beijingDate=now=>new Date(now+28800000).toISOString().slice(0,10);
 const defaultOrder=['autoEscort','battlefield','arena','autoWar','autoCross','beast','fox'];
 function validate(value){
@@ -210,9 +210,9 @@ class Activities{
   const binding=this.bindings.get(controller);
   if(!binding||!controller.hasAuthenticatedPlayer())throw Error('请先进入游戏角色');
   const {key}=binding;
-  const now=Date.now();
-  const stopped=()=>this.roles[key]?.stops?.day===beijingDate(now) &&
-   Number.isFinite(binding.escortStoppedUntil) && this.roles[key].stops.escortUntil===binding.escortStoppedUntil;
+  const now=Date.now(),slot=escortWindow(now);
+  const stopped=()=>slot.active && binding.escortStoppedUntil===slot.end &&
+   this.roles[key]?.stops?.day===beijingDate(now) && this.roles[key].stops.escortUntil===slot.end;
   let value=this.read(key);
   if(payload!==undefined && payload!==null){
    if(payload.token!==binding.token)throw Error('角色或设置已变化，请重新打开活动页');

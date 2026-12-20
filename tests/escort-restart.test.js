@@ -90,3 +90,42 @@ test('retry waits until a pending stop has finished, preserving completed tasks'
  await run();
  assert.ok(!log.includes('scene')&&!log.some(x=>x.startsWith('dispatch')));
 });
+test('a saved re-enable schedules a fresh listener tick and a single priority offer',async t=>{
+ const jobs=new Set();
+ t.mock.method(global,'setTimeout',(fn,ms)=>{
+  const job={fn,ms};
+  jobs.add(job);
+  return job;
+ });
+ t.mock.method(global,'clearTimeout',job=>jobs.delete(job));
+ const {save,b,log}=setup(t);
+ const stale=b.escortTimer;
+ save({autoEscort:false});
+ assert.equal(jobs.has(stale),false);
+ save({autoEscort:true});
+ await stale.fn();
+ assert.deepEqual(log,[]);
+ const next=b.escortTimer;
+ assert.ok(jobs.delete(next));
+ assert.equal(next.ms,3000);
+ const tick=next.fn();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(log,['query']);
+ assert.equal(jobs.size,1);
+ const [offer]=jobs;
+ assert.equal(offer.ms,2200);
+ offer.fn();
+ await tick;
+ assert.deepEqual(log,['query','scene','dispatch coins']);
+ assert.equal(b.escortTimer.ms,30000);
+});
+test('an earlier manual stop cannot clear a reservation in a different escort window',t=>{
+ const evening=Date.parse('2026-12-20T18:30:00+08:00');
+ const {a,c,save,saved}=setup(t);
+ const request=a.state(c);
+ Date.now.mock.mockImplementation(()=>evening);
+ assert.equal(a.state(c).escort.canRestart,false);
+ assert.throws(()=>a.state(c,{...request,restartEscort:true}),/变化/);
+ save({autoEscort:false});save({autoEscort:true});
+ assert.equal(saved().a.escortDay,day);
+});
