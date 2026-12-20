@@ -23,7 +23,8 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
    el('label',{},'免费 SS 用完后',el('select',{name:'escortAfterFree'},
     option('stop','结束'),option('coins','继续押铜币镖'))),
    hint('每天 11:00–14:00、18:00–21:00 检查。优先免费 SS，可能使用免费刷新。今日已完成则跳过。'),
-   el('small',{'data-escort':''})
+   el('small',{'data-escort':''}),
+   el('button',{type:'button',class:'activity-auto','data-escort-restart':'',hidden:''},'重新检测并押镖')
   ];
   if(wars.includes(k))return [
    toggle(k,'有资格时自动进场 · 实验性'),
@@ -102,6 +103,9 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
  form.elements.beastCapture.onchange=showSchedule;
  for(const mode of form.querySelectorAll('[name=beastMode]'))mode.onchange=showSchedule;
  const dirty=new Set();
+ const restartButton=form.querySelector('[data-escort-restart]');
+ let restartEscort=false;
+ restartButton.onclick=()=>{if(data?.escort?.canRestart&&!dirty.size)sync(true,true);};
  let order=keys.slice(),dragging;
  function arrange(next){
   order=next.slice();
@@ -163,6 +167,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
  form.addEventListener('input',event=>{
   const key=event.target.closest('[data-activity]')?.dataset.activity;
   if(!data||!key||key==='fox')return;
+  if(event.target===form.elements.autoEscort)restartEscort=event.target.checked && !!data.escort?.canRestart;
   dirty.add(key);
   status.textContent='限时设置尚未保存';
   draw();
@@ -193,6 +198,8 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   const escort=data.escort;
   display('autoEscort','每天 11:00 / 18:00',escort?.start||now,value.autoEscort,escort?.status||'检查中',!!escort?.finished);
   rows.autoEscort.querySelector('[data-escort]').textContent=escort?.status||'';
+  restartButton.hidden=!escort?.canRestart||!value.autoEscort||dirty.size>0;
+  restartButton.textContent=escort?.active?'重新检测并押镖':'重新开启，开放后检测';
   for(const k of ['arena','battlefield']){
    const w=data.windows[k];
    const finished=w.finished||now>=w.end;
@@ -217,7 +224,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   const first=upcoming.find(item=>!item.finished);
   overview.textContent='限时活动 · 已开启 '+upcoming.length+' 项'+(first?'　'+events[first.k]+' '+(first.remaining||first.live):'')+'　›';
  }
- async function sync(save){
+ async function sync(save,restart=false){
   if(closed || (inFlight && (!save || inFlight.save)))return;
   // A user write supersedes a pending poll. Ignore its late response and cleanup.
   const request={save};
@@ -247,12 +254,14 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   }
   try{
    const payload=save?{value,token:data.token}:null;
+   if(save && value.autoEscort && (restart || restartEscort))payload.restartEscort=data.escort.end;
    const next=await invoke('timed-activities',id,payload);
    if(closed||inFlight!==request)return;
    if(!save&&data&&data.token!==next.token){dismissChoices();status.textContent='角色或配置已变化，请重新打开活动页';clearInterval(interval);overview.textContent='限时设置已变化，请重新打开';data=null;return;}
    form.querySelector('[data-capture]').textContent=next.captureStatus||'';
    if(!data||save){
     dirty.clear();
+    restartEscort=false;
     arrange(next.value.activityOrder||keys);
     form.elements.escortFormation.value=String(next.value.escortFormation||0);
     form.elements.escortAfterFree.value=next.value.escortAfterFree||'stop';
@@ -264,7 +273,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
     for(const el of reservations)el.checked=(next.value.captureDays||[]).includes(Number(el.dataset.day));
     showSchedule();
     for(const k of toggles)form.elements[k].checked=!!next.value[k];
-    status.textContent=save?'设置已保存':'';
+    status.textContent=payload?.restartEscort?'已重新开启，将核对任务和次数':save?'设置已保存':'';
    }
    data=next;draw();
    if(onControl&&next.control)onControl(next.control);

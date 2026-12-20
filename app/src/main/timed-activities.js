@@ -6,7 +6,7 @@ const {atomicWrite}=require('./settings');
 const {activityWindow}=require('./fairy-activity');
 const {Gvg,windowAt}=require('./gvg');
 const {ActivityPriority}=require('./activity-priority');
-const {escortSettings,legacyEscort,watchEscort,escortState}=require('./timed-escort');
+const {escortSettings,legacyEscort,watchEscort,escortState,escortWindow}=require('./timed-escort');
 const beijingDate=now=>new Date(now+28800000).toISOString().slice(0,10);
 const defaultOrder=['autoEscort','battlefield','arena','autoWar','autoCross','beast','fox'];
 function validate(value){
@@ -30,8 +30,20 @@ class Activities{
  }
  read(key){
   if(!this.roles){
-   const data=fs.existsSync(this.file)?JSON.parse(fs.readFileSync(this.file,'utf8')):{};
+   const stat=fs.existsSync(this.file)?fs.statSync(this.file):null;
+   const data=stat?JSON.parse(fs.readFileSync(this.file,'utf8')):{};
    if(!data||typeof data!=='object'||Array.isArray(data))throw Error('活动设置损坏');
+   // Older versions saved the stop and reservation separately. A file last
+   // written during that same slot cannot contain a later window's dispatch.
+   if(stat){
+    const saved=escortWindow(stat.mtimeMs);
+    if(saved.active)for(const role of Object.values(data)){
+     const stops=role?.stops;
+     if(stops?.day===beijingDate(stat.mtimeMs) && stops.escortUntil===saved.end &&
+        stops.escortRunDay===undefined && role.escortDay===Math.floor((stat.mtimeMs+28800000)/86400000))
+      stops.escortRunDay=role.escortDay;
+    }
+   }
    this.roles=data;
   }
   const enabled=!!this.legacy();
@@ -55,7 +67,14 @@ class Activities{
     const {ui,live,plans}=environment;
     binding.escortReserved=day=>this.roles[key]?.escortDay===day;
     binding.recordEscort=day=>{
-     const next={...this.roles,[key]:{...this.roles[key],escortDay:day}};
+     const role={...this.roles[key],escortDay:day};
+     // An earlier window's stop must not allow retrying a later ambiguous run.
+     if(role.stops?.escortUntil){
+      role.stops={...role.stops};
+      delete role.stops.escortUntil;
+      delete role.stops.escortRunDay;
+     }
+     const next={...this.roles,[key]:role};
      atomicWrite(this.file,JSON.stringify(next));this.roles=next;
     };
     binding.priority=new ActivityPriority(controller,ui,live);
@@ -142,7 +161,12 @@ class Activities{
   const stops=role?.stops?.day===day?{...role.stops}:{day};
   switch(owner.label){
   case '组织通灵兽': stops.capture=true;break;
-  case '押镖': stops.escortUntil=owner.slot;break;
+  case '押镖':
+   stops.escortUntil=owner.slot;
+   // Only a stop of the dispatched run itself may re-arm it later today.
+   if(owner.escortStarted)stops.escortRunDay=role?.escortDay;
+   else delete stops.escortRunDay;
+   break;
   case '仙界': stops.fairy=owner.slot;break;
   case '忍战':
    if(owner.unconfirmed)stops.pendingRounds=[...new Set([...(Array.isArray(stops.pendingRounds)?stops.pendingRounds:[]),owner.slot])];
@@ -207,20 +231,54 @@ class Activities{
   const binding=this.bindings.get(controller);
   if(!binding||!controller.hasAuthenticatedPlayer())throw Error('请先进入游戏角色');
   const {key}=binding;
+  const now=Date.now(),slot=escortWindow(now);
+  const stopped=()=>{
+   const role=this.roles[key],stops=role?.stops;
+   if(!Number.isFinite(stops?.escortUntil) || stops.escortUntil!==binding.escortStoppedUntil ||
+      stops.day!==beijingDate(now) || stops.day!==beijingDate(slot.start))return false;
+   if(slot.active && stops.escortUntil===slot.end)return true;
+   // A noon stop before dispatch cannot authorize a different evening run.
+   return stops.escortUntil<slot.end && Number.isSafeInteger(stops.escortRunDay) &&
+    stops.escortRunDay===role.escortDay && role.escortDay===controller.dailyQueue?.day?.();
+  };
   let value=this.read(key);
   if(payload!==undefined && payload!==null){
    if(payload.token!==binding.token)throw Error('角色或设置已变化，请重新打开活动页');
+   const wasEnabled=value.autoEscort;
    value=validate(payload.value);
-   const next={...this.roles,[key]:{...this.roles[key],...value}};
+   if(payload.restartEscort!==undefined && (payload.restartEscort!==slot.end || !stopped() || !value.autoEscort))
+    throw Error('押镖状态已变化，请重新打开活动页');
+   const restart=value.autoEscort && stopped() && (!wasEnabled || payload.restartEscort===slot.end);
+   const role={...this.roles[key],...value};
+   if(restart){
+    for(const [c,b] of this.bindings)if(b.key===key &&
+        (b.priority?.owner?.label==='押镖' || c.escort?.active || c.escort?.stopCount))
+     throw Error('押镖正在运行或停止中，请稍后重试');
+    // Release only a manual stop. The normal listener must query the live task
+    // list and quota again. Completion records and other activities stay intact.
+    role.stops={...role.stops};
+    delete role.stops.escortUntil;
+    delete role.stops.escortRunDay;
+    delete role.escortDay;
+   }
+   const next={...this.roles,[key]:role};
    atomicWrite(this.file,JSON.stringify(next));this.roles=next;
-   for(const [c,b] of this.bindings)if(b.key===key)this.apply(c,b,value);
+   for(const [c,b] of this.bindings)if(b.key===key){
+    if(restart){
+     delete b.escortStoppedUntil;
+     b.escortStatus='正在重新检测押镖';
+     b.lastCheck='';
+    }
+    this.apply(c,b,value);
+   }
   }
-  const now=Date.now(),windows={};
+  const windows={};
   for(const kind of ['arena','battlefield']){
    const w=activityWindow(now,kind);
    windows[kind]={start:w.start,end:w.end,finished:controller.fairyActivity.completed.has(w.key)};
   }
   const escort=escortState(controller.dailyQueue,binding,now);
+  escort.canRestart=stopped() && !escort.finished;
   const captureStatus=binding.captureStopped===beijingDate(now)?'已手动停止，今天不再自动抓捕':
    this.roles[key]?.captureDate===beijingDate(now)?'今日已启动，不再自动重试':binding.captureStatus;
   return {token:binding.token,value,control:controller.dailyQueue?.controlState?.(),windows,escort,captureStatus,gvg:binding.gvg?.message||'自动进场未开启'};
