@@ -47,9 +47,13 @@ async function run(file,results=[],options={}){
   }
  };
  if(options.legacy)delete movie.easySealedResult;
- const context=vm.createContext({document:{querySelectorAll:()=>[movie]}});
- const api={async sendCommand(_,request){return {result:{value:vm.runInContext(request.expression,context)}};}};
- const sealedNinja=new SealedNinja(api,()=>[1],message=>queue.record(item.type,message),clock);
+ const stale={easySealedNinja(){calls.push('stale');throw Error('stale embed');}};
+ const context=vm.createContext({document:{querySelectorAll:()=>options.stale?[stale,movie]:[movie]}});
+ const api={async sendCommand(_,request){
+  if(request.contextId===0)throw Error('destroyed frame');
+  return {result:{value:vm.runInContext(request.expression,context)}};
+ }};
+ const sealedNinja=new SealedNinja(api,()=>options.stale?[0,1]:[1],message=>queue.record(item.type,message),clock);
  const ninjaQuiz={start(){quiz++;},state:()=>({summary:'忍者测验已完成'})};
  const trusteeship={start(){trust++;},state:()=>({summary:'已进入游戏托管'})};
  const queue=new DailyQueue({sealedNinja,ninjaQuiz,trusteeship},clock);
@@ -59,7 +63,13 @@ async function run(file,results=[],options={}){
  if(options.newConfig)queue.configure('create');
  const plan={...item,options:{formation:options.formation||0}};
  queue.save(options.other?[plan,other]:[plan],!!options.trust,undefined,undefined,options.skip!==false);
- if(options.diskFull)store.persist=()=>{throw Error('full');};
+ if(options.diskFull){
+  const write=store.persist.bind(store);
+  store.persist=(name,data)=>{
+   if(options.diskFull==='settlement'&&data[role]?.sealedPending)return write(name,data);
+   throw Error('full');
+  };
+ }
  queue.start();
  const epoch=queue.epoch;
  await queue.next(epoch);
@@ -173,14 +183,95 @@ test('a missing or mismatched settlement never grants a reward or triggers a sec
  }
 });
 
-test('a write failure stops the queue with in-memory progress, preserving the original file',async t=>{
+test('a stale context and embed do not block discovery or receive a replayed fight',async t=>{
+ const result=await run(history(t),[true,true],{stale:true});
+ assert.equal(result.ended,2);
+ assert.equal(result.calls.filter(a=>a==='stale').length,1);
+ assert.equal(result.report.sealedWins,2);
+});
+
+test('a write failure before dispatch prevents the fight, without creating a completion record',async t=>{
  const file=history(t);
  const failed=await run(file,[true,true],{diskFull:true});
+ assert.equal(failed.ended,0);
+ assert.match(failed.service.summary,/保存失败/);
+ assert.equal(fs.existsSync(failed.store.historyFile),false);
+});
+
+test('a failed settlement write keeps the known win in memory and blocks duplicate dispatch after restart',async t=>{
+ const file=history(t);
+ const failed=await run(file,[true,true],{diskFull:'settlement'});
  assert.equal(failed.ended,1);
  assert.equal(failed.results[item.type],'error');
  assert.match(failed.service.summary,/保存失败/);
  assert.equal(failed.store.sealedWins(role,failed.queue.day()),1);
- assert.equal(fs.existsSync(failed.store.historyFile),false);
+ assert.throws(()=>failed.store.checkSealedBattle(role,failed.queue.day()),/结算未确认/);
+ assert.equal((await run(file,[true,true])).ended,0);
+ assert.equal((await run(file,[true,true],{time:noon+86400000})).ended,2);
+});
+
+test('an unfinished battle survives a restart and does not masquerade as an empty patrol',async t=>{
+ const file=history(t);
+ const failed=await run(file,[null,true]);
+ assert.equal(failed.ended,1);
+ assert.equal((await run(file,[true,true])).ended,0);
+});
+
+test('stop with a fight in flight retains only the settlement observer until the late result',async t=>{
+ for(const won of [true,false]){
+  const file=history(t),store=new DailyPlans(file);
+  const timers=[],commands=[];
+  const clock={now:()=>noon,setTimeout(fn){timers.push(fn);},clearTimeout(){}};
+  const service=new SealedNinja({},()=>[1],()=>{},clock);
+  let dispatch,settled=false;
+  service.call=async action=>{
+   commands.push(action);
+   if(action==='fight')return new Promise(done=>{dispatch=done;});
+   if(action==='state')return {status:'ok',count:0,allowed:true,scene:ROUTE[0].id,command:'ok',npcs:[{id:7}]};
+   if(action==='observe' && settled)return {status:'ok',result:{npc:7,win:won,at:noon}};
+   return {status:'ok'};
+  };
+  await service.start({},{store,key:role});
+  timers.length=0;
+  Object.assign(service,{phase:'approach',scene:ROUTE[0].id,npc:7,deadline:noon+10000});
+  const tick=service.tick();
+  await Promise.resolve();
+  const stop=service.stop();
+  assert.throws(()=>new DailyPlans(file).checkSealedBattle(role,dailyDay(noon)),/结算未确认/);
+  dispatch({status:'pending'});
+  await Promise.all([tick,stop]);
+  assert.equal(service.active,false);
+  await assert.rejects(service.start({},{store,key:role}),/等待结算/);
+  await timers.shift()();
+  settled=true;
+  await timers.shift()();
+  assert.deepEqual(commands,['start','state','fight','stop','observe','observe','detach']);
+  assert.equal(store.sealedPatrols.size,0);
+  assert.equal(new DailyPlans(file).checkSealedBattle(role,dailyDay(noon)),won?1:0);
+  assert.equal(timers.length,0);
+ }
+});
+
+test('legacy midnight records written before 05:00 stay in the old period without blocking later daily tasks',async t=>{
+ const at=Date.parse('2026-03-06T01:20:00+08:00'),period=dailyDay(at);
+ const file=history(t),name=file+'.completed.json';
+ fs.writeFileSync(name,JSON.stringify({[role]:{day:period+1,tasks:[JSON.stringify([other.type,other.options])]}}));
+ fs.utimesSync(name,at/1000,at/1000);
+ const before=await run(file,[true],{time:at,other:true});
+ assert.equal(before.report.sealedWins,1);
+ assert.equal(before.quiz,0);
+ const after=await run(file,[true,true],{time:at+4*3600000,other:true});
+ assert.equal(after.ended,2);
+ assert.equal(after.quiz,1);
+});
+
+test('invalid saved dates cannot clear a recorded win or be replaced by another task',async t=>{
+ const file=history(t);
+ fs.writeFileSync(file+'.completed.json',JSON.stringify({[role]:{day:'bad date',sealedWins:1,tasks:[]}}));
+ const result=await run(file,[true,true]);
+ assert.equal(result.ended,0);
+ assert.equal(result.report.unavailable,true);
+ assert.throws(()=>result.store.markCompleted(role,dailyDay(noon),other),/日期无效/);
 });
 
 test('an END just before 05:00 in Beijing is not charged to the next day',async t=>{

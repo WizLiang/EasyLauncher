@@ -129,8 +129,6 @@ window.EasyDailyPanel=(()=>{
    if(!items.length){list.innerHTML='<div class="daily-empty-plan"><span>＋</span><h4>还没有日常任务</h4><p>在「选择任务」中添加日常，或在下方设置限时活动。</p></div>';return;}
    list.innerHTML=items.map(item=>{
     const task=catalog.get(item.type),status=state.results[item.type],opened=expanded.has(item.type);
-    const wins=state.report?.sealedWins;
-    const progress=item.type==='sealed-ninja' && Number.isInteger(wins)?' · 今日已领奖 '+wins+'/2 次':'';
     const fields=catalog.visibleFields(task,item.options).map(field=>{
      const selected=item.options[field.key];
      const key=`${item.type}-${field.key}`;
@@ -168,7 +166,7 @@ window.EasyDailyPanel=(()=>{
      <div class="daily-row-heading">
       <button type="button" class="daily-drag" draggable="${!disabled}" data-drag="${item.type}" data-focus="drag-${item.type}" ${disabled?'disabled':''} aria-label="拖动排序：${task.label}" title="拖动排序；也可按 Alt + 上下方向键">⠿</button>
       <input type="checkbox" class="daily-enabled" data-enable="${item.type}" ${item.enabled?'checked':''} ${disabled?'disabled':''} aria-label="执行 ${task.label}">
-      <button type="button" class="daily-row-main" data-expand="${item.type}" data-focus="expand-${item.type}" aria-expanded="${opened}"><strong>${task.label}</strong><span class="daily-item-summary">${escape(catalog.summary(item)+progress)}</span></button>
+      <button type="button" class="daily-row-main" data-expand="${item.type}" data-focus="expand-${item.type}" aria-expanded="${opened}"><strong>${task.label}</strong><span class="daily-item-summary">${escape(catalog.summary(item))}</span></button>
       ${status?`<span class="daily-result ${status}">${resultLabels[status]}</span>`:''}
       <button type="button" class="daily-info-button" data-info="${item.type}" aria-label="查看${task.label}任务说明" title="查看任务说明">ⓘ</button>
       <button type="button" class="daily-remove" data-remove="${item.type}" ${disabled?'disabled':''} aria-label="移除${task.label}" title="从队列移除">×</button>
@@ -176,6 +174,9 @@ window.EasyDailyPanel=(()=>{
      ${opened?`<div class="daily-configuration">${fields || '<p>无需额外配置，使用当前编队。可点击右侧 ⓘ 查看巡查路线和任务说明。</p>'}${roundsHint}</div>`:''}
     </article>`;
    }).join('');
+   const wins=state.report?.sealedWins;
+   const sealed=list.querySelector('[data-expand="sealed-ninja"] .daily-item-summary');
+   if(sealed && [0,1,2].includes(wins))sealed.append(' · 今日已领奖 '+wins+'/2 次');
    if(focus)list.querySelector(`[data-focus="${focus}"]`)?.focus({preventScroll:true});
   }
   function renderFeed(){
