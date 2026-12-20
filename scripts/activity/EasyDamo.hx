@@ -24,6 +24,7 @@ import flash.geom.Point;
  static var misses:Int;
  static var lastStrike:Int;
  static var strikes:Int;
+ static var nativeLoop:Bool;
  static var guideAt:Int;
  static var hint:flash.text.TextField;
  static var anchor:DisplayObject;
@@ -97,6 +98,7 @@ import flash.geom.Point;
   guideAt=flash.Lib.getTimer()+400;
   lastStrike=-800;
   strikes=0;
+  nativeLoop=false;
   deadline=flash.Lib.getTimer()+15000;
   tutorial=false;
   started=false;
@@ -128,6 +130,68 @@ import flash.geom.Point;
   if(last==null || last.parent==null || launchStep<=0) return;
   var frames=(last.x-launchX)/launchStep;
   lead=estimateLead(contacts,frames,lead);
+ }
+
+ // A view that supplies live activity state owns the strike for this round.
+ // Never run the display-list predictor in parallel with a game-loop hit.
+ public static function onActivityClose(view:DisplayObjectContainer) {
+  if(game!=null && game==view) stop();
+ }
+
+ public static function onActivityFrame(view:DisplayObjectContainer,active:Bool,over:Bool,
+     hits:Int,parts:Dynamic,progress:Dynamic,hit:Dynamic) {
+  if(game==null || game!=view) return;
+  nativeLoop=true;
+  if(over || hits>=6 || strikes>=6) return stop();
+  if(!active || parts==null || progress==null || hit==null || view.stage==null) return;
+  try {
+   var now=flash.Lib.getTimer();
+   if(now>deadline || now-lastStrike<800 || parts.length>16) return;
+   var parent:DisplayObject=view;
+   while(parent!=null) {
+    if(!parent.visible || parent.alpha<=0) return stop();
+    parent=parent.parent;
+   }
+   if(view.getChildByName("btn_start").visible || view.getChildByName("mc_frist").visible ||
+      !view.getChildByName("mc_mouse").visible) return;
+   var bar:DisplayObjectContainer=untyped __as__(view.getChildByName("mc_progressBar"),DisplayObjectContainer);
+   if(bar==null || !bar.visible) return;
+   var dot=movingPoint(bar);
+   var zone=bar.getChildByName("mc_perfect");
+   if(dot==null || !dot.visible || dot==last || zone==null || !zone.visible || zone.width<=0) return;
+   // The marker must reach the real target. Do not write to the game's progress.
+   if(Math.abs(dot.x-zone.x)>zone.width/2) return;
+   if(progress.isPerfect!=null && !progress.isPerfect()) return;
+   var count:Int=parts.length;
+   for(i in 0...count) {
+    var part:Dynamic=parts[i];
+    if(part==null || !(part.floor>=1 && part.floor<=6)) continue;
+    var top:Point=part.topGlobal, bottom:Point=part.bottomGlobal;
+    if(top==null || bottom==null || !(bottom.y>top.y)) return;
+    var point=new Point((top.x+bottom.x)/2,(top.y+bottom.y)/2);
+    if(!view.hitTestPoint(point.x,point.y)) return;
+    last=dot;
+    lastStrike=now;
+    strikes++;
+    hit(point);
+    return;
+   }
+  } catch(_:Dynamic) { stop(); }
+ }
+
+ static function movingPoint(bar:DisplayObjectContainer):DisplayObject {
+  if(bar.numChildren>64) return null;
+  var dot:DisplayObject=null;
+  for(i in 0...bar.numChildren) {
+   var child=bar.getChildAt(i);
+   var cls:String=untyped __global__["flash.utils.getQualifiedClassName"](child);
+   if(cls=="plugin.operatingActivity.daMoTiaoZhan::MovePointUI" ||
+      cls=="plugin.operatingActivity.yuanDanJi::MovePointUI") {
+    if(dot!=null) return null;
+    dot=child;
+   }
+  }
+  return dot;
  }
 
  // Two cylinder radii in local Flash units, independent of stage zoom.
@@ -176,21 +240,13 @@ import flash.geom.Point;
     started=true;
     deadline=flash.Lib.getTimer()+180000;
    }
+   if(nativeLoop) return;
    var bar:DisplayObjectContainer=untyped __as__(v.getChildByName("mc_progressBar"),DisplayObjectContainer);
    var stack:DisplayObjectContainer=untyped __as__(v.getChildByName("container_cylinder"),DisplayObjectContainer);
    if(bar==null || stack==null || !bar.visible || !stack.visible) return stop();
    var zone=bar.getChildByName("mc_perfect");
    if(zone==null || !zone.visible || zone.width<=0 || bar.numChildren>64) return stop();
-   var dot:DisplayObject=null;
-   for(i in 0...bar.numChildren) {
-    var child=bar.getChildAt(i);
-    var cls:String=untyped __global__["flash.utils.getQualifiedClassName"](child);
-    if(cls=="plugin.operatingActivity.daMoTiaoZhan::MovePointUI" ||
-       cls=="plugin.operatingActivity.yuanDanJi::MovePointUI") {
-     if(dot!=null) return stop();
-     dot=child;
-    }
-   }
+   var dot=movingPoint(bar);
    if(strikes>=6)return stop();
    if(dot==null || dot==last || !dot.visible || flash.Lib.getTimer()-lastStrike<800)return;
    if(dot!=tracked) {
