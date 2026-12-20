@@ -53,7 +53,7 @@ window.EasyDailyPanel=(()=>{
      <div class="daily-feed" role="log" aria-live="polite" aria-label="运行动态"></div>
     </aside>
    </div>
-   <footer class="daily-footer">关闭面板不会停止日常。限时活动单独保存，自动项目到点触发，无需开始运行，不计入今日进度。</footer>
+   <footer class="daily-footer">关闭面板不会停止日常。限时活动单独保存，不计入今日进度。请选中角色标签，保持游戏窗口可见且不最小化。</footer>
   </section>`;
   const query=s=>overlay.querySelector(s),list=query('.daily-list'),shelf=query('.daily-shelf');
   const shelfCards=query('.daily-shelf-cards'),error=query('.daily-error'),feed=query('.daily-feed');
@@ -509,7 +509,7 @@ window.EasyDailyPanel=(()=>{
    query('.daily-run').hidden=true;
    query('.task-scroll').insertBefore(controls,query('.activity-view'));
    query('#dailyTitle').textContent='限时活动';
-   query('.daily-header p').textContent='自动日常已关闭，已开启的限时活动仍会按时检查。';
+   query('.daily-header p').textContent='自动日常已关闭。选中角色标签并保持游戏窗口可见且不最小化，仍会检查已开启的限时活动。';
    query('.daily-footer').textContent='通灵兽自动抓捕仅在当前角色处于前台且空闲时运行。切换标签可停止。';
   }
   const activity=window.mountTimedActivities(query('.activity-view'),invoke,guestId,

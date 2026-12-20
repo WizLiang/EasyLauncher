@@ -225,7 +225,14 @@ async function initialize() {
         if (dailyStep) dailyStep.hidden = !state.settings.dailyTasks;
       }
       catch (error) {
-        if (input.type === 'checkbox') input.checked = previous; else input.value = previous;
+        if (dailyStep) {
+          // The setting can already be saved when stopping an active queue fails.
+          let saved = previous;
+          try { saved = (await api.invoke('launcher-state')).settings.dailyTasks; } catch { /* keep the last known value */ }
+          state.settings.dailyTasks = input.checked = saved;
+          dailyStep.hidden = !saved;
+        } else if (input.type === 'checkbox') input.checked = previous;
+        else input.value = previous;
         showError(error, feedback);
       }
       finally {

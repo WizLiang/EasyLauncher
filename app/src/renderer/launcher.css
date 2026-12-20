@@ -48,4 +48,4 @@ label.page-locked select:disabled { color:var(--sub); cursor:not-allowed; }
 
 .activity-guide { display:flex; gap:7px; padding:0 0 10px; font-size:12px; line-height:1.6; }
 .activity-guide svg { flex:none; margin-top:2px; color:var(--accent); }
-.activity-guide p { margin:2px 0 0; color:var(--sub); }
+.activity-guide p { margin:2px 0 0; color:var(--text); }

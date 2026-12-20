@@ -31,7 +31,10 @@ function launcherFixture() {
         reloadSettings: window.testReloadSettings, settings: {...settings, autoEightGates:false, flashRenderMode:'auto'}
       };
       if (channel === 'set-setting') {
-        if (key === 'dailyTasks' && rejectDailyChange) throw new Error('Simulated daily setting failure');
+        if (key === 'dailyTasks' && rejectDailyChange) {
+          if (rejectDailyChange === 'after-save') settings[key] = value;
+          throw new Error('Simulated daily setting failure');
+        }
         if (key === 'autoEightGates') await new Promise(resolve => { finishSetting = resolve; });
         if (key === 'speedMode' && rejectModeChange) {
           rejectModeChange = false;
@@ -114,7 +117,13 @@ function launcherFixture() {
       rejectDailyChange = true;
       daily.click();
       await Promise.resolve();
+      await Promise.resolve();
       result.dailyRejected = settings.dailyTasks === wine && correctPath();
+      rejectDailyChange = 'after-save';
+      daily.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      result.dailySavedBeforeFailure = settings.dailyTasks === !wine && correctPath();
       const potion = byId('recordPotionGains'), caption = potion.closest('label');
       const gates = byId('autoEightGates');
       if (wine) byId('flashRenderMode').click();
@@ -218,6 +227,7 @@ test('launcher setting choices use in-page menus on Wine and save through the or
     assert.equal(result.dailyInitial, true);
     assert.equal(result.dailyChanged, true);
     assert.equal(result.dailyRejected, true);
+    assert.equal(result.dailySavedBeforeFailure, true);
     assert.equal(result.potionOn, true);
     assert.equal(result.potionHelp, true);
     assert.equal(result.potionOff, true);
