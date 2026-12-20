@@ -202,6 +202,8 @@ async function initialize() {
     const input = document.getElementById(key); if (!input) continue;
     if (key === 'speedToggleRate' && ![...input.options].some(option => Number(option.value) === value)) input.add(new Option(String(value), String(value)));
     if (input.type === 'checkbox') input.checked = value; else input.value = value;
+    const dailyStep = key === 'dailyTasks' && document.getElementById('dailyGuideStep');
+    if (dailyStep) dailyStep.hidden = !input.checked;
     const feedback = key === 'speedMode' ? document.getElementById('speedModeError') : message;
     input.addEventListener('change', async () => {
       const previous = state.settings[key];
@@ -220,6 +222,7 @@ async function initialize() {
           input.checked = next;
         }
         state.settings = await api.invoke('set-setting', key, next); feedback.textContent = '';
+        if (dailyStep) dailyStep.hidden = !state.settings.dailyTasks;
       }
       catch (error) {
         if (input.type === 'checkbox') input.checked = previous; else input.value = previous;

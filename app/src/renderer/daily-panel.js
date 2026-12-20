@@ -9,7 +9,7 @@ window.EasyDailyPanel=(()=>{
   currentPanel?.close();
   const overlay=document.createElement('div');overlay.className='daily-overlay daily-automation';
   overlay.innerHTML=`<section class="daily-page" role="dialog" aria-modal="true" aria-labelledby="dailyTitle">
-   <header class="daily-header"><div><h2 id="dailyTitle">自动日常</h2><p>日常按配置执行，限时活动由当前角色的所有配置共用。</p></div><button type="button" class="daily-close" aria-label="关闭自动日常">×</button></header>
+   <header class="daily-header"><div><h2 id="dailyTitle">自动日常</h2><p>切换日常配置不会改变当前角色的限时活动设置。</p></div><button type="button" class="daily-close" aria-label="关闭面板">×</button></header>
    <div class="daily-workspace">
     <section class="daily-plan" aria-label="我的任务">
      <div class="daily-configurations">
@@ -509,7 +509,7 @@ window.EasyDailyPanel=(()=>{
    query('.daily-run').hidden=true;
    query('.task-scroll').insertBefore(controls,query('.activity-view'));
    query('#dailyTitle').textContent='限时活动';
-   query('.daily-header p').textContent='当前角色的所有配置共用，按北京时间显示。';
+   query('.daily-header p').textContent='自动日常已关闭，已开启的限时活动仍会按时检查。';
    query('.daily-footer').textContent='通灵兽自动抓捕仅在当前角色处于前台且空闲时运行。切换标签可停止。';
   }
   const activity=window.mountTimedActivities(query('.activity-view'),invoke,guestId,

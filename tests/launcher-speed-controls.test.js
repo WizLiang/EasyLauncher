@@ -13,11 +13,12 @@ const browser = process.env.CHROME_BIN || ['/usr/bin/google-chrome', '/usr/bin/c
 
 function launcherFixture() {
   const wine = location.hash === '#wine';
-  const settings = { followSystem: true, speedMode: 'global', speedToggleRate: 3.5,
+  const settings = { followSystem: true, speedMode: 'global', speedToggleRate: 3.5, dailyTasks: !wine,
     renderWidth: 'auto', gameRenderDensity: 'auto', recordPotionGains: false, shortcuts: {} };
   let finishReport, finishSetting;
   const listeners = {};
   let rejectModeChange = true;
+  let rejectDailyChange = false;
   window.easyIPC = {
     on(key, fn) { listeners[key] = fn; },
     async invoke(channel, key, value) {
@@ -30,6 +31,7 @@ function launcherFixture() {
         reloadSettings: window.testReloadSettings, settings: {...settings, autoEightGates:false, flashRenderMode:'auto'}
       };
       if (channel === 'set-setting') {
+        if (key === 'dailyTasks' && rejectDailyChange) throw new Error('Simulated daily setting failure');
         if (key === 'autoEightGates') await new Promise(resolve => { finishSetting = resolve; });
         if (key === 'speedMode' && rejectModeChange) {
           rejectModeChange = false;
@@ -101,6 +103,18 @@ function launcherFixture() {
         sendKey(picker(), 'Escape');
         result.cancelled = rate.value === '3.5' && !picker();
       }
+      const daily = byId('dailyTasks');
+      const guide = byId(daily.getAttribute('aria-describedby'));
+      const correctPath = () => daily.checked === settings.dailyTasks &&
+        guide.innerText.includes(daily.checked ? '游戏工具栏 → 自动日常 → 限时活动' : '游戏工具栏 → 限时活动');
+      result.dailyInitial = correctPath();
+      daily.click();
+      await Promise.resolve();
+      result.dailyChanged = settings.dailyTasks === wine && correctPath();
+      rejectDailyChange = true;
+      daily.click();
+      await Promise.resolve();
+      result.dailyRejected = settings.dailyTasks === wine && correctPath();
       const potion = byId('recordPotionGains'), caption = potion.closest('label');
       const gates = byId('autoEightGates');
       if (wine) byId('flashRenderMode').click();
@@ -201,6 +215,9 @@ test('launcher setting choices use in-page menus on Wine and save through the or
     assert.deepEqual(result.retry, ['tab', '']);
     assert.deepEqual(result.saved, [2, 1600]);
     assert.equal(result.custom, true);
+    assert.equal(result.dailyInitial, true);
+    assert.equal(result.dailyChanged, true);
+    assert.equal(result.dailyRejected, true);
     assert.equal(result.potionOn, true);
     assert.equal(result.potionHelp, true);
     assert.equal(result.potionOff, true);
