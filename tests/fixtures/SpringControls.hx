@@ -15,6 +15,7 @@ private class CommonCloseButtonUI extends Sprite {}
 private class TestButton extends Sprite {
  public var enabled=true;
 }
+private class BaseButton extends TestButton {}
 
 @:access(EasyPriority)
 class SpringControls {
@@ -29,17 +30,26 @@ class SpringControls {
   var hint=new TextField();
   hint.text="今日帮忙搓澡次数";
   skin.addChild(hint);
-  var close:Sprite=mode=="class"?new CommonCloseButtonUI():new TestButton();
+  var wrapped=mode=="wrapper" || mode=="skin" || mode=="disabledWrapper";
+  var close:Sprite=mode=="class"?new CommonCloseButtonUI():wrapped?new BaseButton():new TestButton();
   close.graphics.beginFill(0);
   close.graphics.drawRect(0,0,20,20);
   panel.addChild(close);
   if(mode=="named" || mode=="legacy")close.name="closeButton";
-  else if(mode!="class")panel.btnClose=close;
+  else if(mode!="class" && mode!="skin")panel.btnClose=close;
+  if(wrapped){
+   var face=new CommonCloseButtonUI();
+   face.mouseEnabled=mode=="wrapper";
+   close.mouseChildren=false;
+   close.addChild(face);
+  }
+  if(mode=="large")for(i in 0...2100)panel.addChild(new Sprite());
   if(mode=="hidden")close.visible=false;
-  if(mode=="disabled")untyped close.enabled=false;
-  if(mode=="covered" || mode=="aside"){
+  if(mode=="disabled" || mode=="disabledWrapper")untyped close.enabled=false;
+  if(mode=="covered" || mode=="aside" || mode=="behind"){
+   if(mode=="behind")root.setChildIndex(other,0);
    other.graphics.beginFill(0);
-   other.graphics.drawRect(mode=="covered"?0:50,0,20,20);
+   other.graphics.drawRect(mode=="aside"?50:0,0,20,20);
   }
   var decoy=new Sprite();
   decoy.name="closeBtn";
@@ -51,19 +61,24 @@ class SpringControls {
    actions+=e.target==close?"closed":"wrong";
   });
   var boxes=mode=="legacy"?null:mode=="reverse"?[other,panel]:[panel,other];
-  var found=EasyPriority.springClose(hint,null,boxes);
+  var manager=boxes==null?null:{showingList:boxes};
+  var scene=EasyPriority.inspect(root,true,false,manager);
+  var idle=scene=="spring" && EasyPriority.button==null;
+  var resolved=EasyPriority.inspect(root,true,true,manager);
+  var found=EasyPriority.button;
   var result=EasyPriority.press(found);
   root.removeChild(other);
   root.removeChild(panel);
+  if(!idle || resolved!="spring")return false;
   return shouldClose?found==close && result=="sent" && actions=="closed":
                      found==null && result=="missing" && actions=="";
  }
 
  static function main(){
   var failures=[];
-  for(mode in ["named","legacy","class","property","press","bubble","aside","reverse"])
+  for(mode in ["named","legacy","class","property","press","bubble","aside","reverse","large","wrapper","skin","behind"])
    if(!check(mode,true))failures.push(mode);
-  for(mode in ["covered","hidden","disabled","multiple","stale"])
+  for(mode in ["covered","hidden","disabled","disabledWrapper","multiple","stale"])
    if(!check(mode,false))failures.push(mode);
   var report=failures.length==0?"TEST OK":"TEST FAILED "+failures.join(",");
   var output=new TextField();

@@ -135,6 +135,15 @@ import flash.system.ApplicationDomain;
          name=="buttonclose" || name=="closebuttonui" || name=="commonclosebuttonui";
  }
 
+ // Bounds alone cannot tell whether an overlapping window is behind the button.
+ static function behind(window:DisplayObject,target:DisplayObject):Bool {
+  while(window.parent!=null && !window.parent.contains(target))window=window.parent;
+  var common=window.parent;
+  if(common==null)return false;
+  while(target.parent!=null && target.parent!=common)target=target.parent;
+  return target.parent==common && common.getChildIndex(window)<common.getChildIndex(target);
+ }
+
  // The skin and its close button can be siblings. Bind the hint to the actual
  // open window, never to the stage or a different window's close button.
  static function springClose(hint:DisplayObject,legacy:DisplayObjectContainer,boxes:Dynamic):DisplayObject {
@@ -159,7 +168,7 @@ import flash.system.ApplicationDomain;
    }
    if(panel==null)panel=legacy;
   }
-  if(panel==null || panel==hint.stage)return null;
+  if(panel==null || panel==hint.stage || !panel.mouseChildren)return null;
   var todo:Array<DisplayObject>=[panel],candidates:Array<DisplayObject>=[];
   var keys=["closeButton","btnClose","closeBtn","buttonClose","btn_Close"];
   var visited=0;
@@ -181,12 +190,20 @@ import flash.system.ApplicationDomain;
   if(todo.length>0)return null;
   var target:DisplayObject=null;
   for(candidate in candidates){
-   var control:flash.display.InteractiveObject=untyped __as__(candidate,flash.display.InteractiveObject);
-   if(control==null || !control.mouseEnabled || candidate==panel)continue;
+   if(candidate==panel)continue;
+   var receiver=candidate;
    var cursor=candidate;
    var event:String=null;
    while(cursor!=null){
     if(!cursor.visible || cursor.alpha<=0 || (untyped __in__("enabled",cursor) && untyped cursor.enabled==false)){event=null;break;}
+    // A non-interactive close skin and its enclosing button are one control.
+    // Only promote the event to a button that captures child mouse input.
+    if(cursor!=candidate && cursor!=panel && !(untyped cursor.mouseChildren)){
+     var type:String=untyped __global__["flash.utils.getQualifiedClassName"](cursor);
+     if(type.split("::").pop()!="BaseButton" && !closeName(type) && !closeName(cursor.name))break;
+     receiver=cursor;
+     event=null;
+    }
     if(event==null){
      if(cursor.hasEventListener("click"))event="click";
      else if(cursor.hasEventListener("mouseDown"))event="mouseDown";
@@ -195,12 +212,14 @@ import flash.system.ApplicationDomain;
     cursor=cursor.parent;
    }
    if(cursor!=panel || event==null)continue;
+   var control:flash.display.InteractiveObject=untyped __as__(receiver,flash.display.InteractiveObject);
+   if(control==null || !control.mouseEnabled)continue;
    // Dispatch on the button, even if the panel handles the bubbling event.
-   if(target!=null && target!=candidate)return null;
-   target=candidate;
+   if(target!=null && target!=receiver)return null;
+   target=receiver;
    buttonEvent=event;
   }
-  if(target!=null)for(other in others)if(other.hitTestObject(target))return null;
+  if(target!=null)for(other in others)if(other.hitTestObject(target) && !behind(other,target))return null;
   return target;
  }
 
