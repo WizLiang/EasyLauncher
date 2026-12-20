@@ -9,22 +9,23 @@ const {tag} = require('../app/src/main/visibility-swf');
 const pkg = 'com.tencent.morefun.naruto.plugin.operatingActivity.activitys.daMoTiaoZhan.pageView.daMo';
 const owner = pkg + '.DaMoGame';
 // Minimal synthetic DoABC metadata with a vector field. No game code or assets.
-function fixture(bad = false) {
+function fixture(bad = false, missing = false) {
   const keys = ['DaMoGame','view','MovieClip','_isStart','_isGameOver','Boolean','_hitCount','int',
-    '_cylinders','Vector','CylinderView','onLoop','onHammerHit','dispose','void','Event','Point','_progress','ProgressView'];
+    '_cylinders','Vector','CylinderView','onLoop','onHammerHit','dispose','void','Event','Point','_progress','ProgressView','floor','topGlobal',missing?'changed':'bottomGlobal'];
   const names = [pkg,...keys];
   const b = (...values) => Buffer.from(values);
   const bytes = Buffer.concat([
     b(0,0,0,0,0,16,0,46,0,1,1,1,names.length+1),
     ...names.map(name=>Buffer.concat([b(name.length), Buffer.from(name)])),
     b(3,22,1,22,0,1,keys.length+2),
-    ...keys.map((name,i)=>b(7,i===0?1:2,i+2)),
+    ...keys.map((name,i)=>b(7,i===0||i===10?1:2,i+2)),
     b(29,10,1,11),
-    b(3, 1,15,16,0,0, 1,15,bad?16:17,0,0, 0,15,0,0),
-    b(0, 1,1,0,0,0,0,9),
-    b(2,0,1,3,0, 4,0,2,6,0, 5,0,3,6,0, 7,0,4,8,0, 9,0,5,20,0, 18,0,6,19,0),
+    b(4, 1,15,16,0,0, 1,15,bad?16:17,0,0, 0,15,0,0, 0,17,0,0),
+    b(0, 2,1,0,0,0,0,9),
+    b(2,0,1,3,0, 4,0,2,6,0, 5,0,3,6,0, 7,0,4,8,0, 9,0,5,23,0, 18,0,6,19,0),
     b(12,1,0,0, 13,1,0,1, 14,1,0,2),
-    b(0,0, 0, 3),
+    b(11,0,0,0,0,3, 20,0,1,8,0, 21,2,0,3, 22,2,0,3),
+    b(0,0,0,0, 0, 3),
     ...[0,1,2].map(id=>b(id,1,2,0,1,3,0xd0,0x30,0x47,0,0))
   ]);
   return bytes;
@@ -52,6 +53,7 @@ test('Damo requires the expected signatures, supports multiple ABC blocks and do
   assert.equal(patchActivityViews(output.bytes,'d'),null);
   assert.equal(patchActivityViews(movie(fixture(true)),'d'),null);
   assert.equal(patchActivityViews(bytes,'jm'),null);
+  assert.equal(patchActivityViews(movie(fixture(false,true)),'d'),null);
 });
 
 test('unsupported or incomplete activity blocks are left alone', () => {
@@ -118,4 +120,32 @@ test('control fallback can accompany training without duplicating either helper'
   const mixed = attachDamoControls(result.bytes,true);
   assert.equal(readActivityCode(mixed).code.length,4);
   assert.equal(attachDamoControls(mixed,true),null);
+});
+
+test('ambiguous training blocks leave valid siblings intact', () => {
+  const source = training();
+  const duplicate = Buffer.from(source);
+  duplicate[duplicate.indexOf(Buffer.from([12,1,0,1,13,1]))+3]=0;
+  const at = source.indexOf(Buffer.from([3,0xd0,0x30,0x47,0,0]));
+  const early = Buffer.concat([source.subarray(0,at),Buffer.from([4,0xd0,0x30,0x47,0x47]),source.subarray(at+4)]);
+  const input = readActivityCode(movie(fixture(),duplicate,early));
+  const result = patchViews(input,'dw',Buffer.from('training'),()=>Buffer.from('damo'));
+  assert.equal(result.applied,'d');
+  assert.deepEqual(readActivityCode(result.bytes).code.slice(-2).map(b=>b.data),[duplicate,early]);
+});
+
+test('legacy bases compose with missing views and report exactly what applied', () => {
+  const {combineActivityFallbacks} = require('../app/src/main/visibility-resource');
+  const reports = [];
+  const adapters = {
+    patchMissionCards:(_,d,report)=>{report(d?'dm':'m');return 'mission';},
+    patchActivityWithJigsaw:()=>null, patchWeaponTraining:()=> 'training',
+    patchActivityViews:(base,keys)=>base==='mission' && keys==='w' ? {bytes:'both',applied:'w'} : null,
+    attachDamoControls:base=>base==='training' ? 'mixed' : null
+  };
+  const run = features=>combineActivityFallbacks('original',features,null,k=>reports.push(k),adapters);
+  assert.equal(run('dmw'),'both');
+  assert.equal(run('djw'),'mixed');
+  assert.equal(run('jw'),'training');
+  assert.deepEqual(reports,['dmw','wd','w']);
 });

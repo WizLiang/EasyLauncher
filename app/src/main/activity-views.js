@@ -11,6 +11,7 @@ for (const suffix of ['', '2']) {
 }
 for (const variant of ['daMoTiaoZhan', 'yuanDanJi']) {
   targets.set(prefix + variant + '.pageView.daMo.DaMoGame', 'd');
+  targets.set(prefix + variant + '.pageView.daMo.CylinderView', null);
 }
 
 // Complete contracts only. An incompatible view must not disable unrelated views.
@@ -26,6 +27,9 @@ function bindings(abc, owner, feature) {
   function call(name, signature, action, fields, before = false) {
     const body = method(name, signature);
     if (!body) return false;
+    // Without decoding branch targets, reject ambiguous bytes too. A missed
+    // optimization is preferable to a hook that fires only on some exits.
+    if (!before && body.code.indexOf(0x47) !== body.code.length-1) return false;
     calls.push({body, helper, action, fields:fields.map(key => members.get(key).id), before});
     return true;
   }
@@ -46,6 +50,13 @@ function bindings(abc, owner, feature) {
         !call('gameEnd','void','finish',['_ui'],true) ||
         !call('destroy','void','unbind',['_ui'],true)) return null;
   } else {
+    const cylinder = abc.classes.get(owner.replace(/DaMoGame$/, 'CylinderView'));
+    const floor = cylinder?.get('floor');
+    if (floor?.kind !== 0 || floor.type !== 'int') return null;
+    for (const key of ['topGlobal','bottomGlobal']) {
+      const field = cylinder.get(key);
+      if (field?.kind !== 2 || abc.signatures[field.value]?.join(',') !== 'Point') return null;
+    }
     if (!method('onHammerHit','void,Point') ||
         !call('onLoop','void,Event','onActivityFrame',
           ['view','_isStart','_isGameOver','_hitCount','_cylinders','_progress','onHammerHit'],true) ||
@@ -80,14 +91,14 @@ function patchViews(movie, features, training, damo) {
     const calls = [], keys = new Set();
     for (const owner of abc.classes.keys()) {
       const key = targets.get(owner);
-      if (!features.includes(key) || (key === 'w' && !training)) continue;
+      if (!key || !features.includes(key) || (key === 'w' && !training)) continue;
       const group = bindings(abc, owner, key);
       if (!group) continue;
       calls.push(...group);
       keys.add(key);
     }
     if (!calls.length) continue;
-    if (new Set(calls.map(c => c.body)).size !== calls.length) return null;
+    if (new Set(calls.map(c => c.body)).size !== calls.length) continue;
     const bytes = abc.assemble(calls);
     output.push(movie.body.subarray(cursor,block.offset));
     for (const key of keys) {

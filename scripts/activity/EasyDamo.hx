@@ -141,19 +141,30 @@ import flash.geom.Point;
  public static function onActivityFrame(view:DisplayObjectContainer,active:Bool,over:Bool,
      hits:Int,parts:Dynamic,progress:Dynamic,hit:Dynamic) {
   if(game==null || game!=view) return;
-  nativeLoop=true;
   if(over || hits>=6 || strikes>=6) return stop();
-  if(!active || parts==null || progress==null || hit==null || view.stage==null) return;
+  if(view.stage==null) return stop();
+  if(!active) return;
+  if(parts==null || progress==null || hit==null) return;
   try {
    var now=flash.Lib.getTimer();
-   if(now>deadline || now-lastStrike<800 || parts.length>16) return;
+   if(now>deadline) return stop();
+   if(parts.length>16) return;
    var parent:DisplayObject=view;
    while(parent!=null) {
     if(!parent.visible || parent.alpha<=0) return stop();
     parent=parent.parent;
    }
-   if(view.getChildByName("btn_start").visible || view.getChildByName("mc_frist").visible ||
-      !view.getChildByName("mc_mouse").visible) return;
+   var start=view.getChildByName("btn_start");
+   var guide=view.getChildByName("mc_frist");
+   var hammer=view.getChildByName("mc_mouse");
+   if(start==null || guide==null || hammer==null) return;
+   if(start.visible || guide.visible || !hammer.visible) return;
+   nativeLoop=true;
+   if(!started) {
+    started=true;
+    deadline=now+180000;
+   }
+   if(now-lastStrike<800) return;
    var bar:DisplayObjectContainer=untyped __as__(view.getChildByName("mc_progressBar"),DisplayObjectContainer);
    if(bar==null || !bar.visible) return;
    var dot=movingPoint(bar);
@@ -167,9 +178,9 @@ import flash.geom.Point;
     var part:Dynamic=parts[i];
     if(part==null || !(part.floor>=1 && part.floor<=6)) continue;
     var top:Point=part.topGlobal, bottom:Point=part.bottomGlobal;
-    if(top==null || bottom==null || !(bottom.y>top.y)) return;
+    if(top==null || bottom==null || !(bottom.y>top.y)) continue;
     var point=new Point((top.x+bottom.x)/2,(top.y+bottom.y)/2);
-    if(!view.hitTestPoint(point.x,point.y)) return;
+    if(!view.hitTestPoint(point.x,point.y)) continue;
     last=dot;
     lastStrike=now;
     strikes++;
@@ -225,14 +236,16 @@ import flash.geom.Point;
     p=p.parent;
    }
    var guide=v.getChildByName("mc_frist");
+   var start=v.getChildByName("btn_start");
+   var hammer=v.getChildByName("mc_mouse");
+   if(guide==null || start==null || hammer==null) return;
    if(!started && !tutorial && guide.visible) {
     if(flash.Lib.getTimer()<guideAt)return;
     tutorial=true;
     guide.dispatchEvent(new MouseEvent(MouseEvent.CLICK,false));
     return;
    }
-   var hammer=v.getChildByName("mc_mouse");
-   if(!hammer.visible || v.getChildByName("btn_start").visible || guide.visible) {
+   if(!hammer.visible || start.visible || guide.visible) {
     if(started) stop();
     return;
    }

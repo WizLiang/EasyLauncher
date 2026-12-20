@@ -26,6 +26,59 @@ const activityLabels = [
   ['autoDamo', '一键达摩', 'd'], ['autoNinjaJigsaw', '忍者拼图', 'j'],
   ['missionCardsAssist', '任务总动员辅助', 'm'], ['weaponTrainingAssist', '忍具特训辅助', 'w']
 ];
+// Whole-movie replacements are keyed to the original response. Never stack
+// two replacements. Apply compatible view hooks to the selected base once.
+function combineActivityFallbacks(bytes, features, movie, report, adapters = {
+  patchMissionCards, patchActivityWithJigsaw, patchWeaponTraining, patchDamo,
+  patchActivityViews, attachDamoControls
+}) {
+  const wants = key => features.includes(key);
+  let applied = '';
+  const record = keys => { applied = keys; };
+  const base = (wants('m') && adapters.patchMissionCards(bytes, wants('d'), record)) ||
+    (wants('j') && adapters.patchActivityWithJigsaw(bytes, wants('d'), record));
+  let output = base || bytes;
+  let mode;
+  const remaining = () => [...features].filter(key => !applied.includes(key)).join('');
+  function addViews() {
+    const keys = remaining();
+    if (!/[dw]/.test(keys)) return;
+    const views = adapters.patchActivityViews(output, keys, output === bytes ? movie : undefined);
+    if (!views) return;
+    output = views.bytes;
+    applied += views.applied;
+    mode = '结构适配';
+  }
+  addViews();
+  if (!base && remaining().includes('w')) {
+    const training = adapters.patchWeaponTraining(bytes);
+    if (training) {
+      // Preserve an existing Damo view if it cannot be reattached to this base.
+      const prior = {output, applied, mode};
+      output = training;
+      applied = 'w';
+      mode = undefined;
+      addViews();
+      if (prior.applied.includes('d') && !applied.includes('d')) {
+        ({output, applied, mode} = prior);
+      }
+    }
+  }
+  if (remaining().includes('d')) {
+    const legacy = !applied && adapters.patchDamo(bytes);
+    const controls = !legacy && adapters.attachDamoControls(output, applied.includes('w'),
+      output === bytes ? movie : undefined);
+    if (legacy || controls) {
+      output = legacy || controls;
+      if (controls) mode = applied ? '含达摩控件识别' : '控件识别';
+      applied += 'd';
+    }
+  }
+  if (!applied) return null;
+  report?.(applied, mode);
+  return output;
+}
+
 const patchResource = (bytes, url, enabled, report) => {
   if(isCrew(url))return patchCrew(bytes);
   if (isMadaraEffectResource(url)) return patchMadaraEffect(bytes, url);
@@ -49,37 +102,7 @@ const patchResource = (bytes, url, enabled, report) => {
     const movie = readActivityCode(bytes);
     const combined = patchActivityCode(bytes, features, movie);
     if (combined) return combined;
-    const views = patchActivityViews(bytes, features, movie);
-    if (views) {
-      if (features.includes('d') && !views.applied.includes('d')) {
-        const mixed = attachDamoControls(views.bytes, true);
-        if (mixed) {
-          report?.(views.applied + 'd', '含达摩控件识别');
-          return mixed;
-        }
-      }
-      report?.(views.applied, '结构适配');
-      return views.bytes;
-    }
-    if (enabled('weaponTrainingAssist')) {
-      const training = patchWeaponTraining(bytes);
-      if (training) { report?.('w'); return training; }
-    }
-    const damoEnabled = enabled('autoDamo');
-    if (enabled('missionCardsAssist')) {
-      const missionCards = patchMissionCards(bytes, damoEnabled, report);
-      if (missionCards) return missionCards;
-    }
-    if (enabled('autoNinjaJigsaw')) {
-      const jigsaw = patchActivityWithJigsaw(bytes, damoEnabled, report);
-      if (jigsaw) return jigsaw;
-    }
-    if (!damoEnabled) return null;
-    const legacy = patchDamo(bytes);
-    if (legacy) { report?.('d'); return legacy; }
-    const controls = attachDamoControls(bytes, false, movie);
-    if (controls) report?.('d', '控件识别');
-    return controls;
+    return combineActivityFallbacks(bytes, features, movie, report);
   }
   if (isRankingStoreResource(url)) return patchRankingStore(bytes);
   if (isJigsawResource(url)) return patchJigsaw(bytes);
@@ -199,4 +222,4 @@ class VisibilityResource {
     }
   }
 }
-module.exports = { VisibilityResource };
+module.exports = { VisibilityResource, combineActivityFallbacks };
