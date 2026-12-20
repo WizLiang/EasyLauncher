@@ -4,6 +4,7 @@
 <link rel="stylesheet" href="../../app/src/renderer/ui-common.css">
 <output id="result">pending</output>
 <script src="../../app/src/shared/daily-tasks.js"></script>
+<script src="../../app/src/renderer/setting-choices.js"></script>
 <script src="../../app/src/renderer/timed-activities.js"></script>
 <script src="../../app/src/renderer/daily-panel.js"></script>
 <script>
@@ -20,6 +21,7 @@
           check(id.token==='mixed'&&!('items' in id.value),'no queue data in activity settings');
           check(id.value.autoWar&&!id.value.autoCross,'save separate gvg toggles');
           check(id.value.autoEscort&&id.value.escortFormation===2&&id.value.escortAfterFree==='coins','timed escort typed choices');
+          check(id.value.beastFormation===8&&id.value.beastRetreat==='below447'&&!id.value.beastCapture,'typed beast settings without starting capture');
           check(id.value.activityOrder.join()==='autoWar,autoEscort,battlefield,arena,autoCross,beast,fox','drag order saved independently');
           timedSaves++;
         }
@@ -91,8 +93,28 @@
       check(get('[data-escort]').textContent==='<b>剩余 0/3</b>'&&!get('[data-escort] b'),'game messages are plain text');
       check(!get('[name=autoEscort]').checked,'escort opt-in');
       get('[name=autoEscort]').click();
-      get('[name=escortFormation]').value='2';
-      get('[name=escortAfterFree]').value='coins';
+      function chooseTimed(name,index) {
+        const select=get('[name='+name+']');
+        select.scrollIntoView({block:'center'});
+        const mouse=new MouseEvent('mousedown',{button:0,bubbles:true,cancelable:true});
+        check(!select.dispatchEvent(mouse),'avoid separate native popup');
+        select.click();
+        const menu=get('.daily-overlay > #settingChoices');
+        check(menu?.children.length===select.options.length && menu.offsetHeight>0,'visible timed menu '+name);
+        const selected=getComputedStyle(menu.querySelector('[aria-selected="true"]'));
+        check(selected.color===getComputedStyle(menu).color && selected.boxShadow!=='none','selected choice keeps text contrast and a visible marker');
+        const option=menu.children[index];
+        option.scrollIntoView({block:'nearest'});
+        const rect=option.getBoundingClientRect();
+        const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+        check(getComputedStyle(menu).visibility==='visible' && getComputedStyle(option).visibility==='visible' &&
+          Number(getComputedStyle(menu).opacity)>0 && Number(getComputedStyle(option).opacity)>0 &&
+          option.contains(hit) && !option.disabled,'visible and clickable timed choice '+name);
+        option.click();
+        check(!get('#settingChoices') && select.selectedIndex===index && document.activeElement===select,'choose '+name);
+      }
+      chooseTimed('escortFormation',2);
+      chooseTimed('escortAfterFree',1);
       get('[data-activity=autoEscort]').open=false;
       get('[data-timed=autoWar]').click();
       check(get('[data-activity=autoWar]').open&&!get('[name=autoWar]').checked&&!get('[name=autoCross]').checked,'gvg opt-in');
@@ -101,6 +123,15 @@
       get('.daily-add-toggle').click();
       get('[data-timed=beast]').click();
       check(get('[data-activity=beast]').open&&get('.daily-shelf').hidden&&!saves,'jump without queue edits');
+      const formationSelect=get('[name=beastFormation]');
+      formationSelect.click();
+      check(get('#settingChoices'),'formation menu opens');
+      key(formationSelect,'Escape');
+      check(!get('#settingChoices') && get('.daily-overlay') && document.activeElement===formationSelect,'Escape dismisses the menu before the panel');
+      chooseTimed('beastFormation',8);
+      check(get('[data-activity=beast] [data-state]').textContent==='待保存','choice alone marks beast dirty');
+      chooseTimed('beastRetreat',1);
+      check(!timedSaves && !saves,'choices are only a draft');
       get('[name=battlefield]').click();
       check(get('[data-activity=battlefield] [data-state]').textContent==='待保存','staged settings labelled');
       check(get('.timed-overview').textContent.includes('已开启 1 项'),'draft must not alter saved status');
@@ -241,11 +272,19 @@
       }});
       await tick();
       check(get('.timed-only') && !get('.daily-monitor').getClientRects().length && get('[name=battlefield]').checked,'activities without daily');
+      check(get('.activity-view p[role=status]').textContent==='','loading status cleared');
+      get('[data-activity=beast] summary').click();
+      chooseTimed('beastFormation',1);
+      const retreat=get('[name=beastRetreat]');
+      key(retreat,'ArrowDown');
+      check(get('#settingChoices') && get('#settingChoices').contains(document.activeElement),'keyboard opens retreat menu');
+      key(document.activeElement,'Escape');
+      check(!get('#settingChoices') && document.activeElement===retreat && retreat.value==='damage','keyboard cancel keeps value');
       check(get('.activity-view').textContent.includes('待实服验证'),'fox test status');
       check(get('[data-activity=autoEscort] [data-state]').textContent==='今日已完成','completed escort takes precedence over an evening countdown');
       window.setInterval=realInterval;
       check(!document.querySelector('[data-round=native],[name=beastCount]'),'no recordings or manual quotas');
-      check(get('.activity-view p[role=status]').textContent==='','loading status cleared');
+      check(get('.activity-view p[role=status]').textContent==='限时设置尚未保存','unsaved timed choices are visible');
       blockRead=true;
       for(let i=0;i<15;i++)poll();
       check(!!finishRead,'poll delayed');

@@ -26,7 +26,7 @@ window.enableSettingChoices = function (dialog = null) {
 
   function open(select) {
     close();
-    if (select.disabled || !select.options.length) return;
+    if (select.matches(':disabled') || !select.options.length) return;
     owner = select;
     select.setAttribute('aria-expanded', 'true');
     select.setAttribute('aria-controls', menu.id);
@@ -41,10 +41,11 @@ window.enableSettingChoices = function (dialog = null) {
       button.textContent = option.label;
       button.disabled = option.disabled;
       button.onclick = () => {
-        const changed = !select.disabled && !option.disabled && !option.selected;
+        const changed = owner === select && !select.matches(':disabled') && !option.disabled && !option.selected;
         close(true);
         if (changed) {
           select.selectedIndex = option.index;
+          select.dispatchEvent(new Event('input', { bubbles: true }));
           select.dispatchEvent(new Event('change', { bubbles: true }));
         }
       };
@@ -75,7 +76,7 @@ window.enableSettingChoices = function (dialog = null) {
   for (const select of selects) {
     // The help button also lives in this label and would otherwise be its first control.
     const label = select.closest('label');
-    if (label) label.htmlFor = select.id;
+    if (label && select.id) label.htmlFor = select.id;
     select.setAttribute('aria-haspopup', 'listbox');
     select.setAttribute('aria-expanded', 'false');
     select.addEventListener('mousedown', event => {

@@ -78,6 +78,8 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
  shelf.append(...keys.map(k=>el('button',{type:'button',class:'daily-available','data-timed':k},events[k],
   el('span',{},k==='fox'?'手动启动':'设置'))));
  const rows={};
+ // Keep the choices above the scrolling list and the sticky save bar, inside the game window.
+ const dismissChoices=window.enableSettingChoices(root.closest('.daily-overlay'));
  for(const k of keys){
   const item=rows[k]=root.querySelector('[data-activity="'+k+'"]');
   shelf.querySelector('[data-timed="'+k+'"]').onclick=()=>{
@@ -240,13 +242,14 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
       !window.confirm('保存后该角色会在活动开放时自动进场，用完剩余攻击次数。切换标签可停止，当天不会自动重试。确认开启？')){
     inFlight=null;return;
    }
+   dismissChoices();
    fields.disabled=true;
   }
   try{
    const payload=save?{value,token:data.token}:null;
    const next=await invoke('timed-activities',id,payload);
    if(closed||inFlight!==request)return;
-   if(!save&&data&&data.token!==next.token){status.textContent='角色或配置已变化，请重新打开活动页';clearInterval(interval);overview.textContent='限时设置已变化，请重新打开';data=null;return;}
+   if(!save&&data&&data.token!==next.token){dismissChoices();status.textContent='角色或配置已变化，请重新打开活动页';clearInterval(interval);overview.textContent='限时设置已变化，请重新打开';data=null;return;}
    form.querySelector('[data-capture]').textContent=next.captureStatus||'';
    if(!data||save){
     dirty.clear();
@@ -285,5 +288,5 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
  let ticks=0;
  interval=setInterval(()=>{if(data)draw();if(onControl||++ticks%3===0)sync(false);},1000);
  sync(false);
- return {count:keys.length,dispose(){closed=true;clearInterval(interval);}};
+ return {count:keys.length,dismissChoices,dispose(){closed=true;dismissChoices();clearInterval(interval);}};
 };
