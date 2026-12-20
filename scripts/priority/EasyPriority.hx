@@ -191,18 +191,22 @@ import flash.system.ApplicationDomain;
   var target:DisplayObject=null;
   for(candidate in candidates){
    if(candidate==panel)continue;
-   var receiver=candidate;
+   var receiver:flash.display.InteractiveObject=untyped __as__(candidate,flash.display.InteractiveObject);
+   if(receiver!=null && !receiver.mouseEnabled)receiver=null;
    var cursor=candidate;
    var event:String=null;
    while(cursor!=null){
     if(!cursor.visible || cursor.alpha<=0 || (untyped __in__("enabled",cursor) && untyped cursor.enabled==false)){event=null;break;}
-    // A non-interactive close skin and its enclosing button are one control.
-    // Only promote the event to a button that captures child mouse input.
-    if(cursor!=candidate && cursor!=panel && !(untyped cursor.mouseChildren)){
-     var type:String=untyped __global__["flash.utils.getQualifiedClassName"](cursor);
-     if(type.split("::").pop()!="BaseButton" && !closeName(type) && !closeName(cursor.name))break;
-     receiver=cursor;
-     event=null;
+    // A skin may be a Shape or ignore mouse input. Its first interactive
+    // parent must itself be a button. Never fall back to a general panel.
+    if(cursor!=candidate && cursor!=panel){
+     var wrapper:DisplayObjectContainer=cast cursor;
+     if(!wrapper.mouseChildren || (receiver==null && wrapper.mouseEnabled)){
+      var type:String=untyped __global__["flash.utils.getQualifiedClassName"](wrapper);
+      if(!wrapper.mouseEnabled || (type.split("::").pop()!="BaseButton" && !closeName(type) && !closeName(wrapper.name)))break;
+      receiver=wrapper;
+      event=null;
+     }
     }
     if(event==null){
      if(cursor.hasEventListener("click"))event="click";
@@ -211,9 +215,7 @@ import flash.system.ApplicationDomain;
     if(cursor==panel)break;
     cursor=cursor.parent;
    }
-   if(cursor!=panel || event==null)continue;
-   var control:flash.display.InteractiveObject=untyped __as__(receiver,flash.display.InteractiveObject);
-   if(control==null || !control.mouseEnabled)continue;
+   if(cursor!=panel || event==null || receiver==null)continue;
    // Dispatch on the button, even if the panel handles the bubbling event.
    if(target!=null && target!=receiver)return null;
    target=receiver;

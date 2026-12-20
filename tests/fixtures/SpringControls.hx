@@ -30,19 +30,25 @@ class SpringControls {
   var hint=new TextField();
   hint.text="今日帮忙搓澡次数";
   skin.addChild(hint);
-  var wrapped=mode=="wrapper" || mode=="skin" || mode=="disabledWrapper";
+  var passive=mode=="passive" || mode=="shape" || mode=="disabledHost" || mode=="notButton";
+  var wrapped=mode=="wrapper" || mode=="skin" || mode=="disabledWrapper" || (passive && mode!="notButton");
   var close:Sprite=mode=="class"?new CommonCloseButtonUI():wrapped?new BaseButton():new TestButton();
   close.graphics.beginFill(0);
   close.graphics.drawRect(0,0,20,20);
   panel.addChild(close);
   if(mode=="named" || mode=="legacy")close.name="closeButton";
-  else if(mode!="class" && mode!="skin")panel.btnClose=close;
-  if(wrapped){
+  else if(mode!="class" && mode!="skin" && !passive)panel.btnClose=close;
+  if(mode=="shape"){
+   var face=new flash.display.Shape();
+   face.name="closeBtn";
+   close.addChild(face);
+  }else if(wrapped || passive){
    var face=new CommonCloseButtonUI();
    face.mouseEnabled=mode=="wrapper";
-   close.mouseChildren=false;
+   close.mouseChildren=passive;
    close.addChild(face);
   }
+  if(mode=="disabledHost")close.mouseEnabled=false;
   if(mode=="large")for(i in 0...2100)panel.addChild(new Sprite());
   if(mode=="hidden")close.visible=false;
   if(mode=="disabled" || mode=="disabledWrapper")untyped close.enabled=false;
@@ -76,9 +82,9 @@ class SpringControls {
 
  static function main(){
   var failures=[];
-  for(mode in ["named","legacy","class","property","press","bubble","aside","reverse","large","wrapper","skin","behind"])
+  for(mode in ["named","legacy","class","property","press","bubble","aside","reverse","large","wrapper","skin","behind","passive","shape"])
    if(!check(mode,true))failures.push(mode);
-  for(mode in ["covered","hidden","disabled","disabledWrapper","multiple","stale"])
+  for(mode in ["covered","hidden","disabled","disabledWrapper","disabledHost","notButton","multiple","stale"])
    if(!check(mode,false))failures.push(mode);
   var report=failures.length==0?"TEST OK":"TEST FAILED "+failures.join(",");
   var output=new TextField();
