@@ -71,7 +71,7 @@ class ActivityPriority {
    }
    if(scene==='unknown'||scene==='blocked'||(scene==='busy'&&owner.label==='押镖')){
     // Closing the spring and travelling home can each cost a loading frame.
-    if(++unsettled>=3)return false;
+    if(++unsettled>=3&&!clicked.has('spring'))return false;
     await this.sleep();
     continue;
    }

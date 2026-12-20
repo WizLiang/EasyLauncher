@@ -117,7 +117,7 @@ test('only confirm our own exit prompts and restore hosting after a verified ret
 });
 test('spring waits through transient loading and requires a confirmed village before dispatch',async()=>{
  const {priority,ui,log}=fixture();
- const path=['trust','stop','spring','spring','blocked','leave','leave','home','exit','busy','ready','village'];
+ const path=['trust','stop','spring','spring','blocked','leave','leave','home','exit','busy','busy','busy','ready','village'];
  ui.read=async()=>path.shift()||'village';
  ui.click=async name=>{log.push(name);return true;};
  assert.equal(await priority.run('押镖',()=>true,async()=>{
