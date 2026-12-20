@@ -763,6 +763,7 @@
 .daily-close { border:0; background:transparent; color:var(--sub); width:30px; height:30px; font-size:24px; border-radius:7px; cursor:pointer; }
 .daily-close:enabled:hover { background:var(--btnHover); color:var(--text); }
 .daily-automation .daily-close:enabled { color:var(--accent); }
+.daily-overlay #settingChoices [aria-selected="true"] { color:var(--text); font-weight:600; box-shadow:inset 3px 0 var(--accent); }
 .meow-quiz-page { width:580px; height:auto; }
 .meow-quiz-page .daily-feed { flex:1; min-height:66px; max-height:32vh; padding:0 24px 14px; overflow:auto; }
 .meow-quiz-page .daily-feed p { margin:0; padding:7px 0; border-bottom:1px solid var(--border); font-size:13px; }

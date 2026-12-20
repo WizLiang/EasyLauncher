@@ -101,6 +101,8 @@
         select.click();
         const menu=get('.daily-overlay > #settingChoices');
         check(menu?.children.length===select.options.length && menu.offsetHeight>0,'visible timed menu '+name);
+        const selected=getComputedStyle(menu.querySelector('[aria-selected="true"]'));
+        check(selected.color===getComputedStyle(menu).color && selected.boxShadow!=='none','selected choice keeps text contrast and a visible marker');
         const option=menu.children[index];
         option.scrollIntoView({block:'nearest'});
         const rect=option.getBoundingClientRect();
