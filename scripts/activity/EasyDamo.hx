@@ -216,7 +216,7 @@ import flash.geom.Point;
  }
 
  // One unusual contact should not shift the next strike by a whole frame.
- // Keep the original estimate until three measurements are available.
+ // Use the latest rounded contact until three measurements are available.
  static function estimateLead(samples:Array<Float>,frames:Float,current:Float):Float {
   if(!(frames>=0 && frames<=20)) return current;
   if(samples.length==3) samples.shift();
