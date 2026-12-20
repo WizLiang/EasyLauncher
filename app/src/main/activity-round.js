@@ -80,13 +80,13 @@ class ActivityRounds {
   if(!this.saved)this.saved=fs.existsSync(this.file)?JSON.parse(fs.readFileSync(this.file,'utf8')):{};
   return this.saved;
  }
- cancel(guest){
-  this.jobs.get(guest)?.cancel();
+ cancel(guest,reason){
+  this.jobs.get(guest)?.cancel(reason);
  }
  checkForeground(){
-  for(const job of this.jobs.values())if(!job.valid())job.cancel();
+  for(const job of this.jobs.values())if(!job.valid())job.cancel('角色、标签或窗口状态变化，操作已停止');
  }
- async run({guest,controller,binding,service,valid,action,kind,notify,reserve,retreat=false,onEntered}){
+ async run({guest,controller,binding,service,valid,action,kind,notify,reserve,retreat=false,onEntered,focused=()=>true,layoutRevision}){
   if(!['fox','beast'].includes(kind)||!['enter','leave','once','native','auto'].includes(action)||
     (action==='native'&&kind!=='fox'))throw Error('活动操作无效');
   if(this.jobs.has(guest)||service.state(guest).mode!=='idle')throw Error('请先停止当前录制或回放');
@@ -97,7 +97,7 @@ class ActivityRounds {
   let abort;
   const cancelled=new Promise((_,reject)=>{abort=reject;});
   let stopped=false;
-  const job={valid,cancel:()=>{stopped=true;abort(Error('操作已停止'));}};
+  const job={valid,cancel:(reason='已手动停止操作')=>{stopped=true;abort(Error(reason));}};
   this.jobs.set(guest,job);
   const check=()=>{
    if(stopped||this.jobs.get(guest)!==job||!valid()||now()-start>=limit)throw Error('活动已超时或页面状态已改变');
@@ -121,10 +121,24 @@ class ActivityRounds {
    if(action==='auto'){
     const {adapter,enterBoss,foxDelay}=require('./boss-entry');
     const {autoBattle}=require('./activity-battle');
-    const call=adapter(controller,kind,check);
+    const invoke=adapter(controller,kind,check);
+    const call=async action=>{
+     if(!focused()){
+      notify('等待游戏窗口回到前台，请在 10 秒内切回');
+      const end=now()+10000;
+      while(!focused()&&now()<end){await sleep(150);check();}
+      if(!focused())throw Error('游戏窗口不在前台，操作已停止');
+     }
+     return invoke(action);
+    };
     const preparation=kind==='fox'?foxDelay(Date.now()):0;
     if(preparation===null)return '九尾仅在北京时间周四 20:10–20:59 可启动';
-    const entry=await enterBoss({kind,call,now,sleep,notify,reserve,preparation});
+    const formation=kind==='beast'?binding.value?.beastFormation:0;
+    let enteredHere=false;
+    const entry=await enterBoss({kind,call:action=>{
+     if(action==='enter')enteredHere=true;
+     return call(action);
+    },now,sleep,notify,reserve,preparation,formation});
     if(entry.message)return entry.message;
     onEntered?.();
     if(kind==='fox'&&retreat!==true)return '已进入九尾。本轮仅进场，不会自动撤退或更改自动战斗';
@@ -143,11 +157,21 @@ class ActivityRounds {
      if(s.scene!==entry.scene)throw Error('未确认活动地图，已停止');
      return s;
     };
-    return autoBattle({kind,read:readBoss,check:stable,sleep,now,notify,
+    if(kind==='beast'){
+     const result=await require('./beast-controls').capture({scene:entry.scene,call,read:readBoss,notify,now,sleep,check,enteredHere,policy:binding.value?.beastRetreat});
+     if(result!==null)return result;
+    }
+    return autoBattle({kind,read:readBoss,check:stable,sleep,now,notify,layoutRevision,
      untilStart:()=>foxDelay(Date.now()),
      frame:()=>call('controls'),
+     pressControl(view,eventType){
+      stable();
+      if(!focused())throw Error('游戏窗口不在前台，未点击');
+      return invoke('press-'+view+'-'+eventType+':'+entry.scene);
+     },
      click(x,y,width,height){
       stable();
+      if(!focused())throw Error('游戏窗口不在前台，未点击');
       const px=Math.round(x*scale),py=Math.round(y*scale);
       if(px<0||py<0||px>=width*scale||py>=height*scale)throw Error('活动控件超出窗口');
       for(const type of ['mouseDown','mouseUp'])guest.sendInputEvent({type,x:px,y:py,button:'left',clickCount:1});
@@ -226,15 +250,19 @@ class ActivityRounds {
    notify('等待战斗，切出当前标签可停止');
    return oneRound({enter,leave,read,valid:()=>!stopped&&this.jobs.get(guest)===job&&valid(),now,sleep,replay});
   };
-  const stop=()=>job.cancel();
+  const stop=()=>job.cancel('游戏页面已关闭，操作已停止');
+  const navigate=(_event,_url,_inPlace,isMainFrame)=>{
+   if(kind==='beast'&&action==='auto'&&isMainFrame===false)return;
+   job.cancel('游戏页面正在跳转，操作已停止');
+  };
   guest.once('destroyed',stop);
-  guest.once('did-start-navigation',stop);
+  guest.on('did-start-navigation',navigate);
   try{
    return await Promise.race([task(),cancelled]);
   }finally{
    clearInterval(timer);
    guest.removeListener('destroyed',stop);
-   guest.removeListener('did-start-navigation',stop);
+   guest.removeListener('did-start-navigation',navigate);
    this.jobs.delete(guest);
    service.stop(guest);
   }

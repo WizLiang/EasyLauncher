@@ -84,6 +84,8 @@ function injectBridge(movie, payload = assets.read('visibility.abc')) {
   const fragments = optionalTag('fragments', 'fragment-details.abc');
   const skillScroll = optionalTag('skillTooltipScroll', 'skill-tooltip-scroll.abc');
   const sealed = optionalTag('sealedNinja', 'sealed-ninja.abc');
+  const treasure = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.treasure\0'),
+    Buffer.from(require('./treasure-adapter.json').abc,'base64')]));
   const team = optionalTag('teamDungeon', 'team-dungeon.abc');
   const quiz = optionalTag('ninjaQuiz', 'ninja-quiz.abc');
   const survival = optionalTag('survival', 'survival.abc');
@@ -98,7 +100,7 @@ function injectBridge(movie, payload = assets.read('visibility.abc')) {
   const awaken = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.awaken\0'), awakenBridge]));
   const breakAttrs = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.breakAttrs\0'), breakAttrsBridge]));
   const additions = hasVisibility ? [] :
-    [replay, escort, wanted, befall, ranked, shop, doubleArena, arena, survival, quiz, team, sealed, boss, gvg, fairy, festival, fragments, skillScroll, movement].filter(Boolean);
+    [replay, escort, wanted, befall, ranked, shop, doubleArena, arena, survival, quiz, team, treasure, sealed, boss, gvg, fairy, festival, fragments, skillScroll, movement].filter(Boolean);
   if (!hasPriority) additions.push(priority);
   if (!hasAwaken) additions.push(awaken);
   if (!hasBreakAttrs) additions.push(breakAttrs);

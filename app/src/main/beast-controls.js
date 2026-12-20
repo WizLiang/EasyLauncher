@@ -1,0 +1,89 @@
+'use strict';
+
+function damaged(text,policy){
+ const match=/^(\d{1,15})\/(\d{1,15})$/.exec(text);
+ if(!match)return false;
+ const hp=Number(match[1]),max=Number(match[2]);
+ return hp>0&&hp<max&&(policy==='damage'||(policy==='below447'&&hp<447*10**(String(max).length-3)));
+}
+
+// The native bridge re-resolves the control and checks the scene again at dispatch.
+async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false,policy='damage'}){
+ const inspect='inspect:'+scene;
+ let sample=await call(inspect);
+ for(let i=0;i<12&&['unknown','missing','no-timer','no-count'].includes(sample);i++){
+  await sleep(350);sample=await call(inspect);
+ }
+ const finish=async message=>{
+  if(!enteredHere)return message;
+  check();
+  return message+(await call('leave:'+scene)==='sent'?'，已请求退图':'，请手动退图');
+ };
+ if(sample==='map0')return finish('通灵兽剩余攻击次数为 0，未开战');
+ if(!/^native:map[12]:$/.test(sample)){
+  if(policy==='below447')throw Error('无法直读通灵兽血量，已停止');
+  if(sample==='portrait-dialog'||sample==='no-timer')throw Error('请确认通灵兽倒计时和游戏弹窗');
+  return null;
+ }
+ const initial=await read();
+ const state=async()=>{
+  check();
+  const s=await read();
+  if(s.scene!==scene||s.contextId!==initial.contextId)throw Error('通灵地图或角色已变化');
+  return s;
+ };
+ const send=async action=>{
+  check();
+  if(await call(action)!=='sent')throw Error('未确认通灵操作结果，已停止');
+ };
+ let left=Number(sample.slice(-2,-1));
+ while(left>0){
+  const before=await state();
+  if(before.battling||before.fighting||await call(inspect)!=='native:map'+left+':')
+   throw Error('头像或次数已变化，未开战');
+  notify('通灵兽剩余 '+left+' 次，直接点击头像');
+  await send('activate:'+scene+':map'+left);
+  const end=now()+90000;
+  let type,asked=false,confirmed=false,claimed=false,done=false;
+  while(now()<end){
+   await sleep(300);
+   const s=await state();
+   const view=await call(inspect);
+   if(s.battling!==s.fighting)continue;
+   if(s.battling){
+    if(claimed||!Number.isInteger(s.type)||s.type<=0||type!==undefined&&type!==s.type)
+     throw Error('通灵战斗类型已变化，已停止');
+    if(view==='native:confirm:'&&asked&&!confirmed){
+     await send('activate:'+scene+':confirm');
+     confirmed=true;
+     notify('已确认撤退，等待通灵兽奖励');
+    }else if(view.startsWith('native:fight:')&&!asked){
+     if(type===undefined){
+      type=s.type;
+      await send('auto:'+scene);
+      notify(policy==='damage'?'等待通灵兽掉血':'等待通灵兽血量达到撤退条件');
+     }
+     if(!damaged(view.slice(13),policy))continue;
+     const again=await state();
+     if(!again.battling||!again.fighting||again.type!==type)throw Error('战斗状态变化，未撤退');
+     const latest=await call(inspect);
+     if(!latest.startsWith('native:fight:')||!damaged(latest.slice(13),policy))continue;
+     await send('activate:'+scene+':fight');
+     asked=true;
+     notify('已点击撤退，等待确认框');
+    }
+   }else if(type!==undefined){
+    if(view==='native:reward:'&&!claimed){
+     await send('activate:'+scene+':reward');
+     claimed=true;
+    }else if(claimed&&view===(left===1?'map0':'native:map1:')){
+     done=true;break;
+    }
+   }
+  }
+  if(!done)throw Error(claimed?'奖励后剩余次数未确认，已停止':asked?'撤退或结算未确认，已停止':'通灵战斗或血量未确认，已停止');
+  left--;
+ }
+ return finish('已确认通灵兽奖励，剩余攻击次数为 0');
+}
+module.exports={capture,damaged};

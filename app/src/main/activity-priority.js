@@ -76,8 +76,9 @@ class ActivityPriority {
    if(scene==='ready'||scene==='village')return true;
    if(scene==='escort')return owner.label==='押镖'&&await this.ui.checkEscort?.(valid)==='ongoing'&&valid();
    // Transport can be disabled inside the event map. Only the matching
-   // manually started fox job can resume there, after a separate map read.
+   // activity can resume there, after a separate map read.
    if(scene==='busy'&&owner.label==='九尾'&&await this.ui.insideFox?.(valid))return valid();
+   if(scene==='busy'&&owner.label==='组织通灵兽'&&await this.ui.insideBeast?.(valid))return valid();
    if(['trust','spring','home','exit','leave','stop'].includes(scene)&&!clicked.has(scene)){
     const before={exit:'home',leave:'spring',stop:'trust'}[scene];
     if(before&&!clicked.has(before))return false;

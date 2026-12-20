@@ -135,6 +135,21 @@ test('control lookup rejects covered movies, invalid positions and unrelated fox
  response='foxOff2:1600:1200;700:310';
  const beast=adapter({readyContexts:new Set([1]),api},'beast',()=>{});
  assert.equal(await beast('controls'),'unknown');
+ response='portrait21-layout-ancestor';
+ assert.equal((await beast('controls')).reason,response);
+ response='portrait21-layout-untrusted';
+ assert.equal(await beast('controls'),'unknown');
+ response='direct-click-map2:1600:1200;700:310';
+ assert.equal((await beast('controls')).direct,'click');
+ response='direct-click-fight:1600:1200;700:310';
+ assert.equal((await beast('controls')).view,'fight');
+ assert.equal(await call('controls'),'unknown');
+ response='direct-mouseDown-map2:1600:1200;700:310';
+ assert.equal((await beast('controls')).direct,'mouseDown');
+ assert.equal(await call('controls'),'unknown');
+ covered=true;
+ assert.equal((await beast('controls')).reason,'page-covered');
+ covered=false;
  response='fox0';
  assert.equal((await call('controls')).view,'fox0');
  assert.equal(await beast('controls'),'unknown');
@@ -168,6 +183,10 @@ test('only Flash-verified points may clear an overlay, including in an outer fra
  assert.equal((await call('controls')).reason,'page-covered');
  response='covered';
  assert.equal((await call('controls')).reason,'covered');
+ for(const reason of ['portrait-blocked','portrait-empty']){
+  response=reason;
+  assert.equal((await call('controls')).reason,reason);
+ }
  response='fight:800:600;400:250;NaN:200';
  assert.equal(await call('controls'),'unknown');
 });

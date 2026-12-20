@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const {Gvg,windowAt}=require('../app/src/main/gvg');
 const {Activities,validate}=require('../app/src/main/timed-activities');
-const start=Date.parse('2026-12-12T11:00:00Z');
+const start=Date.parse('2026-12-12T19:30:00+08:00');
 
 function fixture(mode='both',history) {
   const events=[],logs=[],toasts=[];
@@ -29,10 +29,10 @@ function fixture(mode='both',history) {
   }
   return {events,c,g,step,logs,toasts};
 }
-test('Beijing 19–23 only, legacy reminder settings never enable auto-entry',()=>{
+test('Beijing 19:30–23:00 only, legacy reminder settings never enable auto-entry',()=>{
   assert.equal(windowAt(start-1).active,false);
   assert.equal(windowAt(start).active,true);
-  assert.equal(windowAt(start+14400000).active,false);
+  assert.equal(windowAt(start+12600000).active,false);
   const a=new Activities('',()=>false),c={fairyActivity:{stop(){}},updateFairyActivity(){}};
   const old=validate({...a.read('a'),war:'19:30'});
   assert.equal(old.autoWar,false);
@@ -212,15 +212,32 @@ test('saving GVG and capture together preserves reservations and separates callb
   assert.equal(gvg.stopped,true);
 });
 
+test('ordinary war waits until 19:30 and combined mode refreshes a pending cross query',async()=>{
+  const normal=fixture('war'),combined=fixture('both');
+  let now=start-1;
+  normal.g.clock.now=combined.g.clock.now=()=>now;
+  await normal.step();
+  await combined.step('pending');
+  now=start;
+  await normal.step('pending');
+  await combined.step('pending');
+  assert.equal(normal.events[0].kind,'war');
+  assert.deepEqual(combined.events.map(e=>[e.action,e.kind]),[['query','cross'],['query','both']]);
+});
+
 test('ordinary war only on Beijing Wednesdays and Saturdays, cross mode stays independent',()=>{
   const sunday=Date.parse('2026-12-13T19:00:00+08:00');
   for(let i=0;i<7;i++){
     const t=sunday+i*86400000,war=i===3||i===6;
     assert.equal(windowAt(t-1).active,false);
-    assert.equal(windowAt(t).active,war);
+    assert.equal(windowAt(t).active,false);
+    assert.equal(windowAt(t+1799999).active,false);
+    assert.equal(windowAt(t+1800000).active,war);
     assert.equal(windowAt(t+14399999).active,war);
     assert.equal(windowAt(t+14400000).active,false);
-    assert.equal(windowAt(t,'both').mode,war?'both':'cross');
+    assert.equal(windowAt(t,'both').mode,'cross');
+    assert.equal(windowAt(t+1799999,'both').mode,'cross');
+    assert.equal(windowAt(t+1800000,'both').mode,war?'both':'cross');
     assert.equal(windowAt(t,'cross').active,true);
   }
 });

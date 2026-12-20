@@ -3,8 +3,10 @@
 const controlReasons=new Map([
  ['no-fox-count','未读到九尾剩余次数'],['no-auto','未找到九尾自动战斗标签'],
  ['auto-unknown','未确认九尾自动战斗勾选状态'],['auto-dialog','九尾自动战斗上有弹窗'],
- ['retreat-dialog','九尾撤退按钮上有游戏弹窗，请手动核对战斗状态'],
+ ['retreat-dialog','撤退按钮上有游戏弹窗，请手动核对战斗状态'],
  ['portrait-dialog','通灵兽头像上有游戏弹窗，请关闭后重试'],
+ ['portrait-blocked','旧桥接报告头像区域由其他控件接收'],
+ ['portrait-empty','已找到头像，但没有找到能接收点击的位置'],
  ['no-retreat','已进入战斗，未识别到撤退按钮'],['no-confirm','已看到撤退提示，未找到确认按钮'],
  ['no-label','未找到剩余攻击次数文字'],['no-count','未读到剩余次数数字'],['no-timer','未找到副本倒计时'],
  ['no-title','未确认通灵兽名称'],['no-portrait','未找到可点击的通灵兽头像'],['hud-multiple','面板上出现多个候选控件'],
@@ -13,20 +15,43 @@ const controlReasons=new Map([
  ['frame','无法确认游戏内页位置'],['control-error','读取游戏控件失败']
 ]);
 
-async function autoBattle({kind,read,frame,check,click,notify,sleep,now,untilStart=()=>0}){
+for(const [mode,label] of [['named','名称'],['layout','布局']]){
+ for(const [code,reason] of Object.entries({layer:'控件分层',listener:'头像没有点击监听',label:'次数文字接收点击',
+  scene:'场景层接收点击',button:'其他按钮接收点击',ancestor:'上层控件监听点击',parent:'父容器接收点击'})){
+  controlReasons.set('portrait21-'+mode+'-'+code,'通灵桥接21，按'+label+'定位头像，'+reason);
+ }
+}
+
+async function autoBattle({kind,read,frame,check,click,pressControl,notify,sleep,now,untilStart=()=>0,layoutRevision=()=>0}){
  if(!['beast','fox'].includes(kind))throw Error('活动无效');
+ let revision=layoutRevision();
  const initial=await read();
  const beast=kind==='beast';
  const matches=(s,battle)=>s.contextId===initial.contextId&&s.scene===initial.scene&&
   s.battling===battle&&s.fighting===battle;
  let type,target;
  function failed(fallback){
-  throw Error((controlReasons.get(target?.reason)||fallback)+'，已重试 2 次，已停止');
+  const prefix=target?.reason==='retreat-dialog'?(beast?'通灵兽':'九尾'):'';
+  throw Error(prefix+(controlReasons.get(target?.reason)||fallback)+'，已重试 2 次，已停止');
  }
  // Retry observations only. Every new sample must still belong to this battle.
+ let awaitingFight=false,battleSince,lastNotice;
+ async function settleLayout(){
+  if(revision===layoutRevision())return;
+  notify('窗口尺寸已变化，正在重新定位活动控件');
+  const end=now()+5000;
+  do{
+   check();
+   if(now()>=end)throw Error('窗口尺寸持续变化，未点击');
+   revision=layoutRevision();
+   await sleep(350);
+   check();
+  }while(revision!==layoutRevision());
+ }
  async function observe(required){
   for(let attempt=0;attempt<=2;attempt++){
    if(attempt)await sleep(400);
+   await settleLayout();
    check();
    const s=await read();
    if(s.contextId!==initial.contextId||s.scene!==initial.scene)throw Error('活动地图已变化，已停止');
@@ -34,7 +59,18 @@ async function autoBattle({kind,read,frame,check,click,notify,sleep,now,untilSta
    if(required&&!matches(s,required==='fight'||required==='confirm'))throw Error('战斗状态变化，未点击');
    target=await frame();
    check();
+   if(revision!==layoutRevision())continue;
    const view=target?.view||'unknown';
+   if(beast && awaitingFight){
+    const fighting=matches(s,true);
+    if(fighting)battleSince=battleSince??now();
+    else battleSince=undefined;
+    const message=fighting?(view==='fight'?'已进入战斗，已定位撤退按钮':
+     '已进入战斗，'+(controlReasons.get(target?.reason)||'等待撤退按钮加载')):
+     (s.battling||s.fighting||view==='fight'?'战斗状态正在同步':'');
+    if(message && message!==lastNotice)notify(message);
+    lastNotice=message;
+   }
    if(required&&view==='unknown')continue;
    if(required&&view!==required)throw Error('画面已变化，未点击');
    const battle=view==='fight'||view==='confirm';
@@ -57,7 +93,7 @@ async function autoBattle({kind,read,frame,check,click,notify,sleep,now,untilSta
    if(now()>latest)break;
    if(expected.includes('fight')&&view==='fight')started=true;
    if(view!==previous){previous=view;since=now();}
-   if(expected.includes(view)&&now()-since>=hold)return view;
+   if(expected.includes(view)&&now()-(battleSince??since)>=hold)return view;
    // Give a late first sighting its full stability interval, including the 3s battle hold.
    if(now()>=end&&!expected.includes(view)){
     if(retries===2)break;
@@ -68,23 +104,45 @@ async function autoBattle({kind,read,frame,check,click,notify,sleep,now,untilSta
   const stage={fight:'开战或撤退按钮',confirm:'撤退提示',reward:'通灵兽奖励'};
   failed('无法确认'+(stage[expected[0]]||(beast?'剩余攻击次数':'九尾自动战斗或剩余次数')));
  }
- async function press(view){
+ // Only retry the preflight. Once input is sent there is no resize retry.
+ async function press(view,retries=2){
+  const sampled=revision;
+  async function relocate(){
+   if(!retries)throw Error('窗口尺寸持续变化，未点击');
+   if(await observe(view)!==view)throw Error('画面已变化，未点击');
+   return press(view,retries-1);
+  }
   const previous=target;
   for(let i=0;i<2;i++){
    if(await observe(view)!==view)throw Error('画面已变化，未点击');
-   if(['x','y','width','height'].some(k=>target[k]!==previous[k]))throw Error('活动控件位置已变化，未点击');
+   if(sampled!==revision)return relocate();
+   if(['x','y','width','height','direct'].some(k=>target[k]!==previous[k]))throw Error('活动控件位置已变化，未点击');
   }
   // frame() crosses the Flash boundary. The fight can finish during its last sample.
   const current=await read();
   const battle=view==='fight'||view==='confirm';
   if(!matches(current,battle)||(battle&&current.type!==type))throw Error('战斗状态变化，未点击');
+  if(sampled!==layoutRevision())return relocate();
   const {x,y,width,height}=target;
   if(![x,y,width,height].every(Number.isFinite)||x<=0||y<=0||x>=width||y>=height)throw Error('活动控件位置无效，未点击');
   check();
+  if(target.direct){
+   if(!beast||!/^(map[12]|fight)$/.test(view)||!pressControl||!['click','mouseDown'].includes(target.direct))
+    throw Error('控件事件无效，未点击');
+   const label=view==='fight'?'撤退按钮':'头像';
+   notify('准备向'+label+'发送'+(target.direct==='click'?'点击':'鼠标按下')+'事件');
+   if(await pressControl(view,target.direct)!=='sent')
+    throw Error('未确认'+label+'点击结果，请检查战斗状态');
+   return;
+  }
   click(x,y,width,height);
  }
  async function retreat(){
+  awaitingFight=true;
   await waitFor(['fight'],45000,3000);
+  awaitingFight=false;
+  battleSince=undefined;
+  lastNotice=undefined;
   notify('已检测到持续战斗 3 秒，正在核对撤退提示');
   await press('fight');
   await waitFor(['confirm'],5500);

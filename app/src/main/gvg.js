@@ -14,8 +14,9 @@ function windowAt(now,mode='war') {
   const day = Math.floor((now+28800000)/86400000);
   const start = day*86400000+11*3600000;
   const weekday=new Date(now+28800000).getUTCDay();
-  const warDay=weekday===3||weekday===6;
-  return {day,mode:warDay?mode:'cross',active:(warDay||mode!=='war')&&now>=start && now<start+14400000};
+  // Cross-server opens at 19:00 Beijing time, ordinary war at 19:30.
+  const warOpen=(weekday===3||weekday===6) && now>=start+30*60000;
+  return {day,mode:warOpen?mode:'cross',active:(warOpen||mode!=='war')&&now>=start && now<start+14400000};
 }
 
 class Gvg {
@@ -69,7 +70,7 @@ class Gvg {
     if(this.stopped)return;
     if(!w.active || !c.hasAuthenticatedPlayer() || c.readyContexts.size!==1) {
       this.request=null;
-      this.message=w.active?'等待角色就绪':this.mode==='war'?'等待周三、周六北京时间 19:00':'等待北京时间 19:00';
+      this.message=w.active?'等待角色就绪':this.mode==='war'?'等待周三、周六北京时间 19:30':'等待北京时间 19:00';
       this.schedule(w.active?10000:30000);
       return;
     }
@@ -93,8 +94,8 @@ class Gvg {
       this.request=null;
     }
     const now=this.clock.now();
-    const poll=this.request?.contextId===contextId && now-this.request.at<9000;
-    if(!poll && !this.attempt)this.request={contextId,at:now,id:randomBytes(12).toString('hex')};
+    const poll=this.request?.contextId===contextId && this.request.mode===w.mode && now-this.request.at<9000;
+    if(!poll && !this.attempt)this.request={contextId,mode:w.mode,at:now,id:randomBytes(12).toString('hex')};
     const call=async(action,mode,id)=>{
       const args=[action,id,mode].map(v=>JSON.stringify(v)).join(',');
       const response=await c.api.sendCommand('Runtime.evaluate',{

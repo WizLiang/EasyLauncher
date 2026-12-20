@@ -158,6 +158,8 @@ class PlayerVisibility {
     const dailyLog = type => message => { log(message); if (this.dailyQueue) this.dailyQueue.record(type,message); };
     this.sealedNinja = new SealedNinja(this.api, () => [...this.readyContexts], dailyLog('sealed-ninja'));
     this.teamDungeon = new TeamDungeon(this.api, () => [...this.readyContexts], dailyLog('team-dungeon'));
+    const {Treasure}=require('./treasure');
+    this.treasure=new Treasure(this.api,()=>[...this.readyContexts],dailyLog('treasure'));
     this.abundance = new Abundance(this.api, () => [...this.readyContexts], dailyLog('abundance'));
     this.ninjaQuiz = new NinjaQuiz(this.api, () => [...this.readyContexts], dailyLog('ninja-quiz'));
     this.survival = new Survival(this.api, () => [...this.readyContexts], dailyLog('survival'));
@@ -169,7 +171,7 @@ class PlayerVisibility {
     this.wanted = new Wanted(this.api, () => [...this.readyContexts], dailyLog('wanted'));
     this.trusteeship = new (require('./trusteeship').Trusteeship)(this.api, () => [...this.readyContexts], log);
     this.meowQuiz = new MeowQuiz(this.api, () => [...this.readyContexts], options.meowQuizChanged, options.meowQuizRecord, options.meowQuizBank);
-    this.dailyQueue = new DailyQueue({sealedNinja:this.sealedNinja,teamDungeon:this.teamDungeon,abundance:this.abundance,ninjaQuiz:this.ninjaQuiz,survival:this.survival,rankedBattle:this.rankedBattle,befall:this.befall,wanted:this.wanted,weekendPursuit:this.weekendPursuit,escort:this.escort,arena:this.arena,trusteeship:this.trusteeship});
+    this.dailyQueue = new DailyQueue({sealedNinja:this.sealedNinja,teamDungeon:this.teamDungeon,treasure:this.treasure,abundance:this.abundance,ninjaQuiz:this.ninjaQuiz,survival:this.survival,rankedBattle:this.rankedBattle,befall:this.befall,wanted:this.wanted,weekendPursuit:this.weekendPursuit,escort:this.escort,arena:this.arena,trusteeship:this.trusteeship});
     this.fairyActivity = new FairyActivity(this.api, () => [...this.readyContexts], log);
     this.fairyActivityEnabled = options.fairyActivityEnabled || (() => false);
     this.onlineGiftsEnabled = options.onlineGiftsEnabled || (() => false);
@@ -208,7 +210,7 @@ class PlayerVisibility {
         this.readyContexts.delete(params.executionContextId);
         this.featureContexts.delete(params.executionContextId);
         if (this.shopContext === params.executionContextId) this.resetShopWatch();
-        if (!this.readyContexts.size) { this.loginConfirmed = false; this.onlineGifts.stop(); this.festivalGifts.stop(); this.fairyActivity.stop(); this.dailyQueue.stop('游戏页面已变化，任务队列已停止'); this.meowQuiz.stop('游戏页面已变化，喵问答已停止'); this.sealedNinja.stop(); this.teamDungeon.stop(); this.abundance.stop(); this.ninjaQuiz.stop(); this.survival.stop(); this.rankedBattle.stop(); this.arena.stop(); this.befall.stop(); this.wanted.stop(); this.escort.stop(); }
+        if (!this.readyContexts.size) { this.loginConfirmed = false; this.onlineGifts.stop(); this.festivalGifts.stop(); this.fairyActivity.stop(); this.dailyQueue.stop('游戏页面已变化，任务队列已停止'); this.meowQuiz.stop('游戏页面已变化，喵问答已停止'); this.sealedNinja.stop(); this.teamDungeon.stop(); this.treasure.stop(); this.abundance.stop(); this.ninjaQuiz.stop(); this.survival.stop(); this.rankedBattle.stop(); this.arena.stop(); this.befall.stop(); this.wanted.stop(); this.escort.stop(); }
         this.revision++; this.startPolling();
       }
       if (method === 'Runtime.executionContextsCleared') {
@@ -216,7 +218,7 @@ class PlayerVisibility {
         this.featureContexts.clear();
         this.resetShopWatch();
         this.festivalGifts.stop();
-        this.onlineGifts.stop(); this.fairyActivity.stop(); this.dailyQueue.stop('游戏页面已变化，任务队列已停止'); this.meowQuiz.stop('游戏页面已变化，喵问答已停止'); this.sealedNinja.stop(); this.teamDungeon.stop(); this.abundance.stop(); this.ninjaQuiz.stop(); this.survival.stop(); this.rankedBattle.stop(); this.arena.stop(); this.befall.stop(); this.wanted.stop(); this.escort.stop();
+        this.onlineGifts.stop(); this.fairyActivity.stop(); this.dailyQueue.stop('游戏页面已变化，任务队列已停止'); this.meowQuiz.stop('游戏页面已变化，喵问答已停止'); this.sealedNinja.stop(); this.teamDungeon.stop(); this.treasure.stop(); this.abundance.stop(); this.ninjaQuiz.stop(); this.survival.stop(); this.rankedBattle.stop(); this.arena.stop(); this.befall.stop(); this.wanted.stop(); this.escort.stop();
         this.potionContexts.clear();
         this.potionGameContexts.clear();
         this.merchantContexts.clear();
@@ -462,7 +464,7 @@ class PlayerVisibility {
     stop(this.dailyQueue, '角色状态已重置，任务队列已停止');
     stop(this.meowQuiz, '角色状态已重置，喵问答已停止');
     for (const activity of [this.onlineGifts, this.festivalGifts, this.fairyActivity, this.sealedNinja,
-      this.teamDungeon, this.abundance, this.ninjaQuiz, this.survival, this.rankedBattle, this.arena,
+      this.teamDungeon, this.treasure, this.abundance, this.ninjaQuiz, this.survival, this.rankedBattle, this.arena,
       this.befall, this.wanted, this.escort, this.weekendPursuit, this.trusteeship]) {
       stop(activity);
     }
@@ -611,7 +613,7 @@ class PlayerVisibility {
     if (this.stopped) return;
     if(this.battleReplays)this.battleReplays.stop();
     this.festivalGifts.stop();
-    this.stopped = true; this.onlineGifts.stop(); this.fairyActivity.stop(); this.dailyQueue.stop('游戏页面已变化，任务队列已停止'); this.meowQuiz.stop('游戏页面已变化，喵问答已停止'); this.sealedNinja.stop(); this.teamDungeon.stop(); this.abundance.stop(); this.ninjaQuiz.stop(); this.survival.stop(); this.rankedBattle.stop(); this.arena.stop(); this.befall.stop(); this.wanted.stop(); this.escort.stop(); clearTimeout(this.timer); this.timer = null; this.contexts.clear(); this.readyContexts.clear();
+    this.stopped = true; this.onlineGifts.stop(); this.fairyActivity.stop(); this.dailyQueue.stop('游戏页面已变化，任务队列已停止'); this.meowQuiz.stop('游戏页面已变化，喵问答已停止'); this.sealedNinja.stop(); this.teamDungeon.stop(); this.treasure.stop(); this.abundance.stop(); this.ninjaQuiz.stop(); this.survival.stop(); this.rankedBattle.stop(); this.arena.stop(); this.befall.stop(); this.wanted.stop(); this.escort.stop(); clearTimeout(this.timer); this.timer = null; this.contexts.clear(); this.readyContexts.clear();
     this.merchantContexts.clear();
     this.resetMerchantPreference();
     this.featureContexts.clear();
