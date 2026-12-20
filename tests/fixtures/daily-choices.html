@@ -101,7 +101,14 @@
         select.click();
         const menu=get('.daily-overlay > #settingChoices');
         check(menu?.children.length===select.options.length && menu.offsetHeight>0,'visible timed menu '+name);
-        menu.children[index].click();
+        const option=menu.children[index];
+        option.scrollIntoView({block:'nearest'});
+        const rect=option.getBoundingClientRect();
+        const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+        check(getComputedStyle(menu).visibility==='visible' && getComputedStyle(option).visibility==='visible' &&
+          Number(getComputedStyle(menu).opacity)>0 && Number(getComputedStyle(option).opacity)>0 &&
+          option.contains(hit) && !option.disabled,'visible and clickable timed choice '+name);
+        option.click();
         check(!get('#settingChoices') && select.selectedIndex===index && document.activeElement===select,'choose '+name);
       }
       chooseTimed('escortFormation',2);
@@ -116,7 +123,9 @@
       check(get('[data-activity=beast]').open&&get('.daily-shelf').hidden&&!saves,'jump without queue edits');
       const formationSelect=get('[name=beastFormation]');
       formationSelect.click();
-      check(get('#settingChoices') && panel.dismiss() && !get('#settingChoices') && document.activeElement===formationSelect,'Escape dismisses the menu before the panel');
+      check(get('#settingChoices'),'formation menu opens');
+      key(formationSelect,'Escape');
+      check(!get('#settingChoices') && get('.daily-overlay') && document.activeElement===formationSelect,'Escape dismisses the menu before the panel');
       chooseTimed('beastFormation',8);
       check(get('[data-activity=beast] [data-state]').textContent==='待保存','choice alone marks beast dirty');
       chooseTimed('beastRetreat',1);
