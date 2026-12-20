@@ -256,6 +256,34 @@ test('a rejected challenge or explicit FAIL with no END releases the reservation
  }
 });
 
+test('restarting the same queue during a stopped battle skips just that patrol and keeps the late observer',async t=>{
+ const file=history(t);
+ const {queue,service,store,calls,notices}=await run(file,[null,true],{stopOnFight:true,other:true});
+ assert.equal(service.waitingResult,true);
+ assert.equal(store.sealedPatrols.has(role),true);
+ queue.start();
+ const epoch=queue.epoch;
+ for(let i=0;queue.active && i<4;i++)await queue.next(epoch);
+ assert.equal(queue.active,false);
+ assert.equal(queue.results[item.type],'incomplete');
+ assert.equal(queue.results[other.type],'success');
+ assert.equal(queue.report().error,0);
+ assert.equal(queue.report().retryable,0);
+ assert.deepEqual(notices,[queue.report().notice]);
+ assert.match(notices[0],/本轮跳过/);
+ assert.equal(calls.filter(action=>action==='fight').length,1);
+ assert.equal(calls.filter(action=>action==='start').length,1);
+ assert.equal(service.waitingResult,true);
+ const late={npc:service.pendingNpc,win:true,at:service.fightRequestedAt};
+ service.call=async action=>action==='observe'?{status:'ok',result:late}:{status:'ok'};
+ await service.observeStoppedBattle();
+ assert.equal(store.sealedPatrols.size,0);
+ assert.equal(service.waitingResult,false);
+ assert.equal(queue.report().sealedWins,1);
+ assert.match(queue.report().notice,/只补 1 场/);
+ assert.equal((await run(file,[true,true])).ended,1);
+});
+
 test('a stale context and embed do not block discovery or receive a replayed fight',async t=>{
  const result=await run(history(t),[true,true],{stale:true});
  assert.equal(result.ended,2);

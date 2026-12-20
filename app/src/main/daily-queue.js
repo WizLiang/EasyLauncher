@@ -7,7 +7,8 @@ const { COMPLETED: PURSUIT_COMPLETED, ALREADY_HOME: PURSUIT_ALREADY_HOME, CLOSED
 const { CLOSED: TEAM_DUNGEON_CLOSED, ROUNDS_DONE } = require('./team-dungeon');
 const { COMPLETED: RANKED_COMPLETED, CUSTOM_COMPLETED: RANKED_CUSTOM_COMPLETED } = require('./ranked-battle');
 const KEYS={'sealed-ninja':'sealedNinja','team-dungeon':'teamDungeon',treasure:'treasure',abundance:'abundance','ninja-quiz':'ninjaQuiz',survival:'survival','ranked-battle':'rankedBattle',befall:'befall',wanted:'wanted','weekend-pursuit':'weekendPursuit',escort:'escort','arena-ranked':'arena','arena-casual':'arena','arena-first-win':'arena','double-arena':'arena'};
-function incompleteNotice(count,byEnd,pending){
+function incompleteNotice(count,byEnd,pending,waiting){
+ if(waiting)return '封印忍者上场胜负待确认，本轮跳过此项，其他任务继续。';
  if(pending)return '封印忍者上次战斗未确认结束，今日暂停此项，其他任务继续。';
  return '封印忍者未完成，'+catalog.sealedProgressText(count,byEnd)+'。下次运行'+(count?'只补 1 场。':'会再次巡查。');
 }
@@ -47,7 +48,7 @@ class DailyQueue {
      counts.sealedWins=progress.wins;
      counts.sealedByEnd=progress.byEnd;
      if(item.enabled && this.results[item.type]==='incomplete' && progress.total<2)
-      counts.notice=incompleteNotice(progress.total,progress.byEnd,progress.pending);
+      counts.notice=incompleteNotice(progress.total,progress.byEnd,progress.pending,this.services.sealedNinja?.waitingResult);
     }catch{counts.unavailable=true;}
    }
    if(!item.enabled)continue;
@@ -234,6 +235,12 @@ class DailyQueue {
    return this.next(epoch);
   }
   this.didRun=true;
+  // A stopped patrol owns its observer until the old result arrives. Do not
+  // restart or detach it when the player starts a new daily queue.
+  if(type==='sealed-ninja' && service?.waitingResult){
+   this.incompletePatrol(epoch,'上场胜负待确认，本轮跳过此项',service.state());
+   return;
+  }
   this.results[type]='running';this.summary='正在运行：'+task.label;this.lastProgress='';this.add('开始：'+task.label,'running',type);
   try {
    service.finishedAt=undefined;
@@ -253,6 +260,12 @@ class DailyQueue {
   this.summary=ok?(this.results['sealed-ninja']==='incomplete'?'已进入游戏托管，封印忍者未完成':'队列已完成，已进入游戏托管'):'任务已结束，进入游戏托管失败';
   this.add(s.summary,ok?'success':'error');
  }
+ incompletePatrol(epoch,reason,state){
+  this.results['sealed-ninja']='incomplete';
+  this.add('封印忍者：'+reason,'incomplete','sealed-ninja');
+  this.schedule(()=>this.next(epoch),0);
+  this.onIncomplete?.(this.report().notice||incompleteNotice(state.completed,state.sealedByEnd));
+ }
  observe(epoch){
   if(!this.active || epoch!==this.epoch || !this.current)return;
   const type=this.current.type, service=this.services[KEYS[type]], state=service.state(), task=catalog.get(type);
@@ -266,10 +279,7 @@ class DailyQueue {
   }
   const reason=state.summary || '任务已停止';
   if(type==='sealed-ninja' && state.outcome==='incomplete' && [0,1].includes(state.completed)){
-   this.results[type]='incomplete';
-   this.add(task.label+'：'+reason,'incomplete',type);
-   this.schedule(()=>this.next(epoch),0);
-   this.onIncomplete?.(this.report().notice||incompleteNotice(state.completed,state.sealedByEnd));
+   this.incompletePatrol(epoch,reason,state);
    return;
   }
   const cleanupFailed=this.roundsRewarded(state) && reason!==ROUNDS_DONE;
