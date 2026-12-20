@@ -7,7 +7,7 @@ const {runEscort,escortWindow}=require('../app/src/main/timed-escort');
 const {COMPLETED}=require('../app/src/main/escort');
 const now=Date.parse('2026-12-20T13:00:00+08:00'),day=Math.floor(now/86400000);
 const end=escortWindow(now).end;
-function setup(t,settings={}){
+function setup(t,settings={},lastWrite=now){
  t.mock.method(Date,'now',()=>now);
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'el-escort-restart-'));
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -15,6 +15,7 @@ function setup(t,settings={}){
  const role={autoEscort:true,battlefield:false,arena:false,escortDay:day,escortAfterFree:'coins',
   stops:{day:'2026-12-20',escortUntil:end,capture:true},...settings};
  fs.writeFileSync(file,JSON.stringify({a:role,b:role}));
+ fs.utimesSync(file,new Date(lastWrite),new Date(lastWrite));
  const a=new Activities(file,()=>false);
  const log=[];
  const store={hasCompleted:()=>false,markCompleted(){}};
@@ -121,13 +122,28 @@ test('a saved re-enable schedules a fresh listener tick and a single priority of
 });
 test('an earlier manual stop cannot clear a reservation in a different escort window',t=>{
  const evening=Date.parse('2026-12-20T18:30:00+08:00');
- const {a,c,save,saved}=setup(t);
+ const {a,c,save,saved}=setup(t,{},evening);
  const request=a.state(c);
  Date.now.mock.mockImplementation(()=>evening);
  assert.equal(a.state(c).escort.canRestart,false);
  assert.throws(()=>a.state(c,{...request,restartEscort:end}),/变化/);
  save({autoEscort:false});save({autoEscort:true});
  assert.equal(saved().a.escortDay,day);
+});
+test('a legacy reservation saved in the stopped slot can be explicitly rechecked before the next start',async t=>{
+ const {a,c,save,run,log,saved}=setup(t,{},Date.parse('2026-12-20T13:08:00+08:00'));
+ const afternoon=Date.parse('2026-12-20T14:10:00+08:00');
+ Date.now.mock.mockImplementation(()=>afternoon);
+ const current=a.state(c);
+ assert.ok(current.escort.canRestart);
+ assert.equal(current.escort.active,false);
+ assert.equal(saved().a.stops.escortRunDay,undefined);
+ save({},{restartEscort:current.escort.end});
+ await run();
+ assert.deepEqual(log,[]);
+ Date.now.mock.mockImplementation(()=>afternoon+4*3600000);
+ await run();
+ assert.deepEqual(log,['query','scene','dispatch coins']);
 });
 test('a later window only rechecks a manually stopped dispatch after a fresh opt-in',async t=>{
  const {a,b,c,save,run,log,saved}=setup(t);

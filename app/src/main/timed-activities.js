@@ -30,8 +30,20 @@ class Activities{
  }
  read(key){
   if(!this.roles){
-   const data=fs.existsSync(this.file)?JSON.parse(fs.readFileSync(this.file,'utf8')):{};
+   const stat=fs.existsSync(this.file)?fs.statSync(this.file):null;
+   const data=stat?JSON.parse(fs.readFileSync(this.file,'utf8')):{};
    if(!data||typeof data!=='object'||Array.isArray(data))throw Error('活动设置损坏');
+   // Older versions saved the stop and reservation separately. A file last
+   // written during that same slot cannot contain a later window's dispatch.
+   if(stat){
+    const saved=escortWindow(stat.mtimeMs);
+    if(saved.active)for(const role of Object.values(data)){
+     const stops=role?.stops;
+     if(stops?.day===beijingDate(stat.mtimeMs) && stops.escortUntil===saved.end &&
+        stops.escortRunDay===undefined && role.escortDay===Math.floor((stat.mtimeMs+28800000)/86400000))
+      stops.escortRunDay=role.escortDay;
+    }
+   }
    this.roles=data;
   }
   const enabled=!!this.legacy();
@@ -152,7 +164,7 @@ class Activities{
   case '押镖':
    stops.escortUntil=owner.slot;
    // Only a stop of the dispatched run itself may re-arm it later today.
-   if(owner.escortStarted)stops.escortRunDay=role.escortDay;
+   if(owner.escortStarted)stops.escortRunDay=role?.escortDay;
    else delete stops.escortRunDay;
    break;
   case '仙界': stops.fairy=owner.slot;break;
