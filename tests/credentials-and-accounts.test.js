@@ -1721,14 +1721,15 @@ test('1.4.1 saved password is offered only to the original role on official pass
   const vm = require('vm');
   const source = fs.readFileSync(path.join(__dirname, '../app/src/renderer/game.js'), 'utf8');
   const code = source.slice(source.indexOf('function tryPendingInject('),source.indexOf('const recoveryBar=document'));
-  const start = vm.runInNewContext(code + '\ntryPendingInject', { URL, setInterval:() => 1 });
+  let tick;
+  const start = vm.runInNewContext(code + '\ntryPendingInject', { URL, setInterval:fn=>{tick=fn;return 1;},clearInterval:()=>{} });
   class Field {
     constructor(value) { this.offsetParent = {}; this.isConnected = true; this.current = value; }
     get value() { return this.current; }
     set value(v) { this.current = v; }
     dispatchEvent() {}
   }
-  function run({host=OFFICIAL,frame='https://ssl.ptlogin2.qq.com/',user='',password='',saved=account,allowed=true,hidden=false,changed=false}={}) {
+  function run({host=OFFICIAL,frame='https://ssl.ptlogin2.qq.com/',user='',password='',saved=account,allowed=true,hidden=false,changed=false,entry}={}) {
     const number = new Field(user), pass = new Field(password);
     if (hidden) pass.offsetParent = null;
     const login = {location:new URL(frame),frames:[],HTMLInputElement:Field,Event:class {},
@@ -1740,7 +1741,7 @@ test('1.4.1 saved password is offered only to the original role on official pass
       vm.runInNewContext(script,{window});
       return Promise.resolve();
     }};
-    start({_pendingAccount:saved,_officialOnly:true,_legacyPasswordFill:allowed,_webview:webview});
+    start({_pendingAccount:saved,_officialOnly:true,_legacyPasswordFill:allowed,_legacyEntry:entry,_webview:webview});
     return [calls,number.value,pass.value];
   }
   assert.deepEqual(run(),[1,qq,'DEMO_ONLY']);
@@ -1749,8 +1750,28 @@ test('1.4.1 saved password is offered only to the original role on official pass
     assert.deepEqual(run({host}),[0,'','']);
   assert.deepEqual(run({saved:{...account,qqPwd:''}}),[0,'','']);
   assert.deepEqual(run({allowed:false}),[0,'','']);
+  const entry='https://game.huoying.qq.com/main.html?zone_id=1';
+  assert.deepEqual(run({entry,host:entry}),[1,qq,'DEMO_ONLY']);
+  assert.deepEqual(run({entry,host:entry+'2'}),[0,'','']);
+  assert.deepEqual(run({frame:'https://login.qq.com:8443/'}),[1,'','']);
+  assert.deepEqual(run({user:qq}),[1,qq,'DEMO_ONLY']);
   assert.deepEqual(run({user:'other'}),[1,'other','']);
   assert.deepEqual(run({password:'typed'}),[1,'','typed']);
+  const waiting={_pendingAccount:account,_officialOnly:true,_legacyPasswordFill:true,
+    _webview:{getURL:()=>OFFICIAL,executeJavaScript:async()=>false}};
+  start(waiting);
+  const originalPassword=account.qqPwd;
+  account.qqPwd='';
+  waiting._webview.executeJavaScript=()=>assert.fail('cleared password must not be used');
+  for(let i=0;i<90;i++)tick();
+  account.qqPwd=originalPassword;
+  assert.equal(waiting._injectTimer,null);
+  assert.equal(waiting._pendingAccount,account);
+  waiting._webview.executeJavaScript=async()=>true;
+  start(waiting);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(waiting._pendingAccount,null);
+  assert.equal(waiting._injectTimer,null);
   for (const opts of [{hidden:true},{changed:true},{frame:'http://login.qq.com/'},{frame:'https://login.qq.com.invalid/'}])
     assert.deepEqual(run(opts),[1,'','']);
 });
