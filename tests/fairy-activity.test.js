@@ -58,6 +58,31 @@ function parseAction(expression) {
   return { kind: match[1], action: match[2], token: match[3] };
 }
 
+test('fairy activity never leaves on an ineligible, unrelated busy or cancelled spring read', async () => {
+  for (const reason of ['ineligible', 'battle', 'stop']) {
+    const clock = makeClock(Date.parse('2026-12-15T19:42:00+08:00'));
+    const state = makeState({phase:2, player:reason==='ineligible'?0:1, busy:true, auto:false});
+    const fairy = new FairyActivity({async sendCommand() {
+      return {result:{value:{status:'ok', state}}};
+    }}, () => [1], () => {}, clock);
+    let reads = 0, claims = 0;
+    fairy.priority = {
+      ui:{async read(){
+        reads++;
+        if (reason==='stop') fairy.stop();
+        return reason==='battle'?'busy':'spring';
+      }},
+      claim(){ claims++; },
+      finish(){}
+    };
+    fairy.start();
+    await fairy.tick();
+    assert.equal(reads, reason==='ineligible'?0:1);
+    assert.equal(claims, 0);
+    if (reason==='stop') assert.equal(clock.pending().length, 0);
+  }
+});
+
 test('decide re-enables auto across local signupEnd skew and phase-1 reconnect, while strictly enforcing signup cutoff', () => {
   const start = Date.parse('2026-12-15T19:30:00+08:00'); // Tuesday battlefield
   const win = activityWindow(start + 60000);

@@ -34,7 +34,7 @@ function readMovie(movie) {
 function injectBridge(movie, payload = assets.read('visibility.abc')) {
   const { body, signature } = readMovie(movie);
   const rectBytes = Math.ceil((5 + (body[0] >> 3) * 4) / 8);
-  let cursor = rectBytes + 4, insertAt = -1, as3 = false, ended = false, hasTreasure = false, hasVisibility = false, hasPriority = false, hasChat = false, hasCombatPower = false, hasAwaken = false, hasBreakAttrs = false;
+  let cursor = rectBytes + 4, insertAt = -1, as3 = false, ended = false, hasSealedResult = false, hasTreasure = false, hasVisibility = false, hasPriority = false, hasChat = false, hasCombatPower = false, hasAwaken = false, hasBreakAttrs = false;
   while (cursor + 2 <= body.length) {
     const start = cursor, header = body.readUInt16LE(cursor); cursor += 2;
     const code = header >> 6;
@@ -48,6 +48,7 @@ function injectBridge(movie, payload = assets.read('visibility.abc')) {
       const content = body.subarray(cursor + 4, cursor + size);
       if (content.indexOf(Buffer.from('EasyLauncher.priority\0')) === 0) hasPriority = true;
       if (content.includes(Buffer.from('EasyLauncher.visibility\0'))) hasVisibility = true;
+      if (content.includes(Buffer.from('EasyLauncher.sealedResult\0'))) hasSealedResult = true;
       if (content.includes(Buffer.from('EasyLauncher.treasure\0'))) hasTreasure = true;
       if (content.includes(Buffer.from('EasyLauncher.chatCollapse\0'))) hasChat = true;
       if (content.includes(Buffer.from('EasyLauncher.combatPower\0'))) hasCombatPower = true;
@@ -60,7 +61,7 @@ function injectBridge(movie, payload = assets.read('visibility.abc')) {
   }
   if (!ended || cursor !== body.length) throw new Error('Invalid SWF end');
   if (!as3 || insertAt < 0) throw new Error('Expected AS3 entry movie');
-  if (hasTreasure && hasVisibility && hasPriority && hasChat && hasCombatPower && hasAwaken && hasBreakAttrs) return movie;
+  if (hasSealedResult && hasTreasure && hasVisibility && hasPriority && hasChat && hasCombatPower && hasAwaken && hasBreakAttrs) return movie;
   // Eager ABC executes its fixed callback registration before the original game scripts.
   const abc = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.visibility\0'), payload]));
   function optionalTag(label, file) {
@@ -102,6 +103,8 @@ function injectBridge(movie, payload = assets.read('visibility.abc')) {
   const breakAttrs = tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.breakAttrs\0'), breakAttrsBridge]));
   const additions = hasVisibility ? [] :
     [replay, escort, wanted, befall, ranked, shop, doubleArena, arena, survival, quiz, team, sealed, boss, gvg, fairy, festival, fragments, skillScroll, movement].filter(Boolean);
+  if (!hasSealedResult) additions.push(tag(82, Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.sealedResult\0'),
+    Buffer.from(require('./sealed-adapter.json').abc, 'base64')])));
   if (!hasTreasure) additions.push(treasure);
   if (!hasPriority) additions.push(priority);
   if (!hasAwaken) additions.push(awaken);

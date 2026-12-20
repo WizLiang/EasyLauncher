@@ -2,14 +2,14 @@
 window.EasyDailyPanel=(()=>{
  const catalog=window.EasyDailyTasks;
  const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- const resultLabels={running:'运行中',success:'已完成',skipped:'已跳过',error:'已中止',stopped:'已停止'};
+ const resultLabels={running:'运行中',success:'已完成',incomplete:'未完成',skipped:'已跳过',error:'已中止',stopped:'已停止'};
  const timeFormat=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
  let currentPanel=null;
  function open({guestId,invoke,restoreFocus,activitiesOnly=false}){
   currentPanel?.close();
   const overlay=document.createElement('div');overlay.className='daily-overlay daily-automation';
   overlay.innerHTML=`<section class="daily-page" role="dialog" aria-modal="true" aria-labelledby="dailyTitle">
-   <header class="daily-header"><div><h2 id="dailyTitle">自动日常</h2><p>日常按配置执行，限时活动由当前角色的所有配置共用。</p></div><button type="button" class="daily-close" aria-label="关闭自动日常">×</button></header>
+   <header class="daily-header"><div><h2 id="dailyTitle">自动日常</h2><p>切换日常配置不会改变当前角色的限时活动设置。</p></div><button type="button" class="daily-close" aria-label="关闭面板">×</button></header>
    <div class="daily-workspace">
     <section class="daily-plan" aria-label="我的任务">
      <div class="daily-configurations">
@@ -33,7 +33,7 @@ window.EasyDailyPanel=(()=>{
       <section class="queue-section">
        <h4 class="task-heading">日常任务 <span class="queue-count"></span><small>点击「开始运行」按顺序执行</small></h4>
        <div class="queue-options">
-     <label class="daily-trust-option" title="仅统计本机队列成功完成的相同任务和选项，按角色记录，北京时间零点重置。按奖励次数的组队副本会重新核对友情资格。全部跳过时仍按下方托管开关执行。"><input type="checkbox" class="daily-skip"> 跳过今日已完成的任务</label>
+     <label class="daily-trust-option" title="按角色记录本机完成进度，每天北京时间 05:00 重置。封印忍者跨配置共用当天进度。按奖励次数的组队副本会重新核对友情资格。全部跳过时仍按下方托管开关执行。"><input type="checkbox" class="daily-skip"> 跳过今日已完成的任务</label>
      <label class="daily-trust-option" title="普通运行即使全跳过也会进入托管，仅重试失败任务时除外。使用游戏内已配置的托管项目，当日首次托管可能消耗1张已有托管卡，不自动购买。"><input type="checkbox" class="daily-trust"> 完成后进入游戏托管</label>
        </div>
        <div class="daily-list"></div>
@@ -45,15 +45,15 @@ window.EasyDailyPanel=(()=>{
     <aside class="daily-monitor" aria-label="运行监控">
      <div class="daily-run-controls"><p class="daily-run-status" role="status">正在读取队列…</p><div class="daily-run-buttons"><button type="button" class="daily-run" disabled>▷ 开始运行</button><button type="button" class="daily-stop" disabled>停止</button></div></div>
      <div class="daily-report" style="padding:10px 16px;font-size:13px;line-height:1.7;border-bottom:1px solid var(--border)">
-      <div title="按当前配置勾选的相同任务与选项统计本机今日记录。按奖励次数的组队副本不计入今日进度。"></div>
-      <div></div><button type="button" class="daily-retry" hidden>仅重试失败任务</button>
+      <div title="封印忍者按当前角色的今日进度统计，其他任务按相同选项统计。按奖励次数的组队副本不计入今日进度。"></div>
+      <div></div><div class="daily-incomplete" role="status" hidden></div><button type="button" class="daily-retry" hidden>仅重试失败任务</button>
      </div>
      <button type="button" class="timed-overview">查看限时活动 →</button>
      <div class="daily-feed-heading"><h3>运行动态</h3><button type="button" class="daily-clear">清空</button></div>
      <div class="daily-feed" role="log" aria-live="polite" aria-label="运行动态"></div>
     </aside>
    </div>
-   <footer class="daily-footer">关闭面板不会停止日常。限时活动单独保存，自动项目到点触发，无需开始运行，不计入今日进度。</footer>
+   <footer class="daily-footer">关闭面板不会停止日常。限时活动单独保存，不计入今日进度。请选中角色标签，保持游戏窗口可见且不最小化。</footer>
   </section>`;
   const query=s=>overlay.querySelector(s),list=query('.daily-list'),shelf=query('.daily-shelf');
   const shelfCards=query('.daily-shelf-cards'),error=query('.daily-error'),feed=query('.daily-feed');
@@ -81,8 +81,11 @@ window.EasyDailyPanel=(()=>{
    report.hidden=!counts;
    if(counts){
     report.children[0].textContent=counts.unavailable?'今日完成记录暂不可用，请核对后运行':'今日已完成 '+counts.today+' / '+counts.tracked+(counts.tracked<counts.total?'（按奖励组队另计）':'');
-    report.children[1].textContent='本轮完成 '+counts.success+' · 已做跳过 '+counts.already+' · 条件跳过 '+counts.skipped+
+    report.children[1].textContent='本轮完成 '+counts.success+(counts.incomplete?' · 未完成 '+counts.incomplete:'')+' · 已做跳过 '+counts.already+' · 条件跳过 '+counts.skipped+
       ' · 失败 '+counts.error+' · 停止 '+counts.stopped+' · 待执行 '+counts.waiting+' · 运行中 '+counts.running;
+    const notice=query('.daily-incomplete');
+    notice.hidden=!counts.notice;
+    if(notice.textContent!==(counts.notice||''))notice.textContent=counts.notice||'';
     query('.daily-retry').hidden=!canEdit || !counts.retryable;
    }
    const timed=state?.timed;
@@ -104,7 +107,7 @@ window.EasyDailyPanel=(()=>{
     }
    }
    query('.daily-run-status').textContent=summary;
-   const nextKey=JSON.stringify([items,state?.results,state?.current,disabled,[...expanded]]);
+   const nextKey=JSON.stringify([items,state?.results,state?.current,counts?.sealedWins,counts?.sealedByEnd,disabled,[...expanded]]);
    if(queueKey!==nextKey){queueKey=nextKey;renderQueue(items,disabled);}
    renderFeed();
   }
@@ -171,6 +174,9 @@ window.EasyDailyPanel=(()=>{
      ${opened?`<div class="daily-configuration">${fields || '<p>无需额外配置，使用当前编队。可点击右侧 ⓘ 查看巡查路线和任务说明。</p>'}${roundsHint}</div>`:''}
     </article>`;
    }).join('');
+   const wins=state.report?.sealedWins,byEnd=state.report?.sealedByEnd||0;
+   const sealed=list.querySelector('[data-expand="sealed-ninja"] .daily-item-summary');
+   if(sealed && [0,1,2].includes(wins))sealed.append(' · '+catalog.sealedProgressText(wins+byEnd,byEnd));
    if(focus)list.querySelector(`[data-focus="${focus}"]`)?.focus({preventScroll:true});
   }
   function renderFeed(){
@@ -472,6 +478,7 @@ window.EasyDailyPanel=(()=>{
   }
   query('.daily-close').onclick=close;overlay.addEventListener('click',event=>{if(event.target===overlay)close();});
   function dismiss(){
+   if(activity.dismissChoices(true))return true;
    const openChoice=list.querySelector('.daily-choice[open]');
    if(info)info.querySelector('button').click();
    else if(openChoice)closeChoice(openChoice);
@@ -509,7 +516,7 @@ window.EasyDailyPanel=(()=>{
    query('.daily-run').hidden=true;
    query('.task-scroll').insertBefore(controls,query('.activity-view'));
    query('#dailyTitle').textContent='限时活动';
-   query('.daily-header p').textContent='当前角色的所有配置共用，按北京时间显示。';
+   query('.daily-header p').textContent='自动日常已关闭。选中角色标签并保持游戏窗口可见且不最小化，仍会检查已开启的限时活动。';
    query('.daily-footer').textContent='通灵兽自动抓捕仅在当前角色处于前台且空闲时运行。切换标签可停止。';
   }
   const activity=window.mountTimedActivities(query('.activity-view'),invoke,guestId,

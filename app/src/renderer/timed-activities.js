@@ -23,7 +23,8 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
    el('label',{},'免费 SS 用完后',el('select',{name:'escortAfterFree'},
     option('stop','结束'),option('coins','继续押铜币镖'))),
    hint('每天 11:00–14:00、18:00–21:00 检查。优先免费 SS，可能使用免费刷新。今日已完成则跳过。'),
-   el('small',{'data-escort':''})
+   el('small',{'data-escort':''}),
+   el('button',{type:'button',class:'activity-auto','data-escort-restart':'',hidden:''},'重新检测并押镖')
   ];
   if(wars.includes(k))return [
    toggle(k,'有资格时自动进场 · 实验性'),
@@ -37,7 +38,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
    el('button',action,'进入九尾')
   ];
   if(k==='beast')return [
-   hint('自动检查是否开放，未开放就跳过。进场后按剩余次数开战，直读血量后撤退并领奖，尝试开启自动战斗和二倍速。'),
+   hint('先确认本组织的抓捕已开始。未开放或查不到预约时，自动检查不会打断其他任务。进场后按剩余次数开战，直读血量后撤退并领奖，尝试开启自动战斗和二倍速。'),
    toggle('beastCapture','自动抓捕组织通灵兽'),
    el('label',{},'进场编队',el('select',{name:'beastFormation'},...Array.from({length:9},(_,i)=>option(i,i?'编队 '+i:'当前编队')))),
    el('label',{},'撤退条件',el('select',{name:'beastRetreat'},option('damage','掉血即撤'),option('below447','低于满血同位数的 447 开头阈值'))),
@@ -73,11 +74,13 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   ...keys.map(row),el('div',{class:'timed-save'},status,el('button',{type:'submit'},'保存限时设置')));
  const form=el('form',{},fields);
  root.textContent='';
- root.append(el('h4',{class:'task-heading'},'限时活动 ',el('span',{},keys.length+' 项'),el('small',{},'本角色共用 · 北京时间')),form);
+ root.append(el('h4',{class:'task-heading'},'限时活动 ',el('span',{},keys.length+' 项'),el('small',{},'按角色保存 · 北京时间')),form);
  shelf.textContent='';
  shelf.append(...keys.map(k=>el('button',{type:'button',class:'daily-available','data-timed':k},events[k],
   el('span',{},k==='fox'?'手动启动':'设置'))));
  const rows={};
+ // Keep the choices above the scrolling list and the sticky save bar, inside the game window.
+ const dismissChoices=window.enableSettingChoices(root.closest('.daily-overlay'));
  for(const k of keys){
   const item=rows[k]=root.querySelector('[data-activity="'+k+'"]');
   shelf.querySelector('[data-timed="'+k+'"]').onclick=()=>{
@@ -100,6 +103,9 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
  form.elements.beastCapture.onchange=showSchedule;
  for(const mode of form.querySelectorAll('[name=beastMode]'))mode.onchange=showSchedule;
  const dirty=new Set();
+ const restartButton=form.querySelector('[data-escort-restart]');
+ let restartEscort=false;
+ restartButton.onclick=()=>{if(data?.escort?.canRestart&&!dirty.size)sync(true,true);};
  let order=keys.slice(),dragging;
  function arrange(next){
   order=next.slice();
@@ -161,6 +167,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
  form.addEventListener('input',event=>{
   const key=event.target.closest('[data-activity]')?.dataset.activity;
   if(!data||!key||key==='fox')return;
+  if(event.target===form.elements.autoEscort)restartEscort=event.target.checked && !!data.escort?.canRestart;
   dirty.add(key);
   status.textContent='限时设置尚未保存';
   draw();
@@ -191,6 +198,8 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   const escort=data.escort;
   display('autoEscort','每天 11:00 / 18:00',escort?.start||now,value.autoEscort,escort?.status||'检查中',!!escort?.finished);
   rows.autoEscort.querySelector('[data-escort]').textContent=escort?.status||'';
+  restartButton.hidden=!escort?.canRestart||!value.autoEscort||dirty.size>0;
+  restartButton.textContent=escort?.active?'重新检测并押镖':'重新开启，开放后检测';
   for(const k of ['arena','battlefield']){
    const w=data.windows[k];
    const finished=w.finished||now>=w.end;
@@ -205,7 +214,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   const manual=value.beastMode==='manual',week=manual?value.captureDays:days;
   const time=manual?value.captureTime:'18:00';
   const [hour,minute]=time.split(':').map(Number);
-  const label=manual&&week.length?week.map(d=>'周'+'日一二三四五六'[d]).join('、')+' '+time:'自动识别 · 18:00–23:00';
+  const label=manual&&week.length?week.map(d=>'周'+'日一二三四五六'[d]).join('、')+' '+time:'每天 18:00–23:00 检查';
   const reserved=data.captureStatus==='今日已启动，不再自动重试';
   const start=next(week,hour,minute,23);
   display('beast',label,start,value.beastCapture,data.captureStatus||'等待前台检查',reserved&&start<=now);
@@ -215,7 +224,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   const first=upcoming.find(item=>!item.finished);
   overview.textContent='限时活动 · 已开启 '+upcoming.length+' 项'+(first?'　'+events[first.k]+' '+(first.remaining||first.live):'')+'　›';
  }
- async function sync(save){
+ async function sync(save,restart=false){
   if(closed || (inFlight && (!save || inFlight.save)))return;
   // A user write supersedes a pending poll. Ignore its late response and cleanup.
   const request={save};
@@ -240,16 +249,19 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
       !window.confirm('保存后该角色会在活动开放时自动进场，用完剩余攻击次数。切换标签可停止，当天不会自动重试。确认开启？')){
     inFlight=null;return;
    }
+   dismissChoices();
    fields.disabled=true;
   }
   try{
    const payload=save?{value,token:data.token}:null;
+   if(save && value.autoEscort && (restart || restartEscort))payload.restartEscort=data.escort.end;
    const next=await invoke('timed-activities',id,payload);
    if(closed||inFlight!==request)return;
-   if(!save&&data&&data.token!==next.token){status.textContent='角色或配置已变化，请重新打开活动页';clearInterval(interval);overview.textContent='限时设置已变化，请重新打开';data=null;return;}
+   if(!save&&data&&data.token!==next.token){dismissChoices();status.textContent='角色或配置已变化，请重新打开活动页';clearInterval(interval);overview.textContent='限时设置已变化，请重新打开';data=null;return;}
    form.querySelector('[data-capture]').textContent=next.captureStatus||'';
    if(!data||save){
     dirty.clear();
+    restartEscort=false;
     arrange(next.value.activityOrder||keys);
     form.elements.escortFormation.value=String(next.value.escortFormation||0);
     form.elements.escortAfterFree.value=next.value.escortAfterFree||'stop';
@@ -261,7 +273,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
     for(const el of reservations)el.checked=(next.value.captureDays||[]).includes(Number(el.dataset.day));
     showSchedule();
     for(const k of toggles)form.elements[k].checked=!!next.value[k];
-    status.textContent=save?'设置已保存':'';
+    status.textContent=payload?.restartEscort?'已重新开启，将核对任务和次数':save?'设置已保存':'';
    }
    data=next;draw();
    if(onControl&&next.control)onControl(next.control);
@@ -285,5 +297,5 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
  let ticks=0;
  interval=setInterval(()=>{if(data)draw();if(onControl||++ticks%3===0)sync(false);},1000);
  sync(false);
- return {count:keys.length,dispose(){closed=true;clearInterval(interval);}};
+ return {count:keys.length,dismissChoices,dispose(){closed=true;dismissChoices();clearInterval(interval);}};
 };

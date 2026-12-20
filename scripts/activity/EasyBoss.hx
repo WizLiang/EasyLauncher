@@ -1,4 +1,4 @@
-// Launcher-only adapter. No network, URLs, timers or arbitrary method names.
+// Launcher-only adapter. Use the game's own controls and fixed, typed queries.
 import flash.external.ExternalInterface;
 import flash.display.DisplayObject;
 import flash.display.DisplayObjectContainer;
@@ -408,6 +408,13 @@ import flash.system.ApplicationDomain;
  static function foxScene(name:String):Bool {
   return name=="九尾入侵" || name=="九尾入侵的木叶";
  }
+ static function captureWindow(booked:Float,server:Float,left:Float,difficulty:Int):String {
+  if(booked==0) return "closed";
+  if(!(booked>0 && server>0)) return "unknown";
+  if(server<=booked) return "planned";
+  if(left<=0) return "ended";
+  return left>0 && (difficulty==1 || difficulty==2) ? "open" : "unknown";
+ }
  static function run(kind:String,action:String):String {
   if(kind!="beast" && kind!="fox") return "invalid";
   try {
@@ -449,8 +456,9 @@ import flash.system.ApplicationDomain;
    if(self.isBattling || self.isInDungeon || self.isEscort || app.isFightLock) return "busy";
    var entry=lookup(beast?"guildBeast.command.RequestEnterGuildBeastDungeonCommand":"worldBoss.command.GoIntoWorldBossMapCommand");
    if(beast) {
-    if(!untyped __in__("guildBeastOpenFlag",app)) return "unknown";
-    if(!app.guildBeastOpenFlag) return "closed";
+    var status=captureStatus(app,action=="booking");
+    if(status!="open")return status;
+    if(action=="booking" || action=="booking-result")return entry==null ? "missing" : "booked";
    if(action.indexOf("formation:")==0){
     var index=action.charCodeAt(10)-49;
     if(action.length!=11 || index<0 || index>7)return "invalid";
@@ -487,10 +495,75 @@ import flash.system.ApplicationDomain;
    if(action=="state" || action=="query") return "open";
    if(action!="enter" || !self.state.getFlagByName("ACTION_CAN_CHANGE_SCENE") ||
       !self.state.getFlagByName("ACTION_CAN_TRANSPORT")) return "busy";
+   // As on the capture page, select the route from this booking only on entry.
+   if(beast) app.guildBeastMMDungeonOpenFlag=booking.multi;
    var cmd:Dynamic=untyped __new__(entry);
    cmd.call();
    return "sent";
   } catch(e:Dynamic) { return action=="controls" ? "control-error" : "unknown"; }
+ }
+ // guildBeastOpenFlag enables the feature, not a particular guild's event.
+ // Only "booking" may start the guild activity list's read-only query. A state
+ // read, formation change or entry never starts a query or trusts an old reply.
+ static var booking:Dynamic;
+ static function clearBooking() {
+  var old=booking;
+  booking=null;
+  if(old!=null && old.listener!=null)old.client.removeMessage(old.key,old.listener);
+ }
+ static function captureStatus(app:Dynamic,query:Bool):String {
+  var guild=lookup("guild.GuildUtils");
+  if(guild==null || !untyped __in__("guildBeastOpenFlag",app))return "unknown";
+  if(!app.guildBeastOpenFlag || !guild.hasGuild()) {
+   clearBooking();
+   return "closed";
+  }
+  var self=app.selfInfo;
+  var group=self.guild.guildId.toString();
+  var now=flash.Lib.getTimer();
+  if(booking!=null) {
+   var age=now-booking.at;
+   if(booking.player==self && booking.group==group && age>=0 && age<booking.ttl)
+    return booking.status;
+   clearBooking();
+  }
+  if(!query)return "unverified";
+  var client=lookup("base.ProtocalUtil").instance;
+  var key=lookup("def.ProtocolCmdDef").CMD_ZONE_GUILD_BEAST_CAPTURE_BOOKING;
+  var requestClass=lookup("serverProto.guild.ProtoGuildBeastCaptureBookingRequest");
+  var responseClass=lookup("serverProto.guild.ProtoGuildBeastCaptureBookingResponse");
+  var type=lookup("serverProto.guild.ProtoGuildBeastCaptureBookingType").PROTO_GUILD_BEAST_CAPTURE_BOOKING_TYPE_QUERY;
+  if(client==null || key==null || requestClass==null || responseClass==null || type==null)return "unknown";
+  var request:Dynamic=untyped __new__(requestClass);
+  request.type=type;
+  var ticket:Dynamic={player:self,group:group,at:now,ttl:6500,status:"pending",client:client,key:key};
+  booking=ticket;
+  ticket.listener=function(reply:Dynamic) {
+   if(booking!=ticket)return;
+   ticket.listener=null;
+   ticket.status="unknown";
+   try {
+    var elapsed=flash.Lib.getTimer()-now;
+    if(elapsed<0 || elapsed>=ticket.ttl || app.selfInfo!=self || self.guild.guildId.toString()!=group ||
+       reply==null || reply.error!=0 || reply.serverMessage==null)return;
+    var data=reply.serverMessage;
+    var status=captureWindow(data.captureBookingTimes,data.serverTime,data.captureEndSec,data.difficulty);
+    if(status=="open") {
+     if(untyped __typeof__(data.useMmDungeon)!="boolean")return;
+     ticket.multi=data.useMmDungeon;
+     ticket.ttl=Math.min(20000,1000.0*data.captureEndSec);
+     if(elapsed>=ticket.ttl)return;
+    }
+    ticket.status=status;
+   } catch(_:Dynamic) { ticket.status="unknown"; }
+  };
+  try {
+   client.sendMessageAndRsp(key,request,responseClass,ticket.listener,null,true,2);
+  } catch(_:Dynamic) {
+   clearBooking();
+   return "unknown";
+  }
+  return ticket.status;
  }
  static var formationTarget:Dynamic;
  static var formationCommand:Dynamic;

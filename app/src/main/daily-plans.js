@@ -1,5 +1,7 @@
 'use strict';
 const fs=require('fs'),path=require('path');
+// Beijing is UTC+8. A daily period starts at 05:00 local time.
+const dailyDay=time=>Math.floor((time+(8-5)*3600000)/86400000);
 const initialProfile=(items=[],options={})=>({
  activeId:'default', configurations:[{id:'default',name:'配置 1',items,options}]
 });
@@ -8,6 +10,7 @@ class DailyPlans {
  constructor(file){
   this.file=file;this.plans={};this.completed={};this.templates=[];
   this.stoppingRoles=new Map();
+  this.sealedPatrols=new Set();
   this.templateFile=file+'.templates.json';
   this.historyFile=file+'.completed.json';
   this.loadHistory();
@@ -51,26 +54,96 @@ class DailyPlans {
   try{
    const saved=JSON.parse(fs.readFileSync(this.historyFile,'utf8'));
    if(!saved || typeof saved!=='object' || Array.isArray(saved))throw Error('无效的完成记录');
+   // Old files bucketed all roles at midnight. If the last write was before
+   // 05:00, signatures for that calendar date belong to the preceding period.
+   const lastWrite=fs.statSync(this.historyFile).mtimeMs;
+   const period=dailyDay(lastWrite);
+   for(const entry of Object.values(saved)){
+    if(entry && entry.resetHour===undefined && Array.isArray(entry.tasks) &&
+       entry.sealedWins===undefined && entry.sealedByEnd===undefined && entry.sealedPending===undefined){
+     if(entry.day===period+1 && entry.day===Math.floor((lastWrite+8*3600000)/86400000))entry.day=period;
+     entry.resetHour=5;
+    }
+   }
    this.completed=saved;
    this.historyUnavailable=false;
   }catch(error){
    this.historyUnavailable=error.code!=='ENOENT';
   }
  }
+ // One reward quota per character, shared by formations and configurations.
+ // Old patrol-only completion signatures contain no evidence of a win.
+ sealedWins(key,day){
+  if(this.historyUnavailable)this.loadHistory();
+  if(this.historyUnavailable)throw Error('无法读取封印忍者领奖记录，请先核对今日进度');
+  const entry=this.completed[key];
+  if(entry!==undefined && (!Number.isSafeInteger(entry?.day) || entry.day>day))
+   throw Error('封印忍者领奖日期无效，请先核对今日进度');
+  if(entry?.day!==day || entry.sealedWins===undefined)return 0;
+  if(![0,1,2].includes(entry.sealedWins))throw Error('封印忍者领奖记录无效，请先核对今日进度');
+  return entry.sealedWins;
+ }
+ // Keep confirmed wins separate from matching END events without a verdict.
+ sealedProgress(key,day){
+  const wins=this.sealedWins(key,day);
+  const entry=this.completed[key];
+  const byEnd=entry?.day===day && entry.sealedByEnd!==undefined?entry.sealedByEnd:0;
+  if(![0,1,2].includes(byEnd) || wins+byEnd>2)throw Error('封印忍者进度无效，请先核对今日进度');
+  return {wins,byEnd,total:wins+byEnd,pending:entry?.day===day && !!entry.sealedPending};
+ }
+ checkSealedBattle(key,day){
+  const {total,pending}=this.sealedProgress(key,day);
+  if(pending)throw Error('上一场封印忍者结算未确认，请核对奖励');
+  return total;
+ }
+ beginSealedBattle(key,day){
+  if(this.checkSealedBattle(key,day)===2)throw Error('今日封印忍者已完成两场');
+  const previous=this.completed[key];
+  const entry=previous?.day===day?previous:{day,tasks:[]};
+  // Reserve before dispatch. A crash or failed settlement write must never
+  // silently turn an unconfirmed battle into another attempt after restart.
+  const next={...this.completed,[key]:{...entry,resetHour:5,sealedPending:true}};
+  this.persist(this.historyFile,next);
+  this.completed=next;
+ }
+ settleSealedBattle(key,day,outcome){
+  const {wins,byEnd,total}=this.sealedProgress(key,day);
+  const previous=this.completed[key];
+  const entry=previous?.day===day?previous:{day,tasks:[]};
+  const settled={...entry,resetHour:5,sealedWins:wins,sealedByEnd:byEnd};
+  if(total<2 && outcome===true)settled.sealedWins++;
+  if(total<2 && outcome==='ended')settled.sealedByEnd++;
+  delete settled.sealedPending;
+  const next={...this.completed,[key]:settled};
+  try{this.persist(this.historyFile,next);}
+  catch(error){
+   // Keep the known count for display, but keep the reservation as well.
+   this.completed[key]={...settled,sealedPending:true};
+   throw error;
+  }
+  this.completed=next;
+  return settled.sealedWins+settled.sealedByEnd;
+ }
  hasCompleted(key,day,item){
   if(this.historyUnavailable)this.loadHistory();
   const entry=this.completed[key];
+  if(item.type==='sealed-ninja'){
+   try{return this.sealedProgress(key,day).total===2;}
+   catch{return false;}
+  }
   return entry?.day===day && Array.isArray(entry.tasks) && entry.tasks.includes(JSON.stringify([item.type,item.options]))===true;
  }
  markCompleted(key,day,item){
   if(this.historyUnavailable)this.loadHistory();
   if(this.historyUnavailable)throw Error('无法读取原有完成记录，已保留原文件');
   const previous=this.completed[key];
-  if(Number.isSafeInteger(previous?.day) && previous.day>day)return;
+  if(previous!==undefined && !Number.isSafeInteger(previous?.day))throw Error('日常完成日期无效，已保留原文件');
+  if(previous?.day>day)return;
   const tasks=previous?.day===day && Array.isArray(previous.tasks)?previous.tasks:[];
   const signature=JSON.stringify([item.type,item.options]);
   if(tasks.includes(signature))return;
-  const next={...this.completed,[key]:{day,tasks:[...tasks,signature]}};
+  const entry=previous?.day===day?previous:{day};
+  const next={...this.completed,[key]:{...entry,resetHour:5,tasks:[...tasks,signature]}};
   this.persist(this.historyFile,next);
   this.completed=next;
  }
@@ -80,4 +153,4 @@ class DailyPlans {
   fs.writeFileSync(temp,JSON.stringify(data,null,2),'utf8');fs.renameSync(temp,file);
  }
 }
-module.exports={DailyPlans};
+module.exports={DailyPlans,dailyDay};

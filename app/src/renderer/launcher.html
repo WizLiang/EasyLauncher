@@ -37,7 +37,13 @@
 <label>变速设置<select id="speedMode" aria-describedby="speedModeError"><option value="global">统一控制</option><option value="tab" selected>标签页单独控制</option></select></label>
 <div id="speedModeError" role="alert"></div>
 <div id="speedShortcutSlot"><div class="shortcut-row speed-toggle-row"><span>1倍 / <select id="speedToggleRate" aria-label="切换目标倍率"><option>0.5</option><option>2</option><option>4</option><option>6</option><option>10</option><option>20</option></select> 倍速切换</span><span id="speedToggleControl"></span></div></div>
-<label>自动日常<input id="dailyTasks" type="checkbox"></label>
+<label>自动日常<input id="dailyTasks" type="checkbox" aria-describedby="timedActivityGuide"></label>
+<div id="timedActivityGuide" class="activity-guide">
+  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18M11 8h5M11 12h5M11 16h3"/></svg>
+  <div>游戏工具栏 → <span id="dailyGuideStep">自动日常 → </span>限时活动
+    <p>关闭日常后，押镖等限时活动仍可自动检查。请选中角色标签，保持游戏窗口可见且不最小化。</p>
+  </div>
+</div>
 <label>喵问答辅助<input id="meowQuizAssist" type="checkbox"></label>
 <label>邮箱辅助<input id="mailAssist" type="checkbox"></label>
 <label>碎片明细<input id="fragmentDetails" type="checkbox"></label>
@@ -46,7 +52,7 @@
 <label>自动记录每周最高战力（实验）<input id="recordWeeklyPower" type="checkbox"></label>
 <label>不良状态显示<input id="battleStatusDisplay" type="checkbox"></label>
 <label>时装筛选<input id="fashionFilters" type="checkbox"></label>
-<label>忍者培养、协助、密卷辅助功能<input id="assistLevels" type="checkbox"></label>
+<label>忍者培养、协助与秘卷<input id="assistLevels" type="checkbox"></label>
 <label>屏蔽其他玩家<input id="isolateMapPlayers" type="checkbox"></label>
 <label>八门遁甲自动修炼<input id="autoEightGates" type="checkbox"></label>
 <label>一键达摩<input id="autoDamo" type="checkbox"></label>
@@ -55,8 +61,7 @@
 <label>任务总动员辅助<input id="missionCardsAssist" type="checkbox"></label>
 <label>商人体力药水自动购买<input id="autoMerchantPotions" type="checkbox"></label>
 <label>杂货屋自动购买<input id="shopAutoPurchase" type="checkbox"></label>
-<p>仙界报名与限时提醒已移至游戏窗口的「自动日常 → 限时活动」。</p>
-<label>领取在线礼包<input id="autoOnlineGifts" type="checkbox"></label>
+<label>自动领取在线礼包<input id="autoOnlineGifts" type="checkbox"></label>
 <label>自动领取节日礼包<input id="autoFestivalGifts" type="checkbox"></label>
 <label>记录体力药水<input id="recordPotionGains" type="checkbox"></label>
 <label>鼠标记忆<input id="operationRecording" type="checkbox"></label>
@@ -83,7 +88,7 @@
 <dialog id="releaseDialog" class="settings-dialog" aria-labelledby="releaseTitle">
   <div class="dialog-heading"><h2 id="releaseTitle"></h2><button id="releaseClose" class="dialog-close" aria-label="稍后再看">×</button></div>
   <div id="releaseNotes" class="dialog-message"></div>
-  <p>退出启动器和托盘，备份安装目录和 data。将 Update 包解压到安装目录，双击 CommunityUpdate\Update.cmd。</p>
+  <p>退出启动器和托盘，备份整个安装目录。先移走旧的 CommunityUpdate 文件夹，再将新版 Update 包解压到安装目录，双击 CommunityUpdate\Update.cmd。</p>
   <div id="releaseError" role="alert"></div>
   <div class="dialog-actions">
     <button id="releaseFolder">打开安装目录</button>

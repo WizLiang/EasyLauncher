@@ -135,9 +135,10 @@ class ActivityRounds {
     if(preparation===null)return '九尾仅在北京时间周四 20:10–20:59 可启动';
     const formation=kind==='beast'?binding.value?.beastFormation:0;
     let enteredHere=false;
-    const entry=await enterBoss({kind,call:action=>{
-     if(action==='enter')enteredHere=true;
-     return call(action);
+    const entry=await enterBoss({kind,call:async action=>{
+     const reply=await call(action);
+     if(action==='enter'&&reply==='sent')enteredHere=true;
+     return reply;
     },now,sleep,notify,reserve,preparation,formation});
     if(entry.message)return entry.message;
     onEntered?.();
