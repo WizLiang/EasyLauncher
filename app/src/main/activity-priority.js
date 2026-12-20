@@ -57,6 +57,7 @@ class ActivityPriority {
  }
  async prepare(valid,owner){
   const clicked=new Set();
+  let unsettled=0;
   for(let i=0;i<24&&valid();i++){
    if(owner.outcome==='entered')return true;
    const scene=await this.ui.read();
@@ -69,11 +70,13 @@ class ActivityPriority {
     if(this.lastWait)this.c.log?.(owner.label+'：'+this.lastWait);
    }
    if(scene==='unknown'||scene==='blocked'||(scene==='busy'&&owner.label==='押镖')){
-    if(i>=2)return false;
+    // Closing the spring and travelling home can each cost a loading frame.
+    if(++unsettled>=3)return false;
     await this.sleep();
     continue;
    }
-   if(scene==='ready'||scene==='village')return true;
+   unsettled=0;
+   if(scene==='village'||(scene==='ready'&&!clicked.has('spring')))return true;
    if(scene==='escort')return owner.label==='押镖'&&await this.ui.checkEscort?.(valid)==='ongoing'&&valid();
    // Transport can be disabled inside the event map. Only the matching
    // activity can resume there, after a separate map read.
@@ -88,6 +91,10 @@ class ActivityPriority {
     }
    }
    await this.sleep();
+  }
+  if(valid()&&owner.scene==='spring'){
+   this.lastWait=clicked.has('spring')?'已请求退出温泉，尚未确认离开':'未找到可用的温泉关闭按钮，请手动退出温泉';
+   this.c.log?.(owner.label+'：'+this.lastWait);
   }
   return false;
  }

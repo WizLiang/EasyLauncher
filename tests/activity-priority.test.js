@@ -115,6 +115,37 @@ test('only confirm our own exit prompts and restore hosting after a verified ret
  assert.equal(await priority.run('押镖',()=>true,()=>assert.fail()),false);
  assert.deepEqual(log,[]);
 });
+test('spring waits through transient loading and requires a confirmed village before dispatch',async()=>{
+ const {priority,ui,log}=fixture();
+ const path=['trust','stop','spring','spring','blocked','leave','leave','home','exit','busy','ready','village'];
+ ui.read=async()=>path.shift()||'village';
+ ui.click=async name=>{log.push(name);return true;};
+ assert.equal(await priority.run('押镖',()=>true,async()=>{
+  assert.deepEqual(path,[]);
+  log.push('escort');
+  return true;
+ }),true);
+ assert.deepEqual(log,['trust','stop','spring','leave','home','exit','escort','restore']);
+});
+test('spring failure does not reserve an escort or confirm a prompt it did not open',async()=>{
+ for(const state of ['missing','no-change','unrelated','empty']){
+  const {q,c,priority,ui,log}=fixture();
+  q.profile={key:'a',store:{hasCompleted:()=>false}};
+  const b={priority,key:'a',value:escortSettings({autoEscort:true}),escortReserved:()=>false,recordEscort:()=>assert.fail('reserved')};
+  c.escort={start:()=>assert.fail('dispatched')};
+  ui.checkEscort=async()=>state==='empty'?'empty':'free:3';
+  ui.read=async()=>state==='unrelated'?'leave':'spring';
+  ui.click=async scene=>{log.push(scene);return state!=='missing';};
+  await runEscort(c,b,()=>true,()=>hour(11));
+  if(state==='missing'){
+   assert.ok(log.length>0&&log.every(s=>s==='spring'));
+   assert.match(b.escortStatus,/未找到可用的温泉关闭按钮/);
+  }else if(state==='no-change'){
+   assert.deepEqual(log,['spring']);
+   assert.match(b.escortStatus,/尚未确认离开/);
+  }else assert.deepEqual(log,[]);
+ }
+});
 test('closed permits a later retry, success skips evening, unknown result blocks repetition',async()=>{
  for(const reason of [COMPLETED,'领取结果未知']){
   const {q,c,priority}=fixture();
