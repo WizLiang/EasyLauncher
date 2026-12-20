@@ -93,7 +93,7 @@ class ActivityRounds {
   const key=createHash('sha256').update(binding.key).digest('hex')+'-'+kind;
   const pair=action==='auto'?{}:this.library()[key]||{};
   const start=now();
-  const limit=action==='auto'?(kind==='fox'?720000:180000):action==='enter'||action==='leave'?20000:48000;
+  const limit=action==='auto'?(kind==='fox'?720000:240000):action==='enter'||action==='leave'?20000:48000;
   let abort;
   const cancelled=new Promise((_,reject)=>{abort=reject;});
   let stopped=false;

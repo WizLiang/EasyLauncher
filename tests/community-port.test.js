@@ -50,6 +50,17 @@ test('native controls confirm HP, retreat, reward and reduced quota before next 
   assert.equal(actions.length,stale?5:10);
  }
 });
+test('treasure quota exhaustion schedules the next daily task',()=>{
+ const {DailyQueue}=require('../app/src/main/daily-queue');
+ const q=new DailyQueue({treasure:{state:()=>({summary:'奖励次数已用完'})}});
+ q.active=true;q.current={type:'treasure',options:{}};
+ let continued=false;
+ q.schedule=fn=>fn();
+ q.next=()=>{continued=true;};
+ q.observe(q.epoch);
+ assert.equal(q.results.treasure,'success');
+ assert.equal(continued,true);
+});
 test('only leave a map entered by this run, with zero attacks confirmed',async()=>{
  for(const enteredHere of [true,false]){
   const calls=[];
@@ -77,6 +88,15 @@ test('treasure stops if a different stage loses a quota',async()=>{
  assert.equal((await runner.call('state')).status,'error');
  rows[0].remaining=0;
  assert.equal((await runner.call('state')).target,4503);
+});
+test('crew accepts equivalent zone aliases but rejects duplicate or conflicting parameters',()=>{
+ for(const [query,ok] of [['sServerID=44&zone_id=44',true],['zone_id=44',true],['sServerID=44&zone_id=45',false],['zone_id=44&zone_id=44',false],['sServerID=44&sServerID=44',false],['',false]]){
+  const events=[];
+  const page={location:{href:'https://game.huoying.qq.com/main.html?'+query,reload(){events.push('reload');}},
+   setTimeout:fn=>fn(),addEventListener(){},reLoginGame(){events.push('fallback');}};
+  installCrewRefresh(page);page.elCrewAgain();
+  assert.deepEqual(events,[ok?'reload':'fallback'],query);
+ }
 });
 test('transfer callback reloads only once on an unchanged game page',()=>{
  for(const change of [false,true]){

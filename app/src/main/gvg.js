@@ -127,6 +127,10 @@ class Gvg {
       const {id}=this.request;
       const result=await call(poll?'poll':'query',w.mode,id);
       if(!valid()){this.request=null;return;}
+      // Do not discard confirmation of an already dispatched entry.
+      if(windowAt(this.clock.now(),this.mode).mode!==w.mode){
+        this.request=null;delay=0;return;
+      }
       if(result==='pending' && this.clock.now()-now<9000) {
         this.message='正在查询忍战资格';
         delay=1000;

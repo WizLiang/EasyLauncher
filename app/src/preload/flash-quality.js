@@ -9,9 +9,10 @@ function installCrewRefresh(page) {
   page.elCrewAgain=()=>{
     if(scheduled||disposed||page.location.href!==original)return;
     const url=new URL(original);
-    const zones=[...url.searchParams.getAll('sServerID'),...url.searchParams.getAll('zone_id')];
+    const servers=url.searchParams.getAll('sServerID'), zones=url.searchParams.getAll('zone_id');
+    const zone=servers[0]??zones[0];
     if(url.origin!=='https://game.huoying.qq.com'||url.username||url.password||url.pathname!=='/main.html'||
-       zones.length!==1||!/^[1-9]\d{0,7}$/.test(zones[0])){
+       servers.length>1||zones.length>1||zones.some(value=>value!==zone)||!/^[1-9]\d{0,7}$/.test(zone)){
       if(typeof page.reLoginGame==='function')return page.reLoginGame();
       return;
     }

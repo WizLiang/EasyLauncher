@@ -212,6 +212,15 @@ test('saving GVG and capture together preserves reservations and separates callb
   assert.equal(gvg.stopped,true);
 });
 
+test('cross query arriving at 19:30 cannot dispatch before refreshing both modes',async()=>{
+  const f=fixture('both');
+  let now=start-1;
+  f.g.clock.now=()=>now;
+  await f.step(()=>{now=start;return 'ready:1:01';});
+  await f.step('pending');
+  assert.deepEqual(f.events.map(e=>[e.action,e.kind]),[['query','cross'],['query','both']]);
+});
+
 test('ordinary war waits until 19:30 and combined mode refreshes a pending cross query',async()=>{
   const normal=fixture('war'),combined=fixture('both');
   let now=start-1;
