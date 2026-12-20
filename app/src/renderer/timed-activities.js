@@ -73,7 +73,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   ...keys.map(row),el('div',{class:'timed-save'},status,el('button',{type:'submit'},'保存限时设置')));
  const form=el('form',{},fields);
  root.textContent='';
- root.append(el('h4',{class:'task-heading'},'限时活动 ',el('span',{},keys.length+' 项'),el('small',{},'本角色共用 · 北京时间')),form);
+ root.append(el('h4',{class:'task-heading'},'限时活动 ',el('span',{},keys.length+' 项'),el('small',{},'按角色保存 · 北京时间')),form);
  shelf.textContent='';
  shelf.append(...keys.map(k=>el('button',{type:'button',class:'daily-available','data-timed':k},events[k],
   el('span',{},k==='fox'?'手动启动':'设置'))));
