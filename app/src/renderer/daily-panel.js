@@ -472,6 +472,7 @@ window.EasyDailyPanel=(()=>{
   }
   query('.daily-close').onclick=close;overlay.addEventListener('click',event=>{if(event.target===overlay)close();});
   function dismiss(){
+   if(activity.dismissChoices(true))return true;
    const openChoice=list.querySelector('.daily-choice[open]');
    if(info)info.querySelector('button').click();
    else if(openChoice)closeChoice(openChoice);
