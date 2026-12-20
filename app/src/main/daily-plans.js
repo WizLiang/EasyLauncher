@@ -1,5 +1,7 @@
 'use strict';
 const fs=require('fs'),path=require('path');
+// Beijing is UTC+8. A daily period starts at 05:00 local time.
+const dailyDay=time=>Math.floor((time+(8-5)*3600000)/86400000);
 const initialProfile=(items=[],options={})=>({
  activeId:'default', configurations:[{id:'default',name:'配置 1',items,options}]
 });
@@ -8,6 +10,7 @@ class DailyPlans {
  constructor(file){
   this.file=file;this.plans={};this.completed={};this.templates=[];
   this.stoppingRoles=new Map();
+  this.sealedPatrols=new Set();
   this.templateFile=file+'.templates.json';
   this.historyFile=file+'.completed.json';
   this.loadHistory();
@@ -57,9 +60,32 @@ class DailyPlans {
    this.historyUnavailable=error.code!=='ENOENT';
   }
  }
+ // One reward quota per character, shared by formations and configurations.
+ // Old patrol-only completion signatures contain no evidence of a win.
+ sealedWins(key,day){
+  if(this.historyUnavailable)this.loadHistory();
+  if(this.historyUnavailable)throw Error('无法读取封印忍者领奖记录，请先核对今日进度');
+  const entry=this.completed[key];
+  if(entry?.day>day)throw Error('封印忍者领奖日期已变化');
+  if(entry?.day!==day || entry.sealedWins===undefined)return 0;
+  if(![0,1,2].includes(entry.sealedWins))throw Error('封印忍者领奖记录无效，请先核对今日进度');
+  return entry.sealedWins;
+ }
+ recordSealedWin(key,day){
+  const wins=this.sealedWins(key,day);
+  const previous=this.completed[key];
+  if(wins===2)return wins;
+  const entry=previous?.day===day?previous:{day,tasks:[]};
+  const next={...this.completed,[key]:{...entry,sealedWins:wins+1}};
+  // Retain this win in memory even if the disk write fails.
+  this.completed=next;
+  this.persist(this.historyFile,next);
+  return wins+1;
+ }
  hasCompleted(key,day,item){
   if(this.historyUnavailable)this.loadHistory();
   const entry=this.completed[key];
+  if(item.type==='sealed-ninja')return entry?.day===day && entry.sealedWins===2;
   return entry?.day===day && Array.isArray(entry.tasks) && entry.tasks.includes(JSON.stringify([item.type,item.options]))===true;
  }
  markCompleted(key,day,item){
@@ -70,7 +96,8 @@ class DailyPlans {
   const tasks=previous?.day===day && Array.isArray(previous.tasks)?previous.tasks:[];
   const signature=JSON.stringify([item.type,item.options]);
   if(tasks.includes(signature))return;
-  const next={...this.completed,[key]:{day,tasks:[...tasks,signature]}};
+  const entry=previous?.day===day?previous:{day};
+  const next={...this.completed,[key]:{...entry,tasks:[...tasks,signature]}};
   this.persist(this.historyFile,next);
   this.completed=next;
  }
@@ -80,4 +107,4 @@ class DailyPlans {
   fs.writeFileSync(temp,JSON.stringify(data,null,2),'utf8');fs.renameSync(temp,file);
  }
 }
-module.exports={DailyPlans};
+module.exports={DailyPlans,dailyDay};

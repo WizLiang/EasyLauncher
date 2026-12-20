@@ -79,13 +79,21 @@ test('a stale panel cannot overwrite a plan saved in another window', async () =
   assert.equal(second.save(latest.items, true, 'old', latest.planRevision).trustAfter, true);
 });
 
+test('daily progress survives midnight and resets at 05:00 Beijing time',()=>{
+ const q=new DailyQueue({});
+ const day=q.day(Date.parse('2026-01-02T23:59:59+08:00'));
+ assert.equal(q.day(Date.parse('2026-01-03T00:00:00+08:00')),day);
+ assert.equal(q.day(Date.parse('2026-01-03T04:59:59+08:00')),day);
+ assert.equal(q.day(Date.parse('2026-01-03T05:00:00+08:00')),day+1);
+});
+
 test('skip successful tasks across restarts per role and Beijing day, respecting trusteeship', async t => {
   const fs = require('node:fs');
   const {DailyPlans} = require('../app/src/main/daily-plans');
   const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'el-daily-'));
   t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
   const file = dir+'/plans.json';
-  let now = Date.parse('2026-01-02T15:59:59Z'), runs = 0, summary = '体力不足';
+  let now = Date.parse('2026-01-02T04:59:59+08:00'), runs = 0, summary = '体力不足';
   const work = [];
   const clock = {now:()=>now, setTimeout:fn=>work.push(fn),clearTimeout(){}};
   const survival = {start(){runs++},state:()=>({summary})};
@@ -136,7 +144,7 @@ test('skip successful tasks across restarts per role and Beijing day, respecting
 });
 
 test('late polling does not credit yesterday’s completion to today',async()=>{
-  let now=Date.parse('2026-01-02T15:59:59Z'), recorded;
+  let now=Date.parse('2026-01-02T04:59:59+08:00'), recorded;
   const clock={now:()=>now,setTimeout(){},clearTimeout(){}};
   const {NinjaQuiz}=require('../app/src/main/ninja-quiz');
   const ninjaQuiz=new NinjaQuiz({},()=>[],()=>{},clock);
@@ -266,7 +274,7 @@ test('stop observes settled fixed rounds before the next retry poll',async()=>{
 test('rewarded rounds count as complete but cleanup failure halts following tasks',async()=>{
  for(const active of [false,true]){
   let records=0,recordDay;
-  const service={active,rewardedAt:57599999,finishedAt:57600001,state:()=>({active,summary:'关闭页面超时',completed:5}),stop(){}};
+  const service={active,rewardedAt:75599999,finishedAt:75600001,state:()=>({active,summary:'关闭页面超时',completed:5}),stop(){}};
   const q=new DailyQueue({teamDungeon:service},{now:()=>123,setTimeout(){},clearTimeout(){}});
   q.profile={key:'role',store:{readProfile:()=>q.profileData,markCompleted:(_,day)=>{records++;recordDay=day;}}};
   q.current={type:'team-dungeon',enabled:true,options:{rounds:5}};

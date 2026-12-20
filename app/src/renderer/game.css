@@ -812,6 +812,11 @@
 .daily-item-summary { font-size:11px; color:var(--sub); line-height:1.5; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
 .daily-result { font-size:10px; color:var(--sub); white-space:nowrap; }
 .daily-result.running { color:var(--accent); }
+.daily-automation { --daily-warning:#995400; }
+[data-theme=dark] .daily-automation,[data-theme=black-gold] .daily-automation { --daily-warning:#ffbf65; }
+.daily-result.incomplete,.daily-incomplete { color:var(--daily-warning); }
+.daily-incomplete { margin-top:5px; font-weight:500; }
+.daily-event.incomplete { border-left-color:var(--daily-warning); }
 .daily-result.success { color:#26844c; }.daily-result.error { color:#d34b4b; }
 .daily-configuration { padding:12px 16px 16px 38px; border-top:1px solid var(--border); background:var(--bg2); }
 .daily-configuration p { color:var(--sub); font-size:12px; line-height:1.7; }

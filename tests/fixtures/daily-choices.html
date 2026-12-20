@@ -175,8 +175,25 @@
         await open(type);
         check(difficulty().textContent === label && state.items.find(item => item.type === type).options.difficulty === 3, 'reopen difficulty for ' + type);
       }
+      state.items.push({type:'sealed-ninja',enabled:true,options:{formation:0}});
+      state.results['sealed-ninja']='incomplete';
+      state.report={today:0,tracked:1,total:1,success:0,already:0,skipped:0,error:0,stopped:0,waiting:0,running:0,
+        incomplete:1,sealedWins:1,notice:'封印忍者未完成，今日已领奖 1/2 次。下次运行只补 1 场。'};
+      await open('sealed-ninja');
+      check(get('[data-type=sealed-ninja] .daily-result.incomplete')?.textContent==='未完成','sealed row is not successful');
+      check(!get('.daily-incomplete').hidden && get('.daily-incomplete').textContent===state.report.notice,'notice survives empty log');
+      check(get('.daily-retry').hidden,'not a failed task');
+      check(get('.daily-report').textContent.includes('未完成 1'),'incomplete has its own counter');
+      state.results={};
+      state.report.incomplete=0;
+      delete state.report.notice;
+      await open('sealed-ninja');
+      check(get('[data-type=sealed-ninja] .daily-item-summary').textContent.includes('今日已领奖 1/2 次'),'role wins shown without a current run');
+      state.items.pop();
+      delete state.report.sealedWins;
       state.configurations.push({id:'other', name:'第二项'});
       await open('double-arena');
+      check(get('.daily-incomplete').hidden && !get('.daily-incomplete').textContent,'clear notice on next run');
       checkAction('.daily-config-delete', true);
       get('.daily-config-delete').click();
       const verifiedRevision = state.planRevision;

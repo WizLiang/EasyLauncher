@@ -429,6 +429,10 @@ function start({ app, paths, settings, resource }) {
       }));
       const replayController=visibilityControllers.get(guest);
       replayController.dailyQueue.recordFailure=diagnostic.record;
+      replayController.dailyQueue.onIncomplete=message=>{
+        if(roleActive && !guest.isDestroyed() && !win.isDestroyed() && !win.webContents.isDestroyed())
+          win.webContents.send('daily-incomplete',guest.id,message);
+      };
       replayController.battleReplays=new (require('./battle-replay-capture').BattleReplayCapture)(replayController,replayStore,()=>settings.get('battleReplayCapture'),log);
       guest.once('destroyed', () => qualityControllers.delete(guest));
       guest.once('destroyed', () => {activities.release(replayController);visibilityControllers.delete(guest);});
@@ -902,7 +906,7 @@ function start({ app, paths, settings, resource }) {
         if (!controller.hasAuthenticatedPlayer()) throw new Error('请先进入游戏');
         if (controller.teamDungeon.active) throw new Error('请先停止组队副本任务');
         if (controller.abundance.active) throw new Error('请先停止丰饶之间刷铜币任务');
-        return controller.sealedNinja.start();
+        return controller.sealedNinja.start(undefined,controller.dailyQueue.profile);
       }
       return controller.sealedNinja.stop();
     });

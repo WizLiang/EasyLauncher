@@ -2,7 +2,7 @@
 window.EasyDailyPanel=(()=>{
  const catalog=window.EasyDailyTasks;
  const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- const resultLabels={running:'运行中',success:'已完成',skipped:'已跳过',error:'已中止',stopped:'已停止'};
+ const resultLabels={running:'运行中',success:'已完成',incomplete:'未完成',skipped:'已跳过',error:'已中止',stopped:'已停止'};
  const timeFormat=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
  let currentPanel=null;
  function open({guestId,invoke,restoreFocus,activitiesOnly=false}){
@@ -33,7 +33,7 @@ window.EasyDailyPanel=(()=>{
       <section class="queue-section">
        <h4 class="task-heading">日常任务 <span class="queue-count"></span><small>点击「开始运行」按顺序执行</small></h4>
        <div class="queue-options">
-     <label class="daily-trust-option" title="仅统计本机队列成功完成的相同任务和选项，按角色记录，北京时间零点重置。按奖励次数的组队副本会重新核对友情资格。全部跳过时仍按下方托管开关执行。"><input type="checkbox" class="daily-skip"> 跳过今日已完成的任务</label>
+     <label class="daily-trust-option" title="按角色记录本机完成进度，每天北京时间 05:00 重置。封印忍者共用当天的胜场。按奖励次数的组队副本会重新核对友情资格。全部跳过时仍按下方托管开关执行。"><input type="checkbox" class="daily-skip"> 跳过今日已完成的任务</label>
      <label class="daily-trust-option" title="普通运行即使全跳过也会进入托管，仅重试失败任务时除外。使用游戏内已配置的托管项目，当日首次托管可能消耗1张已有托管卡，不自动购买。"><input type="checkbox" class="daily-trust"> 完成后进入游戏托管</label>
        </div>
        <div class="daily-list"></div>
@@ -45,8 +45,8 @@ window.EasyDailyPanel=(()=>{
     <aside class="daily-monitor" aria-label="运行监控">
      <div class="daily-run-controls"><p class="daily-run-status" role="status">正在读取队列…</p><div class="daily-run-buttons"><button type="button" class="daily-run" disabled>▷ 开始运行</button><button type="button" class="daily-stop" disabled>停止</button></div></div>
      <div class="daily-report" style="padding:10px 16px;font-size:13px;line-height:1.7;border-bottom:1px solid var(--border)">
-      <div title="按当前配置勾选的相同任务与选项统计本机今日记录。按奖励次数的组队副本不计入今日进度。"></div>
-      <div></div><button type="button" class="daily-retry" hidden>仅重试失败任务</button>
+      <div title="封印忍者按当前角色的今日胜场统计，其他任务按相同选项统计。按奖励次数的组队副本不计入今日进度。"></div>
+      <div></div><div class="daily-incomplete" role="status" hidden></div><button type="button" class="daily-retry" hidden>仅重试失败任务</button>
      </div>
      <button type="button" class="timed-overview">查看限时活动 →</button>
      <div class="daily-feed-heading"><h3>运行动态</h3><button type="button" class="daily-clear">清空</button></div>
@@ -81,8 +81,11 @@ window.EasyDailyPanel=(()=>{
    report.hidden=!counts;
    if(counts){
     report.children[0].textContent=counts.unavailable?'今日完成记录暂不可用，请核对后运行':'今日已完成 '+counts.today+' / '+counts.tracked+(counts.tracked<counts.total?'（按奖励组队另计）':'');
-    report.children[1].textContent='本轮完成 '+counts.success+' · 已做跳过 '+counts.already+' · 条件跳过 '+counts.skipped+
+    report.children[1].textContent='本轮完成 '+counts.success+(counts.incomplete?' · 未完成 '+counts.incomplete:'')+' · 已做跳过 '+counts.already+' · 条件跳过 '+counts.skipped+
       ' · 失败 '+counts.error+' · 停止 '+counts.stopped+' · 待执行 '+counts.waiting+' · 运行中 '+counts.running;
+    const notice=query('.daily-incomplete');
+    notice.hidden=!counts.notice;
+    if(notice.textContent!==(counts.notice||''))notice.textContent=counts.notice||'';
     query('.daily-retry').hidden=!canEdit || !counts.retryable;
    }
    const timed=state?.timed;
@@ -104,7 +107,7 @@ window.EasyDailyPanel=(()=>{
     }
    }
    query('.daily-run-status').textContent=summary;
-   const nextKey=JSON.stringify([items,state?.results,state?.current,disabled,[...expanded]]);
+   const nextKey=JSON.stringify([items,state?.results,state?.current,counts?.sealedWins,disabled,[...expanded]]);
    if(queueKey!==nextKey){queueKey=nextKey;renderQueue(items,disabled);}
    renderFeed();
   }
@@ -126,6 +129,8 @@ window.EasyDailyPanel=(()=>{
    if(!items.length){list.innerHTML='<div class="daily-empty-plan"><span>＋</span><h4>还没有日常任务</h4><p>在「选择任务」中添加日常，或在下方设置限时活动。</p></div>';return;}
    list.innerHTML=items.map(item=>{
     const task=catalog.get(item.type),status=state.results[item.type],opened=expanded.has(item.type);
+    const wins=state.report?.sealedWins;
+    const progress=item.type==='sealed-ninja' && Number.isInteger(wins)?' · 今日已领奖 '+wins+'/2 次':'';
     const fields=catalog.visibleFields(task,item.options).map(field=>{
      const selected=item.options[field.key];
      const key=`${item.type}-${field.key}`;
@@ -163,7 +168,7 @@ window.EasyDailyPanel=(()=>{
      <div class="daily-row-heading">
       <button type="button" class="daily-drag" draggable="${!disabled}" data-drag="${item.type}" data-focus="drag-${item.type}" ${disabled?'disabled':''} aria-label="拖动排序：${task.label}" title="拖动排序；也可按 Alt + 上下方向键">⠿</button>
       <input type="checkbox" class="daily-enabled" data-enable="${item.type}" ${item.enabled?'checked':''} ${disabled?'disabled':''} aria-label="执行 ${task.label}">
-      <button type="button" class="daily-row-main" data-expand="${item.type}" data-focus="expand-${item.type}" aria-expanded="${opened}"><strong>${task.label}</strong><span class="daily-item-summary">${escape(catalog.summary(item))}</span></button>
+      <button type="button" class="daily-row-main" data-expand="${item.type}" data-focus="expand-${item.type}" aria-expanded="${opened}"><strong>${task.label}</strong><span class="daily-item-summary">${escape(catalog.summary(item)+progress)}</span></button>
       ${status?`<span class="daily-result ${status}">${resultLabels[status]}</span>`:''}
       <button type="button" class="daily-info-button" data-info="${item.type}" aria-label="查看${task.label}任务说明" title="查看任务说明">ⓘ</button>
       <button type="button" class="daily-remove" data-remove="${item.type}" ${disabled?'disabled':''} aria-label="移除${task.label}" title="从队列移除">×</button>
