@@ -11,7 +11,10 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function readActivityCode(bytes) {
   const movie = decodeMovie(bytes);
-  const body = readSwfBody(movie);
+  return readMovieCode(movie, readSwfBody(movie));
+}
+
+function readMovieCode(movie, body) {
   if (!body) return null;
   const start = Math.ceil((5 + (body[0] >> 3) * 4) / 8) + 4;
   const code = [];
@@ -95,4 +98,4 @@ function attachDamoControls(bytes, withTraining = false, movie = readActivityCod
   return Buffer.concat([header, zlib.deflateSync(output)]);
 }
 
-module.exports = { readActivityCode, patchActivityCode, patchActivityViews, attachDamoControls };
+module.exports = { readMovieCode, readActivityCode, patchActivityCode, patchActivityViews, attachDamoControls };

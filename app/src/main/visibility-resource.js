@@ -82,7 +82,7 @@ function combineActivityFallbacks(bytes, features, movie, report, adapters = {
 const patchResource = (bytes, url, enabled, report) => {
   if(isCrew(url))return patchCrew(bytes);
   if (isMadaraEffectResource(url)) return patchMadaraEffect(bytes, url);
-  if (isBattleUnitResource(url)) return patchBattleUnitDetails(bytes, enabled('battleStatusDisplay'));
+  if (isBattleUnitResource(url)) return patchBattleUnitDetails(bytes, enabled('battleStatusDisplay'), report);
   if (isPeinEffectResource(url)) return patchPeinEffect(bytes);
   if (isCoreFrameRateResource(url)) return patchCoreFrameRate(bytes);
   if (isMailboxResource(url)) return patchMailbox(bytes);
@@ -198,6 +198,13 @@ class VisibilityResource {
       if (body.body.length > sizeLimit * (body.base64Encoded ? 1.34 : 1)) return;
       const bytes = Buffer.from(body.body, body.base64Encoded ? 'base64' : 'utf8');
       const patched = await this.patch(bytes, request.request.url, this.enabled, (applied, mode) => {
+        if (isBattleUnitResource(request.request.url)) {
+          if (!applied.panel && this.enabled('battleStatusDisplay')) this.log('不良状态显示：未适配，保留原功能');
+          if (!applied.cleanup) this.log('战斗特效清理：未适配，保留原功能');
+          feature = [applied.panel && '不良状态显示',applied.cleanup && '战斗特效清理'].filter(Boolean).join('、');
+          if (applied.structural) feature += '（结构适配）';
+          return;
+        }
         const selected = activityLabels.filter(([,label]) => feature.split('、').includes(label));
         const missing = selected.filter(([, ,key]) => !applied.includes(key)).map(([,label]) => label);
         if (missing.length) this.log(missing.join('、') + '：游戏资源版本未适配，保留原功能');
