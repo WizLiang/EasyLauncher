@@ -188,7 +188,7 @@ function activityClasses(data, owners) {
     }
     return Buffer.concat([...parts,data.subarray(cursor)]);
   }
-  return {classes,methods,signatures,assemble};
+  return {classes,methods,signatures,assemble,names:names.values};
 }
 
 module.exports = { activityClasses };

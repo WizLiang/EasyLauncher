@@ -43,6 +43,8 @@ test('complete status contract, independent cleanup and correct argument registe
   assert.deepEqual(panel[6].registers,[1]);
   assert.deepEqual(cleanup.fields,[12]);
   assert.equal(plan(abc,false).panel.length,0);
+  abc.methods.get(0).code=Buffer.from([208,48,0x24,0x47,0x29,0x47]);
+  assert.equal(plan(abc,true).panel.length,7);
   abc.effects.get('domainMap').type='Object';
   assert.equal(plan(abc,true).cleanup,null);
   assert.equal(plan(abc,true).panel.length,7);
@@ -71,12 +73,15 @@ test('known legacy movie still uses its verified exact delta',t=>{
   const header=Buffer.from('4657530b00000000','hex');
   header.writeUInt32LE(8+body.length,4);
   const bytes=Buffer.concat([header,body]);
-  const manifest={original:hash(body),patched:hash(body),edits:[]};
+  const expected=Buffer.from(body);
+  const offset=body.indexOf('test');
+  expected[offset]=0x42;
+  const manifest={original:hash(body),patched:hash(expected),edits:[[offset,1,'Qg==']]};
   t.mock.method(assets,'optional',()=>manifest);
   const reports=[];
   for(let i=0;i<2;i++){
     const output=patchBattleUnitDetails(bytes,true,info=>reports.push(info));
-    assert.deepEqual(readActivityCode(output).body,body);
+    assert.deepEqual(readActivityCode(output).body,expected);
   }
   assert.deepEqual(reports[0],{panel:true,cleanup:true,structural:false});
   assert.deepEqual(reports[1],reports[0]);
@@ -109,6 +114,31 @@ if(process.env.BATTLE_MOVIE && process.env.BATTLE_RESOURCES){
         else {
           const at=change.before?2:b.code.length-1;
           assert.ok(output.length>b.code.length);
+          const inserted=output.subarray(at,at+output.length-b.code.length);
+          let i=0;
+          function u30(){
+            let n=0;
+            for(let shift=0;shift<=28;shift+=7){
+              assert.ok(i<inserted.length);
+              const byte=inserted[i++];
+              n|=(byte&127)<<shift;
+              if(!(byte&128)) return n;
+            }
+            assert.fail('invalid operand');
+          }
+          assert.equal(inserted[i++],0x60);
+          assert.equal(after.names[u30()].name,change.helper);
+          for(const [arg,reg] of change.registers.entries()){
+            assert.equal(inserted[i++],0xd0+reg);
+            if(change.fields[arg]){
+              assert.equal(inserted[i++],0x66);
+              assert.equal(u30(),change.fields[arg]);
+            }
+          }
+          assert.equal(inserted[i++],0x4f);
+          assert.equal(after.names[u30()].name,change.action);
+          assert.equal(u30(),change.fields.length);
+          assert.equal(i,inserted.length);
           assert.deepEqual(Buffer.concat([output.subarray(0,at),output.subarray(at+output.length-b.code.length)]),b.code);
         }
       }

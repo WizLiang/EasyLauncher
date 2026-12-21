@@ -36,6 +36,35 @@ const view = 'battle.view.BattleView';
 const effects = 'motion.manager.effect.EffectManager';
 const owners = new Set([scene,ninja,manager,view,effects].map(name=>prefix+name));
 
+// Only walk ambiguous methods. Skip operands of known AVM2 instructions;
+// when the layout is unknown, leave that panel alone.
+function singleExit(code) {
+  const end=code.length-1;
+  if (code[end]!==0x47) return false;
+  if (code.indexOf(0x47)===end) return true;
+  let pos=0;
+  function operand() {
+    for (let i=0;i<5 && pos<end;i++) if (!(code[pos++]&128)) return true;
+    return false;
+  }
+  while (pos<end) {
+    const op=code[pos++];
+    if (op===0x47 || op===0x48) return false;
+    if (op>=0x0c && op<=0x1a) pos+=3;
+    else if (op===0x24 || op===0x65) pos++;
+    else if ([0x43,0x44,0x45,0x46,0x4a,0x4c,0x4e,0x4f].includes(op)) {
+      if (!operand() || !operand()) return false;
+    } else if ([4,5,8,0x25,0x2c,0x2d,0x2e,0x2f,0x31,0x40,0x41,0x42,0x49,0x53,
+      0x55,0x56,0x58,0x59,0x5a,0x5d,0x5e,0x5f,0x60,0x61,0x62,0x63,0x66,0x68,
+      0x6a,0x6c,0x6d,0x80,0x86,0xb2,0xf0,0xf1].includes(op)) {
+      if (!operand()) return false;
+    } else if (!(op>=0xd0 && op<=0xd7) && !(op>=0xa0 && op<=0xb1) &&
+      ![2,9,0x1d,0x20,0x21,0x26,0x27,0x28,0x29,0x2a,0x2b,0x30,0x57,0x64,
+        0x70,0x73,0x74,0x75,0x76,0x77,0x82,0x85,0x87,0x90,0x91,0x93,0x96,0x97].includes(op)) return false;
+  }
+  return pos===end;
+}
+
 function plan(abc, details) {
   function call(owner, name, signature, action, registers, field, type, tail=false) {
     const members = abc.classes.get(prefix+owner);
@@ -44,7 +73,7 @@ function plan(abc, details) {
     const slot = field && members?.get(field);
     if (!body || !body.signature || body.signature.join(',')!==signature ||
         registers.some(i=>i>=body.locals) || (field && (slot?.kind!==0 || slot.type!==type)) ||
-        (tail && body.code.indexOf(0x47)!==body.code.length-1)) return null;
+        (tail && !singleExit(body.code))) return null;
     const fields = registers.map(()=>0);
     if (field) fields[fields.length-1]=slot.id;
     return {body,registers,fields,action,before:!tail,

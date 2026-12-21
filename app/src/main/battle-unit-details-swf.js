@@ -1,6 +1,7 @@
 'use strict';
 const assets = require('./flash-assets');
 const zlib = require('zlib');
+const {MAX_MOVIE} = require('./visibility-swf');
 const { createHash } = require('crypto');
 const { decodeMovie } = require('./assist-levels-swf');
 const { readSwfBody } = require('./core-frame-rate-swf');
@@ -57,7 +58,10 @@ function patchBattleUnitDetails(bytes, details = true, report) {
   const header = Buffer.from(movie.subarray(0, 8));
   header.write('CWS');
   header.writeUInt32LE(patched.length + 8, 4);
-  cached = { identity, details, features, movie: Buffer.concat([header, zlib.deflateSync(patched,{level:1})]) };
+  if (patched.length+8>MAX_MOVIE) return null;
+  const compressed = zlib.deflateSync(patched,{level:1});
+  if (compressed.length+8>MAX_MOVIE) return null;
+  cached = { identity, details, features, movie: Buffer.concat([header, compressed]) };
   report?.(features);
   return cached.movie;
 }
