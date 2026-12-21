@@ -16,6 +16,27 @@ function index(value) {
   return Buffer.from([...bytes, value]);
 }
 
+function cleanupPrefix(invoke, report, handlers) {
+  // Both paths restore the original empty operand stack and scope depth.
+  // AVM2 exception dispatch already unwinds scopes and pushes the error.
+  const scope = Buffer.from([0xd0,0x30]);
+  const discard = Buffer.from([0x29]);
+  function leave(distance) {
+    ensure(distance<128);
+    return Buffer.from([0x1d,0x10,distance,0,0]); // popscope, jump to native code
+  }
+  const diagnostic = Buffer.concat([discard,scope,report,leave(1),discard]);
+  const attempt = Buffer.concat([scope,invoke,leave(diagnostic.length)]);
+  const prefix = Buffer.concat([attempt,diagnostic]);
+  const shift = prefix.length;
+  const rows = handlers.map(h=>[h.from+shift,h.to+shift,h.target+shift,h.type,h.name]);
+  // Logging is optional too. A missing ExternalInterface cannot stop destroy.
+  const start = attempt.length + discard.length + scope.length;
+  rows.push([scope.length,scope.length+invoke.length,attempt.length,0,0],
+    [start,start+report.length,shift-1,0,0]);
+  return {prefix,table:Buffer.concat([index(rows.length),...rows.flat().map(index)])};
+}
+
 function activityClasses(data, owners) {
   let pos = data.indexOf(0, 4) + 1;
   ensure(pos > 4 && data.readUInt32LE(pos) === 0x002e0010);
@@ -135,7 +156,7 @@ function activityClasses(data, owners) {
   if (!classes.size) return null;
   for (let i = 0; i < total; i++) { number(); traits(); }
   for (let i = count(); i; i--) { number(); traits(); }
-  const methods = new Map();
+  const methods = new Map(), guardedMethods = new Map();
   for (let i = count(); i; i--) {
     const method = number(), at = pos, stack = number(), rest = pos;
     const locals = number();
@@ -143,13 +164,20 @@ function activityClasses(data, owners) {
     const lengthAt = pos, length = number();
     skip(length);
     const end = pos;
-    const exceptions = count(), exceptionEnd = pos;
-    for (let j = exceptions * 5; j; j--) number();
+    const exceptions = count();
+    const handlers = [];
+    for (let j=0;j<exceptions;j++) {
+      const from=number(), to=number(), target=number(), type=number(), name=number();
+      ensure(from<to && to<=length && target<length);
+      handlers.push({from,to,target,type,name});
+    }
+    const exceptionEnd = pos;
     traits();
     const code = data.subarray(end - length, end);
-    if (!exceptions && code.length >= 3 && code[0] === 0xd0 && code[1] === 0x30 && code[length-1] === 0x47) {
-      ensure(!methods.has(method));
-      methods.set(method, {at, stack, rest, lengthAt, end, exceptionEnd, code, locals, signature: signatures[method]});
+    if (code.length >= 3 && code[0] === 0xd0 && code[1] === 0x30 && code[length-1] === 0x47) {
+      ensure(!methods.has(method) && !guardedMethods.has(method));
+      const table = exceptions ? guardedMethods : methods;
+      table.set(method, {at, stack, rest, lengthAt, end, exceptionEnd, code, locals, handlers, signature: signatures[method]});
     }
   }
   ensure(pos === data.length);
@@ -159,7 +187,11 @@ function activityClasses(data, owners) {
     // Flash resolves the battle helpers in the explicit empty package.
     // Index zero is a reserved pool entry and breaks getlex on PPAPI 32.
     const battle = calls.some(c=>c.helper==='EasyBattleEffectCleanup' || c.helper==='EasyBattleUnitDetails');
-    const packageName = battle ? strings.append(index(0)) : 0;
+    function literal(value) {
+      const bytes = Buffer.from(value);
+      return strings.append(Buffer.concat([index(bytes.length),bytes]));
+    }
+    const packageName = battle ? literal('') : 0;
     const publicNS = namespaces.append(Buffer.concat([index(22),index(packageName)]));
     const references = new Map();
     function ref(text) {
@@ -179,17 +211,21 @@ function activityClasses(data, owners) {
         Buffer.from([0x4f]),ref(action),index(fields.length)]);
       const { at, end, stack, rest, lengthAt, code } = body;
       if (optionalCleanup) {
-        // Only the optional call may fail. AVM2 clears the scope stack on
-        // exception, so discard the error and restore the receiver scope.
         ensure(before && helper==='EasyBattleEffectCleanup' && action==='releaseOptimizedEffects');
-        const resume = Buffer.from([0x10,3,0,0, 0x29,0xd0,0x30]);
-        const limit = 2 + invoke.length;
-        const handler = Buffer.concat([index(1),index(2),index(limit),index(limit+4),index(0),index(0)]);
-        edits.push({at,end:body.exceptionEnd,bytes:Buffer.concat([index(Math.max(stack, fields.length+1)),
-          data.subarray(rest,lengthAt),index(code.length+invoke.length+resume.length),
-          code.subarray(0,2),invoke,resume,code.subarray(2),handler])});
+        // Keep the entire native body together, including its scope prologue.
+        // Append our handlers last so native newcatch indices stay unchanged.
+        const external = namespaces.append(Buffer.concat([index(22),index(literal('flash.external'))]));
+        const api = names.append(Buffer.concat([index(7),index(external),index(literal('ExternalInterface'))]));
+        const report = Buffer.concat([index(0x60),index(api),
+          index(0x2c),index(literal('console.warn')),
+          index(0x2c),index(literal('EasyLauncher:effect-cleanup-failed')),
+          index(0x4f),ref('call'),index(2)]);
+        const {prefix,table} = cleanupPrefix(invoke,report,body.handlers);
+        edits.push({at,end:body.exceptionEnd,bytes:Buffer.concat([index(Math.max(stack,3)),
+          data.subarray(rest,lengthAt),index(code.length+prefix.length),prefix,code,table])});
         continue;
       }
+      ensure(!body.handlers.length);
       const split = before ? 2 : code.length - 1;
       edits.push({at,end,bytes:Buffer.concat([index(Math.max(stack, fields.length+1)),
         data.subarray(rest,lengthAt),index(code.length+invoke.length),
@@ -204,7 +240,7 @@ function activityClasses(data, owners) {
     }
     return Buffer.concat([...parts,data.subarray(cursor)]);
   }
-  return {classes,methods,signatures,assemble,names:names.values};
+  return {classes,methods,guardedMethods,signatures,assemble,names:names.values};
 }
 
 module.exports = { activityClasses };

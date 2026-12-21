@@ -69,7 +69,8 @@ function plan(abc, details) {
   function call(owner, name, signature, action, registers, field, type, tail=false) {
     const members = abc.classes.get(prefix+owner);
     const method = members?.get(name);
-    const body = method?.kind===1 && abc.methods.get(method.value);
+    const body = method?.kind===1 && (abc.methods.get(method.value) ||
+      (owner===effects && abc.guardedMethods?.get(method.value)));
     const slot = field && members?.get(field);
     if (!body || !body.signature || body.signature.join(',')!==signature ||
         registers.some(i=>i>=body.locals) || (field && (slot?.kind!==0 || slot.type!==type)) ||
