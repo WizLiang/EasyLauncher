@@ -116,8 +116,39 @@ if(process.env.BATTLE_MOVIE && process.env.BATTLE_RESOURCES){
     }
     const manifest=assets.read('battle-unit-details.json');
     assert.equal(helper({...manifest,edits:manifest.edits.map(([a,b,c],i)=>[a,b,i===2?'AAAA':c])},true),null);
-    const partial=patchBattleViews(original.movie,original.body,true,d=>d?null:assets.read('battle-effect-cleanup.json'));
+    const partial=patchBattleViews(original.movie,original.body,true,d=>d?null:helper(assets.read('battle-effect-cleanup.json'),false));
     assert.equal(partial.panel,false);
     assert.equal(partial.cleanup,true);
   });
 }
+
+test('synthetic cleanup patch survives an unsupported sibling and preserves unrelated methods',()=>{
+  const owner=prefix+'motion.manager.effect';
+  const names=[owner,'EffectManager','domainMap','Dictionary','destroy','void','other'];
+  const b=(...items)=>Buffer.from(items);
+  const abc=Buffer.concat([
+    b(0,0,0,0,0,16,0,46,0,1,1,1,names.length+1),
+    ...names.map(s=>Buffer.concat([b(s.length),Buffer.from(s)])),
+    b(3,22,1,22,0,1,7),
+    ...names.slice(1).map((_,i)=>b(7,i?2:1,i+2)),
+    b(3,0,0,0,0, 0,5,0,0, 0,5,0,0),
+    b(0,1,1,0,0,0,0,3, 2,0,1,3,0, 4,1,0,1, 6,1,0,2),
+    b(0,0,0,3),
+    ...[0,1,2].map(id=>b(id,1,1,0,1,4,0xd0,0x30,0x02,0x47,0,0))
+  ]);
+  const bad=Buffer.from('unsupported '+prefix);
+  const body=Buffer.concat([Buffer.alloc(5),tag(82,bad),tag(82,abc),b(0,0)]);
+  const header=Buffer.from('4657530b00000000','hex');
+  const library=Buffer.from('\x01\0\0\0EasyLauncher.battleEffectCleanup\0');
+  const result=patchBattleViews(header,body,true,panel=>panel?null:library);
+  assert.equal(result.cleanup,true);
+  assert.equal(result.panel,false);
+  header.writeUInt32LE(result.body.length+8,4);
+  const blocks=readActivityCode(Buffer.concat([header,result.body])).code;
+  assert.deepEqual(blocks[0].data,bad);
+  assert.deepEqual(blocks[1].data,library);
+  const methods=activityClasses(blocks[2].data,new Set([owner+'.EffectManager'])).methods;
+  assert.deepEqual(methods.get(1).code,b(0xd0,0x30,0x60,7,0xd0,0x66,2,0x4f,8,1,0x02,0x47));
+  assert.deepEqual(methods.get(2).code,b(0xd0,0x30,0x02,0x47));
+  assert.equal(patchBattleViews(header,result.body,true,()=>library),null);
+});

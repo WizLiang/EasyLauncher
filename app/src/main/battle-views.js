@@ -63,7 +63,7 @@ function plan(abc, details) {
   return {cleanup,panel:panel.every(Boolean) && unique.size===panel.length && !unique.has(cleanup?.body) ? panel : []};
 }
 
-function patchBattleViews(movie,body,details,manifestFor) {
+function patchBattleViews(movie,body,details,libraryFor) {
   const input = readMovieCode(movie,body);
   if (!input || input.code.length>128) return null;
   let panel, cleanup;
@@ -71,7 +71,9 @@ function patchBattleViews(movie,body,details,manifestFor) {
     if (block.data.toString('ascii',4,23)==='EasyLauncher.battle' ||
         block.data.includes('EasyBattleUnitDetails') || block.data.includes('EasyBattleEffectCleanup')) return null;
     if (!block.data.includes(prefix)) continue;
-    const abc = activityClasses(block.data,owners);
+    let abc;
+    try { abc = activityClasses(block.data,owners); }
+    catch { continue; }
     if (!abc) continue;
     const result = plan(abc,details);
     if (result.panel.length) {
@@ -84,10 +86,10 @@ function patchBattleViews(movie,body,details,manifestFor) {
     }
   }
   // The details component defines both helper classes. Install only once.
-  let library = panel && helper(manifestFor(true),true);
+  let library = panel && libraryFor(true);
   if (!library) {
     panel = null;
-    library = cleanup && helper(manifestFor(false),false);
+    library = cleanup && libraryFor(false);
   }
   if (!library) return null;
   const edits = new Map();

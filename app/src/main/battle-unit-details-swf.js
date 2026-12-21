@@ -46,9 +46,9 @@ function patchBattleUnitDetails(bytes, details = true, report) {
     patched = legacy(body,manifest);
     features = {panel:details,cleanup:true,structural:false};
   } else {
-    const {patchBattleViews} = require('./battle-views');
+    const {patchBattleViews,helper} = require('./battle-views');
     let result;
-    try { result = patchBattleViews(movie,body,details,manifestFor); }
+    try { result = patchBattleViews(movie,body,details,panel=>helper(manifestFor(panel),panel)); }
     catch { return null; }
     if (!result) return null;
     patched = result.body;
