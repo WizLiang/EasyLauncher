@@ -143,20 +143,24 @@ function activityClasses(data, owners) {
     const lengthAt = pos, length = number();
     skip(length);
     const end = pos;
-    const exceptions = count();
+    const exceptions = count(), exceptionEnd = pos;
     for (let j = exceptions * 5; j; j--) number();
     traits();
     const code = data.subarray(end - length, end);
     if (!exceptions && code.length >= 3 && code[0] === 0xd0 && code[1] === 0x30 && code[length-1] === 0x47) {
       ensure(!methods.has(method));
-      methods.set(method, {at, stack, rest, lengthAt, end, code, locals, signature: signatures[method]});
+      methods.set(method, {at, stack, rest, lengthAt, end, exceptionEnd, code, locals, signature: signatures[method]});
     }
   }
   ensure(pos === data.length);
 
   function assemble(calls) {
     const edits = [];
-    const publicNS = namespaces.append(Buffer.from([22,0]));
+    // Flash resolves the battle helpers in the explicit empty package.
+    // Index zero is a reserved pool entry and breaks getlex on PPAPI 32.
+    const battle = calls.some(c=>c.helper==='EasyBattleEffectCleanup' || c.helper==='EasyBattleUnitDetails');
+    const packageName = battle ? strings.append(index(0)) : 0;
+    const publicNS = namespaces.append(Buffer.concat([index(22),index(packageName)]));
     const references = new Map();
     function ref(text) {
       if (!references.has(text)) {
@@ -165,7 +169,7 @@ function activityClasses(data, owners) {
       }
       return references.get(text);
     }
-    for (const {body, helper, action, fields, before, registers} of calls) {
+    for (const {body, helper, action, fields, before, registers, optionalCleanup} of calls) {
       const args = fields.map((id,i) => {
         const local = registers?.[i] ?? 0;
         ensure(Number.isInteger(local) && local >= 0 && local < body.locals && local <= 3);
@@ -174,6 +178,18 @@ function activityClasses(data, owners) {
       const invoke = Buffer.concat([Buffer.from([0x60]),ref(helper), ...args,
         Buffer.from([0x4f]),ref(action),index(fields.length)]);
       const { at, end, stack, rest, lengthAt, code } = body;
+      if (optionalCleanup) {
+        // Only the optional call may fail. AVM2 clears the scope stack on
+        // exception, so discard the error and restore the receiver scope.
+        ensure(before && helper==='EasyBattleEffectCleanup' && action==='releaseOptimizedEffects');
+        const resume = Buffer.from([0x10,3,0,0, 0x29,0xd0,0x30]);
+        const limit = 2 + invoke.length;
+        const handler = Buffer.concat([index(1),index(2),index(limit),index(limit+4),index(0),index(0)]);
+        edits.push({at,end:body.exceptionEnd,bytes:Buffer.concat([index(Math.max(stack, fields.length+1)),
+          data.subarray(rest,lengthAt),index(code.length+invoke.length+resume.length),
+          code.subarray(0,2),invoke,resume,code.subarray(2),handler])});
+        continue;
+      }
       const split = before ? 2 : code.length - 1;
       edits.push({at,end,bytes:Buffer.concat([index(Math.max(stack, fields.length+1)),
         data.subarray(rest,lengthAt),index(code.length+invoke.length),

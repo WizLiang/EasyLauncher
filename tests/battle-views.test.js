@@ -108,6 +108,12 @@ if(process.env.BATTLE_MOVIE && process.env.BATTLE_RESOURCES){
       const {panel,cleanup}=plan(before,details);
       const changes=new Map([...panel,cleanup].map(c=>[c.body,c]));
       for(const [id,b] of before.methods){
+        if (b===cleanup.body) {
+          // Guarded methods are deliberately excluded by the patch reader.
+          assert.equal(after.methods.has(id),false);
+          assert.ok(code[1].data.includes(Buffer.concat([Buffer.from([0x10,3,0,0,0x29,0xd0,0x30]),b.code.subarray(2)])));
+          continue;
+        }
         const output=after.methods.get(id).code;
         const change=changes.get(b);
         if (!change) assert.deepEqual(output,b.code);
@@ -177,8 +183,14 @@ test('synthetic cleanup patch survives an unsupported sibling and preserves unre
   const blocks=readActivityCode(Buffer.concat([header,result.body])).code;
   assert.deepEqual(blocks[0].data,bad);
   assert.deepEqual(blocks[1].data,library);
-  const methods=activityClasses(blocks[2].data,new Set([owner+'.EffectManager'])).methods;
-  assert.deepEqual(methods.get(1).code,b(0xd0,0x30,0x60,7,0xd0,0x66,2,0x4f,8,1,0x02,0x47));
+  const {methods,names:pool}=activityClasses(blocks[2].data,new Set([owner+'.EffectManager']));
+  for(const id of [7,8]) assert.deepEqual(pool[id].ns,{kind:22,name:''});
+  assert.equal(methods.has(1),false);
+  assert.ok(blocks[2].data.includes(b(
+    0xd0,0x30,0x60,7,0xd0,0x66,2,0x4f,8,1,
+    0x10,3,0,0,0x29,0xd0,0x30,0x02,0x47,
+    1,2,10,14,0,0,0 // catch only the helper, never the original body
+  )));
   assert.deepEqual(methods.get(2).code,b(0xd0,0x30,0x02,0x47));
   assert.equal(patchBattleViews(header,result.body,true,()=>library),null);
 });

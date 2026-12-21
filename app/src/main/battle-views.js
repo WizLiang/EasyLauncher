@@ -80,6 +80,7 @@ function plan(abc, details) {
       helper:owner===effects?'EasyBattleEffectCleanup':'EasyBattleUnitDetails'};
   }
   const cleanup = call(effects,'destroy','void','releaseOptimizedEffects',[0],'domainMap','Dictionary');
+  if (cleanup) cleanup.optionalCleanup = true;
   const panel = details ? [
     call(scene,'$init','','bind',[0,0],'_itemDisplayList','Array',true),
     call(scene,'destroy','void','unbind',[0]),
