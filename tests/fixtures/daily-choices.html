@@ -19,6 +19,7 @@
       if(channel==='timed-activities'){
         if(id?.value){
           check(id.token==='mixed'&&!('items' in id.value),'no queue data in activity settings');
+          check(id.value.warFull==='inspire','ordinary war strategy saved');
           check(id.value.autoWar&&!id.value.autoCross,'save separate gvg toggles');
           check(id.value.autoEscort&&id.value.escortFormation===2&&id.value.escortAfterFree==='coins','timed escort typed choices');
           check(id.value.beastFormation===8&&id.value.beastRetreat==='below447'&&!id.value.beastCapture,'typed beast settings without starting capture');
@@ -119,6 +120,8 @@
       get('[data-timed=autoWar]').click();
       check(get('[data-activity=autoWar]').open&&!get('[name=autoWar]').checked&&!get('[name=autoCross]').checked,'gvg opt-in');
       get('[name=autoWar]').click();
+      check(get('[name=warFull]').value==='stop','ordinary war defaults to stop');
+      chooseTimed('warFull',2);
       check(get('[data-activity=autoWar] [data-state]').textContent==='待保存','gvg pending');
       get('.daily-add-toggle').click();
       get('[data-timed=beast]').click();
