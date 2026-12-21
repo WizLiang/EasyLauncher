@@ -26,8 +26,6 @@
 
 **[下载最新正式版](https://github.com/WizLiang/EasyLauncher/releases/latest)** · [安装与更新](#三步安装或更新) · [用户手册](docs/user-guide.md) · [历史版本](https://github.com/WizLiang/EasyLauncher/releases) · [反馈问题](https://github.com/WizLiang/EasyLauncher/issues)
 
-<img src="docs/launcher.png" alt="EasyLauncher 首页展开辅助功能，可设置变速方式、快捷键和自动日常" width="320">
-
 ## 核心功能
 
 - **多账号管理** · 账号分组、搜索、置顶、独立角色会话与快捷切换。
@@ -119,22 +117,3 @@ EasyLauncher 是出于个人兴趣、技术学习及软件维护目的开展的�
 
 - 原版 EasyLauncher（1.4.1 及此前版本）作者：**依赖小黑**。
 - 原项目参考：火影OL助手、[NarutoOnlineLauncher](https://github.com/kirito10010/naruto-launcher)、GameLauncher、360游戏大厅、KonohaHubLauncher。
-
-## 仓库数据
-
-<a href="https://star-history.com/#WizLiang/EasyLauncher&Date">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=WizLiang/EasyLauncher&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=WizLiang/EasyLauncher&type=Date" />
-   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=WizLiang/EasyLauncher&type=Date" />
- </picture>
-</a>
-
-<details>
-<summary><strong>展开查看：累计克隆、浏览与补丁下载统计</strong></summary>
-
-[![仓库累计克隆、浏览与补丁下载](https://raw.githubusercontent.com/WizLiang/EasyLauncher/traffic-data/traffic.svg)](https://github.com/WizLiang/EasyLauncher/tree/traffic-data)
-
-数据每日自动归档更新，查看 [每日明细表](https://github.com/WizLiang/EasyLauncher/tree/traffic-data)，统计口径见 [统计说明](docs/traffic.md)。
-
-</details>
