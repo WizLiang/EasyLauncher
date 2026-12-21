@@ -124,11 +124,11 @@ function activityClasses(data, owners) {
     number();
     if (byte() & 8) number();
     for (let j = count(); j; j--) number();
-    number();
+    const initializer = number();
     const path = name?.ns?.name + '.' + name?.name;
     if (name?.kind === 7 && name.ns?.kind === 22 && owners.has(path)) {
       ensure(!classes.has(path));
-      classes.set(path, new Map());
+      classes.set(path, new Map([['$init', {kind:1, value:initializer}]]));
     }
     traits(classes.get(path));
   }
@@ -138,7 +138,8 @@ function activityClasses(data, owners) {
   const methods = new Map();
   for (let i = count(); i; i--) {
     const method = number(), at = pos, stack = number(), rest = pos;
-    number(); number(); number();
+    const locals = number();
+    number(); number();
     const lengthAt = pos, length = number();
     skip(length);
     const end = pos;
@@ -148,7 +149,7 @@ function activityClasses(data, owners) {
     const code = data.subarray(end - length, end);
     if (!exceptions && code.length >= 3 && code[0] === 0xd0 && code[1] === 0x30 && code[length-1] === 0x47) {
       ensure(!methods.has(method));
-      methods.set(method, {at, stack, rest, lengthAt, end, code, signature: signatures[method]});
+      methods.set(method, {at, stack, rest, lengthAt, end, code, locals, signature: signatures[method]});
     }
   }
   ensure(pos === data.length);
@@ -164,9 +165,13 @@ function activityClasses(data, owners) {
       }
       return references.get(text);
     }
-    for (const {body, helper, action, fields, before} of calls) {
-      const invoke = Buffer.concat([Buffer.from([0x60]),ref(helper),
-        ...fields.map(id => id ? Buffer.concat([Buffer.from([0xd0,0x66]),index(id)]) : Buffer.from([0xd0])),
+    for (const {body, helper, action, fields, before, registers} of calls) {
+      const args = fields.map((id,i) => {
+        const local = registers?.[i] ?? 0;
+        ensure(Number.isInteger(local) && local >= 0 && local < body.locals && local <= 3);
+        return id ? Buffer.concat([Buffer.from([0xd0+local,0x66]),index(id)]) : Buffer.from([0xd0+local]);
+      });
+      const invoke = Buffer.concat([Buffer.from([0x60]),ref(helper), ...args,
         Buffer.from([0x4f]),ref(action),index(fields.length)]);
       const { at, end, stack, rest, lengthAt, code } = body;
       const split = before ? 2 : code.length - 1;
@@ -183,7 +188,7 @@ function activityClasses(data, owners) {
     }
     return Buffer.concat([...parts,data.subarray(cursor)]);
   }
-  return {classes,methods,signatures,assemble};
+  return {classes,methods,signatures,assemble,names:names.values};
 }
 
 module.exports = { activityClasses };
