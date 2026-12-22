@@ -558,7 +558,6 @@ function start({ app, paths, settings, resource }) {
       });
       let cleanupReported = false;
       guest.on('console-message', (_event, _level, message) => {
-        if (message==='EasyLauncher:crew-refresh' && gameLocation(guest.getURL())) flash.step('refreshRequested');
         if (cleanupReported || message !== 'EasyLauncher:effect-cleanup-failed') return;
         cleanupReported = true;
         flash.step('cleanupError');

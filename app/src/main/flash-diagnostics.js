@@ -9,7 +9,7 @@ const catalog = new Map([
   ['八门修炼','autoEightGates'],['一键达摩','autoDamo'],['忍者拼图','autoNinjaJigsaw'],
   ['任务总动员辅助','missionCardsAssist'],['忍具特训辅助','weaponTrainingAssist'],['商人体力药水','autoMerchantPotions']
 ]);
-const loading = new Set(['game','player','confirmed','timeout','failed','pluginCrash','rendererExit',
+const loading = new Set(['ambiguous','missingIdentity','checkFailed','game','player','confirmed','timeout','failed','pluginCrash','rendererExit',
   'loginPage','loginFrame','selectionPage','hallPage','homePage','cleanupError']);
 const recovery = new Set(['refreshRequested','returnedHome','reentryStarted','reentryConfirmed']);
 const failures = new Set(['response','oversize','timeout','missingAsset','exception','resumeFailed']);
@@ -22,7 +22,8 @@ function flashDiagnostics(now=Date.now) {
     const id=++sequence;
     const elapsed=()=>Math.max(0,now()-start);
     let monitor='unknown', closed=false;
-    function touch(){
+    function touch(force=false){
+      if(!force&&!tabs.has(id))return;
       tabs.delete(id);
       tabs.set(id,snapshot);
       if(tabs.size>limit)tabs.delete(tabs.keys().next().value);
@@ -56,7 +57,6 @@ function flashDiagnostics(now=Date.now) {
             attempts:attempts[i].attempts,atMs,durationMs:Math.max(0,elapsed()-atMs),
             originalContinued:fallback===true});
         }
-        touch();
       };
     }
     function snapshot(settings){
@@ -69,8 +69,8 @@ function flashDiagnostics(now=Date.now) {
       }
       return {tab:id,closed,monitor,resourceAdapters,gameLoading,transferRecovery};
     }
-    guest.once('destroyed',()=>{closed=true;});
-    touch();
+    guest.once('destroyed',()=>{closed=true;touch(true);});
+    touch(true);
     return {step,begin,monitor(ok){if(!closed)monitor=ok?'ready':'failed';}};
   }
   function report(settings){

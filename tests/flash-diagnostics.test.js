@@ -72,6 +72,7 @@ test('per-tab chronology is bounded and ignores stale requests and untrusted fie
   assert.equal(first.gameLoading.length,0);
   assert.equal(first.resourceAdapters['玩家显示'].durationMs,5);
   assert.equal(first.resourceAdapters['玩家显示'].attempts,2);
+  assert.equal(first.resourceAdapters['玩家显示'].status,'loaded');
   assert.equal(second.gameLoading.length,16);
   assert.equal(second.resourceAdapters['玩家显示'].status,'unknown');
   assert.doesNotMatch(JSON.stringify([first,second]),/PRIVATE/);
@@ -91,4 +92,57 @@ test('local JSON includes loading and transfer steps but shared report and previ
     assert.doesNotMatch(options.detail,/returnedHome/);
     return {response:0};
   }},{},json);
+});
+test('late completions cannot resurrect evicted tabs, but closing one records interruption',()=>{
+  const d=flashDiagnostics(),guest=new EventEmitter(),first=d.attach(guest);
+  const old=first.begin(crew,['转职后原页刷新']);
+  first.begin(battle,['不良状态显示']);
+  for(let i=0;i<10;i++)d.attach(new EventEmitter());
+  old('unsupported');first.step('timeout');
+  assert.equal(d.report(settings).flashTabs[0].tab,2);
+  guest.emit('destroyed');
+  const tabs=d.report(settings).flashTabs;
+  assert.equal(tabs.length,10);
+  assert.equal(tabs[9].tab,1);
+  assert.equal(tabs[9].resourceAdapters['不良状态显示'].status,'interrupted');
+});
+test('diagnostic timeline includes fixed confirmation failures',()=>{
+  const d=flashDiagnostics(),tab=d.attach(new EventEmitter());
+  const steps=['ambiguous','missingIdentity','checkFailed'];
+  steps.forEach(tab.step);
+  assert.deepEqual(d.report(settings).flashTabs[0].gameLoading.map(x=>x.event),steps);
+});
+test('battle selection and patching use the same snapshot across response delay',async t=>{
+  let active=true;
+  const guest=new EventEmitter(),d=flashDiagnostics();
+  guest.isDestroyed=()=>false;
+  guest.debugger=Object.assign(new EventEmitter(),{sendCommand:async name=>{
+    if(name==='Fetch.getResponseBody')active=false;
+    return {body:'test'};
+  }});
+  const resource=new VisibilityResource(guest,()=>{},{diagnostics:d.attach(guest),enabled:()=>active,
+    patch:(_bytes,_url,enabled,record)=>{
+      record({panel:enabled('battleStatusDisplay'),cleanup:true});
+      return Buffer.from('ok');
+    }});
+  t.after(()=>resource.stop());
+  await resource.respond({requestId:'r',responseStatusCode:200,request:{url:battle}});
+  assert.equal(active,false);
+  assert.equal(d.report(settings).flashTabs[0].resourceAdapters['不良状态显示'].status,'loaded');
+});
+test('QQ hall records only the live official child frame refresh signal',async t=>{
+  const {PlayerVisibility}=require('../app/src/main/player-visibility');
+  const guest=new EventEmitter(),events=[];
+  guest.isDestroyed=()=>false;
+  guest.getURL=()=>'https://minigame.qq.com/';
+  guest.debugger=Object.assign(new EventEmitter(),{isAttached:()=>true,sendCommand:async()=>({})});
+  const controller=new PlayerVisibility(guest,()=>{},{resource:{diagnostics:{monitor(){},step:k=>events.push(k)}}});
+  t.after(()=>controller.stop());
+  const emit=(method,payload)=>guest.debugger.emit('message',{},'Runtime.'+method,payload);
+  const signal=id=>emit('consoleAPICalled',{type:'info',executionContextId:id,args:[{value:'EasyLauncher:crew-refresh'}]});
+  emit('executionContextCreated',{context:{id:2,origin:'https://game.huoying.qq.com',auxData:{isDefault:true}}});
+  signal(1);signal(2);
+  emit('executionContextDestroyed',{executionContextId:2});
+  signal(2);
+  assert.deepEqual(events,['refreshRequested']);
 });

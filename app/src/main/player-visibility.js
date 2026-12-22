@@ -147,7 +147,7 @@ class PlayerVisibility {
     this.fpsVisible = false;
     this.onShopVisibility = options.onShopVisibility || (() => {});
     this.potionContexts = new Set();
-    this.potionGameContexts = new Set();
+    this.officialGameContexts = new Set();
     this.merchantContexts = new Set();
     this.potionAttempts = 0;
     this.waitForLogin = !!options.waitForLogin;
@@ -184,6 +184,13 @@ class PlayerVisibility {
     };
     contents.on('did-start-navigation', this.navigation);
     this.message = (_event, method, params) => {
+      // The game can be a child frame of the QQ hall. Use the emitting
+      // default game context rather than the top-level webview URL.
+      if (method==='Runtime.consoleAPICalled' && params.type==='info' &&
+          params.args?.[0]?.value==='EasyLauncher:crew-refresh' &&
+          this.officialGameContexts.has(params.executionContextId)) {
+        options.resource?.diagnostics?.step('refreshRequested');
+      }
       this.meowQuiz.onMessage(method, params);
       if (method === 'Runtime.executionContextDestroyed' && this.meowQuiz.contextId === params.executionContextId) {
         this.meowQuiz.stop('游戏页面已变化，喵问答已停止');
@@ -192,7 +199,7 @@ class PlayerVisibility {
         if (/^https?:\/\//i.test(params.context.origin) && !isGamePage(params.context.origin, this.hosts)) return;
         this.featureAttempts = 0;
         if (params.context.origin === 'https://game.huoying.qq.com') {
-          this.potionGameContexts.add(params.context.id);
+          this.officialGameContexts.add(params.context.id);
           this.potionAttempts = 0;
         }
         this.contexts.add(params.context.id); this.revision++; this.startPolling();
@@ -203,7 +210,7 @@ class PlayerVisibility {
       if (method === 'Runtime.executionContextDestroyed') {
         if (!this.contexts.delete(params.executionContextId)) return;
         this.potionContexts.delete(params.executionContextId);
-        this.potionGameContexts.delete(params.executionContextId);
+        this.officialGameContexts.delete(params.executionContextId);
         this.merchantContexts.delete(params.executionContextId);
         this.probeContexts.delete(params.executionContextId);
         this.clearCombatPowerContext(params.executionContextId);
@@ -220,7 +227,7 @@ class PlayerVisibility {
         this.festivalGifts.stop();
         this.onlineGifts.stop(); this.fairyActivity.stop(); this.dailyQueue.stop('游戏页面已变化，任务队列已停止'); this.meowQuiz.stop('游戏页面已变化，喵问答已停止'); this.sealedNinja.stop(); this.teamDungeon.stop(); this.treasure.stop(); this.abundance.stop(); this.ninjaQuiz.stop(); this.survival.stop(); this.rankedBattle.stop(); this.arena.stop(); this.befall.stop(); this.wanted.stop(); this.escort.stop();
         this.potionContexts.clear();
-        this.potionGameContexts.clear();
+        this.officialGameContexts.clear();
         this.merchantContexts.clear();
         this.probeContexts.clear();
         this.combatPowerKeys.clear();
@@ -538,14 +545,14 @@ class PlayerVisibility {
       for (const contextId of this.contexts) {
         if (revision !== this.revision || this.stopped) break;
         try {
-          if (watchPotions && this.potionGameContexts.has(contextId) && !this.potionContexts.has(contextId)) {
+          if (watchPotions && this.officialGameContexts.has(contextId) && !this.potionContexts.has(contextId)) {
             try {
               await this.api.sendCommand('Runtime.addBinding', { name: 'easyLauncherPotionGain', executionContextId: contextId });
               if (!this.stopped && this.contexts.has(contextId)) this.potionContexts.add(contextId);
             } catch (_) { /* Navigation can destroy the context before the binding is installed. */ }
           }
           if (revision !== this.revision || this.stopped) break;
-          if (watchCombatPower && this.potionGameContexts.has(contextId) && !this.probeContexts.has(contextId)) {
+          if (watchCombatPower && this.officialGameContexts.has(contextId) && !this.probeContexts.has(contextId)) {
             try {
               await this.api.sendCommand('Runtime.addBinding', { name: COMBAT_POWER_BINDING, executionContextId: contextId });
               if (!this.stopped && this.contexts.has(contextId)) this.probeContexts.add(contextId);
@@ -585,7 +592,7 @@ class PlayerVisibility {
       }
       if (revision === this.revision && settled && !pending && (!this.waitForLogin || this.loginConfirmed)) {
         if (featuresPending && ++this.featureAttempts < 20) return;
-        if (this.watchPotions() && this.potionGameContexts.size && !potionReady) {
+        if (this.watchPotions() && this.officialGameContexts.size && !potionReady) {
           if (++this.potionAttempts < 30) return;
           this.log('体力药水日志：背包监听未就绪，可刷新游戏标签重试');
         }

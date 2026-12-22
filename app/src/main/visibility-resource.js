@@ -159,11 +159,16 @@ class VisibilityResource {
     let fulfilled = false, release;
     let finish, outcome='response', continued=false;
     const unsupported=[];
+    const options=new Map();
+    const enabled=key=>{
+      if(!options.has(key))options.set(key,this.enabled(key));
+      return options.get(key);
+    };
     let feature = '玩家显示', setting = null;
     const madara = isMadaraEffectResource(request.request.url);
     const sizeLimit = madara ? MADARA_EFFECT_MAX : MAX_MOVIE;
     if (madara) feature = '终焉斑特效';
-    if (isBattleUnitResource(request.request.url)) feature = this.enabled('battleStatusDisplay') ? '不良状态显示' : '战斗特效清理';
+    if (isBattleUnitResource(request.request.url)) feature = enabled('battleStatusDisplay') ? '不良状态显示' : '战斗特效清理';
     if (isPeinEffectResource(request.request.url)) feature = '神罚六天舞特效';
     if (isCoreFrameRateResource(request.request.url)) { feature = '游戏帧率'; setting = 'gameFrameRate'; }
     if (isMailboxResource(request.request.url)) { feature = '邮箱辅助'; setting = 'mailAssist'; }
@@ -177,13 +182,13 @@ class VisibilityResource {
     if(isCrew(request.request.url))feature='转职后原页刷新';
     const activity = isDamoResource(request.request.url);
     if (activity) {
-      feature = activityLabels.filter(([key]) => this.enabled(key)).map(([, label]) => label).join('、');
+      feature = activityLabels.filter(([key]) => enabled(key)).map(([, label]) => label).join('、');
     }
     if (isRankingStoreResource(request.request.url)) { feature = '商人体力药水'; setting = 'autoMerchantPotions'; }
     if (isJigsawResource(request.request.url)) { feature = '忍者拼图'; setting = 'autoNinjaJigsaw'; }
     try {
       if (activity && !feature) return;
-      if (setting && !this.enabled(setting)) return;
+      if (setting && !enabled(setting)) return;
       if (!this.target(request.request.url)) return;
       const labels=feature.split('、');
       if (feature==='不良状态显示') labels.push('战斗特效清理');
@@ -207,11 +212,11 @@ class VisibilityResource {
       if (this.stopped || this.contents.isDestroyed()) return;
       if (body.body.length > sizeLimit * (body.base64Encoded ? 1.34 : 1)) return;
       const bytes = Buffer.from(body.body, body.base64Encoded ? 'base64' : 'utf8');
-      const patched = await this.patch(bytes, request.request.url, this.enabled, (applied, mode) => {
+      const patched = await this.patch(bytes, request.request.url, enabled, (applied, mode) => {
         if (isBattleUnitResource(request.request.url)) {
           if (!applied.panel) unsupported.push('不良状态显示');
           if (!applied.cleanup) unsupported.push('战斗特效清理');
-          if (!applied.panel && this.enabled('battleStatusDisplay')) this.log('不良状态显示：未适配，保留原功能');
+          if (!applied.panel && enabled('battleStatusDisplay')) this.log('不良状态显示：未适配，保留原功能');
           if (!applied.cleanup) this.log('战斗特效清理：未适配，保留原功能');
           feature = [applied.panel && '不良状态显示',applied.cleanup && '战斗特效清理'].filter(Boolean).join('、');
           if (applied.structural) feature += '（结构适配）';
