@@ -59,6 +59,12 @@ function flashDiagnostics(now=Date.now) {
         }
       };
     }
+    let previousCrew=null;
+    function navigate(){
+      previousCrew=resources.get('转职后原页刷新')||null;
+      if(previousCrew?.status==='pending')previousCrew={...previousCrew,status:'interrupted'};
+      resources.clear();
+    }
     function snapshot(settings){
       const resourceAdapters={};
       for(const name of catalog.keys()){
@@ -67,11 +73,11 @@ function flashDiagnostics(now=Date.now) {
         resourceAdapters[name]=item?.status==='pending'
           ? {...item,status:closed?'interrupted':'pending'} : item||{status};
       }
-      return {tab:id,closed,monitor,resourceAdapters,gameLoading,transferRecovery};
+      return {tab:id,closed,monitor,previousCrew,resourceAdapters,gameLoading,transferRecovery};
     }
     guest.once('destroyed',()=>{closed=true;touch(true);});
     touch(true);
-    return {step,begin,monitor(ok){if(!closed)monitor=ok?'ready':'failed';}};
+    return {navigate,step,begin,monitor(ok){if(!closed)monitor=ok?'ready':'failed';}};
   }
   function report(settings){
     if (!tabs.size) return {schemaVersion:2};

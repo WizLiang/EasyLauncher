@@ -318,6 +318,7 @@ function start({ app, paths, settings, resource }) {
         if (isMainFrame && !inPage) log(`游戏标签 ${guest.id}：开始加载 ${pageHost(url)}`);
       });
       guest.on('did-navigate', (_event, url) => {
+        flash.navigate();
         if (!isReturnPage(url) && !gameLocation(url)) confirmedEntries.delete(guest);
         const previous = confirmedEntries.get(guest);
         if (previous && !previous.offered && isReturnPage(url) && !loginContext.revoked && !win.isDestroyed() &&
@@ -787,6 +788,10 @@ function start({ app, paths, settings, resource }) {
         return await notifyExport(dialog,win,content);
       }finally{exporting.delete(win);}
     }
+    handle('flash-status',event=>{
+      if(!launcher || launcher.isDestroyed() || event.sender!==launcher.webContents)return null;
+      return diagnostic.flashStatus(settings);
+    });
     handle('export-diagnostics',event=>runDiagnostics(event,false));
     handle('share-diagnostics',event=>runDiagnostics(event,true));
     handle('open-data', () => shell.openPath(paths.root));
