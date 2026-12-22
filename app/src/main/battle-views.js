@@ -69,7 +69,8 @@ function plan(abc, details) {
   function call(owner, name, signature, action, registers, field, type, tail=false) {
     const members = abc.classes.get(prefix+owner);
     const method = members?.get(name);
-    const body = method?.kind===1 && abc.methods.get(method.value);
+    const body = method?.kind===1 && (abc.methods.get(method.value) ||
+      (owner===effects && abc.guardedMethods?.get(method.value)));
     const slot = field && members?.get(field);
     if (!body || !body.signature || body.signature.join(',')!==signature ||
         registers.some(i=>i>=body.locals) || (field && (slot?.kind!==0 || slot.type!==type)) ||
@@ -80,6 +81,7 @@ function plan(abc, details) {
       helper:owner===effects?'EasyBattleEffectCleanup':'EasyBattleUnitDetails'};
   }
   const cleanup = call(effects,'destroy','void','releaseOptimizedEffects',[0],'domainMap','Dictionary');
+  if (cleanup) cleanup.optionalCleanup = true;
   const panel = details ? [
     call(scene,'$init','','bind',[0,0],'_itemDisplayList','Array',true),
     call(scene,'destroy','void','unbind',[0]),

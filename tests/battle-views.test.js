@@ -68,7 +68,7 @@ test('one incompatible panel hook rejects the whole panel but preserves cleanup'
   assert.equal(helper({edits:[[0,1,''],[21,0,''],[42,0,'']]},false),null);
 });
 
-test('known legacy movie still uses its verified exact delta',t=>{
+test('even an exact legacy match cannot replay an unguarded delta',t=>{
   const body=Buffer.concat([Buffer.alloc(5),tag(82,Buffer.from('test')),Buffer.alloc(2)]);
   const header=Buffer.from('4657530b00000000','hex');
   header.writeUInt32LE(8+body.length,4);
@@ -78,13 +78,7 @@ test('known legacy movie still uses its verified exact delta',t=>{
   expected[offset]=0x42;
   const manifest={original:hash(body),patched:hash(expected),edits:[[offset,1,'Qg==']]};
   t.mock.method(assets,'optional',()=>manifest);
-  const reports=[];
-  for(let i=0;i<2;i++){
-    const output=patchBattleUnitDetails(bytes,true,info=>reports.push(info));
-    assert.deepEqual(readActivityCode(output).body,expected);
-  }
-  assert.deepEqual(reports[0],{panel:true,cleanup:true,structural:false});
-  assert.deepEqual(reports[1],reports[0]);
+  assert.equal(patchBattleUnitDetails(bytes,true,()=>assert.fail('unexpected legacy patch')),null);
   assert.equal(patchBattleViews(header,body,true,()=>null),null);
 });
 
@@ -108,6 +102,12 @@ if(process.env.BATTLE_MOVIE && process.env.BATTLE_RESOURCES){
       const {panel,cleanup}=plan(before,details);
       const changes=new Map([...panel,cleanup].map(c=>[c.body,c]));
       for(const [id,b] of before.methods){
+        if (b===cleanup.body) {
+          const patched=after.guardedMethods.get(id);
+          assert.deepEqual(patched.code.subarray(-b.code.length),b.code);
+          assert.equal(patched.handlers.length,2);
+          continue;
+        }
         const output=after.methods.get(id).code;
         const change=changes.get(b);
         if (!change) assert.deepEqual(output,b.code);
@@ -152,7 +152,7 @@ if(process.env.BATTLE_MOVIE && process.env.BATTLE_RESOURCES){
   });
 }
 
-test('synthetic cleanup patch survives an unsupported sibling and preserves unrelated methods',()=>{
+for (const existing of [false,true]) test('guarded cleanup preserves native handlers and siblings, existing='+existing,()=>{
   const owner=prefix+'motion.manager.effect';
   const names=[owner,'EffectManager','domainMap','Dictionary','destroy','void','other'];
   const b=(...items)=>Buffer.from(items);
@@ -164,7 +164,9 @@ test('synthetic cleanup patch survives an unsupported sibling and preserves unre
     b(3,0,0,0,0, 0,5,0,0, 0,5,0,0),
     b(0,1,1,0,0,0,0,3, 2,0,1,3,0, 4,1,0,1, 6,1,0,2),
     b(0,0,0,3),
-    ...[0,1,2].map(id=>b(id,1,1,0,1,4,0xd0,0x30,0x02,0x47,0,0))
+    ...[0,1,2].map(id=>id===1 && existing
+      ? b(id,1,1,0,1,7,0xd0,0x30,0x20,0x03,0x29,0x02,0x47,1,0,4,4,0,0,0)
+      : b(id,1,1,0,1,4,0xd0,0x30,0x02,0x47,0,0))
   ]);
   const bad=Buffer.from('unsupported '+prefix);
   const body=Buffer.concat([Buffer.alloc(5),tag(82,bad),tag(82,abc),b(0,0)]);
@@ -177,8 +179,26 @@ test('synthetic cleanup patch survives an unsupported sibling and preserves unre
   const blocks=readActivityCode(Buffer.concat([header,result.body])).code;
   assert.deepEqual(blocks[0].data,bad);
   assert.deepEqual(blocks[1].data,library);
-  const methods=activityClasses(blocks[2].data,new Set([owner+'.EffectManager'])).methods;
-  assert.deepEqual(methods.get(1).code,b(0xd0,0x30,0x60,7,0xd0,0x66,2,0x4f,8,1,0x02,0x47));
+  const {methods,guardedMethods,names:pool}=activityClasses(blocks[2].data,new Set([owner+'.EffectManager']));
+  for(const id of [7,8]) assert.deepEqual(pool[id].ns,{kind:22,name:''});
+  assert.equal(methods.has(1),false);
+  const {code,handlers}=guardedMethods.get(1);
+  const original=existing?b(0xd0,0x30,0x20,0x03,0x29,0x02,0x47):b(0xd0,0x30,0x02,0x47);
+  const shift=code.length-original.length;
+  assert.deepEqual(code.subarray(shift),original);
+  assert.equal(handlers.length,existing?3:2);
+  if(existing) assert.deepEqual(handlers[0],{from:shift,to:shift+4,target:shift+4,type:0,name:0});
+  const [cleanup,logging]=handlers.slice(-2);
+  assert.deepEqual(code.subarray(cleanup.from,cleanup.to),b(0x60,7,0xd0,0x66,2,0x4f,8,1));
+  assert.equal(cleanup.target,cleanup.to+5);
+  assert.equal(logging.from,cleanup.target+3);
+  assert.equal(logging.target,shift-1);
+  assert.equal(code[logging.target],0x29);
+  assert.ok(blocks[2].data.includes('EasyLauncher:effect-cleanup-failed'));
+  for(const entry of [cleanup,logging]){
+    assert.deepEqual(code.subarray(entry.to,entry.to+2),b(0x1d,0x10));
+    assert.equal(entry.to+5+code.readIntLE(entry.to+2,3),shift);
+  }
   assert.deepEqual(methods.get(2).code,b(0xd0,0x30,0x02,0x47));
   assert.equal(patchBattleViews(header,result.body,true,()=>library),null);
 });

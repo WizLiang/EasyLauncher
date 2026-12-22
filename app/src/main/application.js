@@ -545,6 +545,12 @@ function start({ app, paths, settings, resource }) {
           if (!win.isDestroyed()) win.webContents.send('game-authenticated', guest.id, { qq, zoneId, windowName: card?.windowName });
         }
       });
+      let cleanupReported = false;
+      guest.on('console-message', (_event, _level, message) => {
+        if (cleanupReported || message !== 'EasyLauncher:effect-cleanup-failed') return;
+        cleanupReported = true;
+        log('战斗特效清理失败，继续执行游戏原生清理（每个标签仅记录一次）');
+      });
       guest.on('render-process-gone', (_event, details) => {
         log(`游戏标签 ${guest.id}：渲染进程退出 ${details.reason} (${details.exitCode})`);
         scheduleActiveFlash();
