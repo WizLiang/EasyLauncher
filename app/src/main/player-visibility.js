@@ -272,7 +272,7 @@ class PlayerVisibility {
     };
     this.api.on('message', this.message);
     try { if (!this.api.isAttached()) this.api.attach('1.3'); }
-    catch (_) { this.api.removeListener('message', this.message); this.stopped = true; log('玩家显示：Flash 桥接初始化失败，未修改游戏显示'); return; }
+    catch (_) { this.api.removeListener('message', this.message); this.stopped = true; options.resource?.diagnostics?.monitor(false); log('玩家显示：Flash 桥接初始化失败，未修改游戏显示'); return; }
     const { VisibilityResource } = require('./visibility-resource');
     this.resource = new VisibilityResource(contents, log, options.resource);
     this.watchPotions = options.potionLoggingEnabled || (() => !!options.onPotionGain);

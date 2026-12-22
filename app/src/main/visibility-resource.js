@@ -110,7 +110,7 @@ const patchResource = (bytes, url, enabled, report) => {
 };
 
 class VisibilityResource {
-  constructor(contents, log, { target = targetResource, patch = patchResource,
+  constructor(contents, log, { target = targetResource, patch = patchResource, diagnostics,
     enabled = key => key !== 'autoMerchantPotions' && key !== 'autoNinjaJigsaw' && key !== 'mapPlayersHidden' && key !== 'gameFrameRate',
     patterns = [
       '*://res.huoying.qq.com/*/entry.swf*',
@@ -134,10 +134,12 @@ class VisibilityResource {
     this.contents = contents; this.log = log; this.target = target; this.patch = patch; this.pending = new Set();
     this.api = contents.debugger; this.stopped = false;
     this.enabled = enabled;
+    this.diagnostics = diagnostics;
     this.message = (_event, method, params) => { if (method === 'Fetch.requestPaused') this.respond(params); };
     this.api.on('message', this.message);
     this.ready = this.api.sendCommand('Fetch.enable', { patterns: patterns.map(urlPattern => ({ urlPattern, requestStage: 'Response' })) })
-      .catch(() => { if (!this.stopped) log('玩家显示：资源适配初始化失败，保留原游戏资源'); });
+      .then(()=>diagnostics?.monitor(true))
+      .catch(() => { diagnostics?.monitor(false); if (!this.stopped) log('玩家显示：资源适配初始化失败，保留原游戏资源'); });
     contents.once('destroyed', () => this.stop());
   }
   stop() {
@@ -155,6 +157,8 @@ class VisibilityResource {
     if (this.pending.has(id)) return;
     this.pending.add(id);
     let fulfilled = false, release;
+    let finish, outcome='response', continued=false;
+    const unsupported=[];
     let feature = '玩家显示', setting = null;
     const madara = isMadaraEffectResource(request.request.url);
     const sizeLimit = madara ? MADARA_EFFECT_MAX : MAX_MOVIE;
@@ -180,7 +184,12 @@ class VisibilityResource {
     try {
       if (activity && !feature) return;
       if (setting && !this.enabled(setting)) return;
-      if (!this.target(request.request.url) || request.responseStatusCode !== 200 || request.responseErrorReason) return;
+      if (!this.target(request.request.url)) return;
+      const labels=feature.split('、');
+      if (feature==='不良状态显示') labels.push('战斗特效清理');
+      finish=this.diagnostics?.begin(request.request.url,labels);
+      if (request.responseStatusCode !== 200 || request.responseErrorReason) return;
+      outcome='oversize';
       const declared = (request.responseHeaders || []).find(h => h.name.toLowerCase() === 'content-length');
       if (declared && Number(declared.value) > sizeLimit) return;
       const budget = madara ? effects :
@@ -189,6 +198,7 @@ class VisibilityResource {
         release = await budget.acquire(this);
         if (this.stopped || this.contents.isDestroyed()) return;
         if (!release) {
+          outcome='timeout';
           this.log(feature + '：等待资源处理超时，保留原游戏资源');
           return;
         }
@@ -199,6 +209,8 @@ class VisibilityResource {
       const bytes = Buffer.from(body.body, body.base64Encoded ? 'base64' : 'utf8');
       const patched = await this.patch(bytes, request.request.url, this.enabled, (applied, mode) => {
         if (isBattleUnitResource(request.request.url)) {
+          if (!applied.panel) unsupported.push('不良状态显示');
+          if (!applied.cleanup) unsupported.push('战斗特效清理');
           if (!applied.panel && this.enabled('battleStatusDisplay')) this.log('不良状态显示：未适配，保留原功能');
           if (!applied.cleanup) this.log('战斗特效清理：未适配，保留原功能');
           feature = [applied.panel && '不良状态显示',applied.cleanup && '战斗特效清理'].filter(Boolean).join('、');
@@ -207,12 +219,14 @@ class VisibilityResource {
         }
         const selected = activityLabels.filter(([,label]) => feature.split('、').includes(label));
         const missing = selected.filter(([, ,key]) => !applied.includes(key)).map(([,label]) => label);
+        unsupported.push(...missing);
         if (missing.length) this.log(missing.join('、') + '：游戏资源版本未适配，保留原功能');
         feature = selected.filter(([, ,key]) => applied.includes(key)).map(([,label]) => label).join('、');
         if (mode) feature += '（' + mode + '）';
       });
       if (this.stopped || this.contents.isDestroyed()) return;
       if (!patched) {
+        outcome='unsupported';
         const resourcePath = new URL(request.request.url).pathname;
         this.log(feature + '：游戏资源版本未适配，保留原资源 ' + resourcePath);
         return;
@@ -221,11 +235,17 @@ class VisibilityResource {
       headers.push({ name: 'Content-Length', value: String(patched.length) }, { name: 'Cache-Control', value: 'no-store' });
       await api.sendCommand('Fetch.fulfillRequest', { requestId: id, responseCode: 200, responseHeaders: headers, body: patched.toString('base64') });
       fulfilled = true; if (!this.stopped) this.log(feature + '：Flash 资源已加载');
-    } catch (error) { if (!this.stopped && !(error instanceof FlashAssetError)) this.log(feature + '：资源适配失败，保留原游戏资源（' + (error && error.message) + '）'); }
+    } catch (error) {
+      outcome=error instanceof FlashAssetError?'missingAsset':'exception';
+      if (!this.stopped && !(error instanceof FlashAssetError)) this.log(feature + '：资源适配失败，保留原游戏资源（' + (error && error.message) + '）'); }
     finally {
       if (release) release();
-      if (!fulfilled && !this.stopped && !this.contents.isDestroyed()) { try { await api.sendCommand('Fetch.continueRequest', { requestId: id }); } catch (_) {} }
+      if (!fulfilled && !this.stopped && !this.contents.isDestroyed()) {
+        try { await api.sendCommand('Fetch.continueRequest', { requestId: id }); continued=true; }
+        catch (_) { outcome='resumeFailed'; }
+      }
       this.pending.delete(id);
+      if (!this.stopped) finish?.(fulfilled?'loaded':outcome,unsupported,continued);
     }
   }
 }
