@@ -169,14 +169,17 @@ class ActivityPriority {
  }
  async run(label,valid,work,{restore=true,key,slot,confirm,entered=false}={}){
   const q=this.q,before=q.epoch,bound=q.profile,running=q.active;
+  const pass=this.pass;
+  if(pass&&!entered&&key!==pass.key)return false;
   if(!entered&&key&&this.order&&(!this.order.includes(key)||this.owner||!await this.offer(key,valid)))return false;
   // A daily start during the collection window waits at next(). A stop invalidates the offer.
-  if(q.profile!==bound||(q.epoch!==before&&(running||!q.active||q.epoch!==before+1))||
+  if((pass&&!entered&&(this.pass!==pass||pass.key!==key))||q.profile!==bound||(q.epoch!==before&&(running||!q.active||q.epoch!==before+1))||
      this.owner||this.closed||!valid()||!this.live()||q.stopping)return false;
   this.lastWait='';
   const title=titles[key]||label;
   const owner=this.owner={label,key,slot,title,waiting:!!q.active,outcome:entered?'entered':undefined,
    id:label==='退出托管'?null:randomBytes(12).toString('hex')};
+  if(pass)pass.admitted=true;
   const epoch=q.epoch,profile=q.profile;
   const wasRunning=q.active;
   const sameRole=()=>!owner.cancelled&&this.foreground()&&!this.closed&&this.owner===owner&&q.profile===profile&&this.c.hasAuthenticatedPlayer();
@@ -214,9 +217,21 @@ class ActivityPriority {
     return false;
    }
    if(owner.id)q.add('开始执行'+title,'running');
-   safe=await work(alive)&&alive();
-   if(owner.id&&safe)q.add(title+'已结束','success');
-   else if(owner.id&&!owner.manualStop&&sameRole())q.add(title+'未确认完成，请检查游戏状态','stopped');
+   try{safe=await work(alive)&&alive();}
+   catch(error){
+    if(!pass||!['押镖','组织通灵兽'].includes(label))throw error;
+    if(Object.values(q.services).some(s=>s.active||s.stopCount))throw error;
+    safe=false;
+   }
+   if(!safe&&pass&&alive()&&!owner.unconfirmed&&!['unknown','entered'].includes(owner.outcome)&&
+      ['押镖','组织通灵兽'].includes(label)&&await resumableScene()==='village'){
+    safe=true;
+    pass.skipped=true;
+    q.add(title+'异常，已跳过，请核对游戏结果','skipped');
+    return true;
+   }
+   if(owner.id&&safe&&!pass?.skipped)q.add(title+'已结束','success');
+   else if(!safe&&owner.id&&!owner.manualStop&&sameRole())q.add(title+'未确认完成，请检查游戏状态','stopped');
    const restoreTrust=()=>restore&&owner.restore&&!owner.queued&&epoch===q.epoch&&!q.active&&!q.stopping;
    if(safe&&(wasRunning||owner.queued||restoreTrust())){
     // A daily start can arrive while the final map read for trusteeship is in flight.

@@ -86,7 +86,7 @@ class ActivityRounds {
  checkForeground(){
   for(const job of this.jobs.values())if(!job.valid())job.cancel('角色、标签或窗口状态变化，操作已停止');
  }
- async run({guest,controller,binding,service,valid,action,kind,notify,reserve,retreat=false,onEntered,focused=()=>true,layoutRevision}){
+ async run({guest,controller,binding,service,valid,action,kind,notify,reserve,retreat=false,onEntered,focused=()=>true,backgroundFlash=false,layoutRevision}){
   if(!['fox','beast'].includes(kind)||!['enter','leave','once','native','auto'].includes(action)||
     (action==='native'&&kind!=='fox'))throw Error('活动操作无效');
   if(this.jobs.has(guest)||service.state(guest).mode!=='idle')throw Error('请先停止当前录制或回放');
@@ -123,7 +123,7 @@ class ActivityRounds {
     const {autoBattle}=require('./activity-battle');
     const invoke=adapter(controller,kind,check);
     const call=async action=>{
-     if(!focused()){
+     if(!backgroundFlash&&!focused()){
       notify('等待游戏窗口回到前台，请在 10 秒内切回');
       const end=now()+10000;
       while(!focused()&&now()<end){await sleep(150);check();}
@@ -167,7 +167,7 @@ class ActivityRounds {
      frame:()=>call('controls'),
      pressControl(view,eventType){
       stable();
-      if(!focused())throw Error('游戏窗口不在前台，未点击');
+      if(!backgroundFlash&&!focused())throw Error('游戏窗口不在前台，未点击');
       return invoke('press-'+view+'-'+eventType+':'+entry.scene);
      },
      click(x,y,width,height){

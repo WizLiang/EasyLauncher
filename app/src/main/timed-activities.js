@@ -79,6 +79,9 @@ class Activities{
     };
     binding.priority=new ActivityPriority(controller,ui,live);
     binding.priority.foreground=environment.foreground||live;
+    const pass=require('./activity-pass');
+    binding.priority.hasTimed=()=>binding.value?.activityOrder.some(key=>pass.enabled(binding.value,key));
+    binding.priority.runPass=valid=>pass.runPass(controller,binding,()=>valid()&&this.bindings.get(controller)===binding);
     binding.priority.allowDaily=environment.allowDaily;
     controller.fairyActivity.priority=binding.priority;
     if(this.roles[key]?.autoEscort===undefined){
@@ -215,6 +218,15 @@ class Activities{
    }
   });
  }
+ captureFinished(binding){
+  return this.roles?.[binding.key]?.captureFinished===beijingDate(Date.now());
+ }
+ finishCapture(binding){
+  const key=binding.key,day=beijingDate(Date.now());
+  if(this.roles[key]?.captureDate!==day||![...this.bindings.values()].includes(binding))return;
+  const next={...this.roles,[key]:{...this.roles[key],captureFinished:day}};
+  atomicWrite(this.file,JSON.stringify(next));this.roles=next;
+ }
  canCapture(binding,now){
   return binding.captureStopped!==beijingDate(now)&&due(binding.value,now)&&this.roles?.[binding.key]?.captureDate!==beijingDate(now);
  }
@@ -287,9 +299,10 @@ class Activities{
   }
   const escort=escortState(controller.dailyQueue,binding,now);
   escort.canRestart=stopped() && !escort.finished;
-  const captureStatus=binding.captureStopped===beijingDate(now)?'已手动停止，今天不再自动抓捕':
-   this.roles[key]?.captureDate===beijingDate(now)?'今日已启动，不再自动重试':binding.captureStatus;
-  return {token:binding.token,value,control:controller.dailyQueue?.controlState?.(),windows,escort,captureStatus,gvg:binding.gvg?.message||'自动进场未开启'};
+  const captureFinished=this.captureFinished(binding);
+  const captureStatus=captureFinished?'今日通灵兽攻击次数已用完':binding.captureStopped===beijingDate(now)?'已手动停止，可点「检查并抓捕」核对剩余次数':
+   this.roles[key]?.captureDate===beijingDate(now)?'今日已启动，结果待确认，不自动重试':binding.captureStatus;
+  return {token:binding.token,value,control:controller.dailyQueue?.controlState?.(),windows,escort,captureStatus,captureFinished,gvg:binding.gvg?.message||'自动进场未开启'};
  }
 }
 module.exports={Activities,validate};

@@ -65,7 +65,7 @@ class DailyQueue {
   return counts;
  }
  controlState(){
-  return {timed:this.priority?.status?.()||null,epoch:this.epoch,paused:!!this.paused,
+  return {hasTimed:!!this.priority?.hasTimed?.(),timed:this.priority?.status?.()||null,epoch:this.epoch,paused:!!this.paused,
    queued:!!this.priority?.owner?.queued,active:this.active,stopping:this.stopping};
  }
  state(){
@@ -77,7 +77,7 @@ class DailyQueue {
   const last=this.activity[this.activity.length-1];
   if(last?.message===message && last.type===type){if(last.kind!==kind){last.kind=kind;this.revision++;}return;}
   if(kind==='error' && type)this.recordFailure?.('daily',undefined,type);
-  else if(kind==='error' && !this.current && this.trustAfter && !this.retry)this.recordFailure?.('trust');
+  else if(kind==='error' && !this.current && this.trustAfter && !this.retry)this.recordFailure?.('trust',undefined,message.startsWith('任务已结束，进入游戏托管失败')?'start':'wait');
   this.activity.push({id:++this.serial,time:this.clock.now(),message,kind,type});if(this.activity.length>200)this.activity.shift();this.revision++;
  }
  record(type,message){if(this.active && this.current?.type===type)this.add(message,'info',type);}
@@ -171,7 +171,8 @@ class DailyQueue {
   const owner=this.priority?.owner;
   if(this.active || this.stopping)throw Error('队列正在运行或停止');
   this.checkSelection(expectedId,expectedRevision);
-  if(!this.items.some(item=>item.enabled))throw Error('请先添加并勾选至少一个任务');
+  const checkTimed=!retry&&this.priority?.hasTimed?.();
+  if(!checkTimed&&!this.items.some(item=>item.enabled))throw Error('请先添加并勾选至少一个任务');
   if(owner){
    if(!owner.id||owner.restoring||owner.manualStop||owner.cancelled)throw Error('活动正在收尾，请稍后再试');
    if(!owner.queued){
@@ -183,13 +184,33 @@ class DailyQueue {
   }
   if(Object.values(this.services).some(service=>service.active || service.state().stopping))throw Error('请先停止当前标签页正在执行的日常任务');
   const selected=this.items.filter(item=>item.enabled && (!retry || this.results[item.type]==='error' || (this.retry && this.results[item.type]==='stopped')));
-  if(!selected.length)throw Error('没有可重试的失败任务');
+  if(!selected.length&&!checkTimed)throw Error('没有可重试的失败任务');
   if(!retry){this.results={};this.already=new Set();}
   this.retry=retry;this.didRun=false;this.runItems=JSON.parse(JSON.stringify(selected));this.index=-1;this.current=null;
   const configuration=this.profileData?.configurations.find(config=>config.id===this.profileData.activeId);
   this.active=true;this.summary='准备开始';const epoch=++this.epoch;
   this.add(retry?'仅重试失败任务':configuration?'开始运行任务队列（'+configuration.name+'）':'开始运行任务队列','running');
-  this.schedule(()=>this.next(epoch),0);return this.state();
+  if(checkTimed){
+   const p=this.priority;
+   this.paused=true;
+   this.schedule(async()=>{
+    const valid=()=>this.active&&epoch===this.epoch&&this.priority===p;
+    if(!valid())return;
+    let safe=false;
+    try{safe=await p.runPass(valid);}catch{safe=false;}
+    if(!this.active||epoch!==this.epoch)return;
+    this.paused=false;
+    if(!safe||!valid())return this.stop('活动场景或角色未确认，请核对后继续日常');
+    if(!this.runItems.length){
+     this.active=false;
+     this.summary='本轮限时活动检查结束';
+     this.add(this.summary);
+     return;
+    }
+    this.schedule(()=>this.next(epoch),0);
+   },0);
+  }else this.schedule(()=>this.next(epoch),0);
+  return this.state();
  }
  schedule(fn,delay=1000){if(this.active)this.timer=this.clock.setTimeout(()=>{this.timer=null;fn();},delay);}
  day(time=this.clock.now()){return dailyDay(time);}

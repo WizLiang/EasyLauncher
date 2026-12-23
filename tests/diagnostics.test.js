@@ -163,3 +163,12 @@ test('upgrade reasons in exported reports are deduplicated allowlisted categorie
  assert.match(report.text,/官方页面要求重新登录/);
  assert.doesNotMatch(report.text+data,/PRIVATE|__proto__|123456789/);
 });
+test('crash report retains only enumerated task phases',()=>{
+ const d=diagnostics();
+ d.record('plugin',null,'beast');
+ d.record('trust',null,'wait');
+ d.record('plugin',null,'not-a-task');
+ const data=d.report({version:'1.5.5',wine:true,tabs:1,metrics:[],settings:{get:()=>false}});
+ assert.deepEqual(JSON.parse(data).recentEvents.map(e=>e.phase),['beast','wait',undefined]);
+ assert.doesNotMatch(data,/not-a-task/);
+});

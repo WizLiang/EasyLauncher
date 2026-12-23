@@ -104,6 +104,7 @@ class FairyActivity {
     this.timer = this.clock.setTimeout(() => { this.timer = null; this.tick(); }, Math.max(0, delay));
   }
   async tick() {
+    this.checkCount=(this.checkCount||0)+1;
     if (!this.active) return;
     const epoch = this.epoch, now = this.clock.now(), window = activityWindow(now);
     if (this.allowed && !this.allowed(window.kind)) {

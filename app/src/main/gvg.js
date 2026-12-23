@@ -48,7 +48,7 @@ class Gvg {
     this.clock.clearTimeout(this.timer);
   }
   schedule(ms) {
-    if(!this.stopped)this.timer=this.clock.setTimeout(()=>this.tick(),ms);
+    if(!this.stopped)this.timer=this.clock.setTimeout(()=>{this.timer=null;return this.tick();},ms);
   }
   finish(entry,reason) {
     this.attempt=null;
@@ -66,6 +66,7 @@ class Gvg {
     this.message=entry.message;
   }
   async tick() {
+    this.checkCount=(this.checkCount||0)+1;
     const c=this.controller, w=windowAt(this.clock.now(),this.mode);
     if(this.stopped)return;
     if(!w.active || !c.hasAuthenticatedPlayer() || c.readyContexts.size!==1) {
@@ -160,7 +161,7 @@ class Gvg {
         return;
       }
       const order=this.priority?.order||['autoCross','autoWar'];
-      const candidates=order.filter(k=>(k==='autoCross'&&w.mode!=='war'&&cross==='1')||
+      const candidates=order.filter(k=>!this.priority?.pass||this.priority.pass.key===k).filter(k=>(k==='autoCross'&&w.mode!=='war'&&cross==='1')||
         (k==='autoWar'&&w.mode!=='cross'&&war==='1'));
       // A manual skip only covers the selected event. Never retry an ambiguous
       // dispatch or a confirmed admission through the other battlefield.

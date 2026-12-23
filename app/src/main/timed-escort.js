@@ -37,8 +37,10 @@ function escortState(q,b,now){
  if(!b.value?.autoEscort||day===undefined||!profile||profile.key!==b.key)return {...window,status:'',finished:false};
  const done=completed(profile,day,escortItem(b.value)),same=b.escortDay===day;
  const empty=b.exhaustedDay===day;
+ const stopped=b.escortStoppedUntil===window.end&&window.active;
  const status=empty?'今日押镖次数已用完（0/3）':
-  done?(same&&b.escortCompleted||'今日已完成'):same&&window.active?b.escortStatus:'';
+  done?(same&&b.escortCompleted||'今日已完成'):
+   stopped?'已手动停止，可重新检测并押镖':same&&window.active?b.escortStatus:'';
  return {...window,status,finished:!!(done||empty)};
 }
 
@@ -76,7 +78,7 @@ async function runEscort(c,b,valid,now=Date.now){
   b.escortStatus='记录待核对，暂停自动押镖';return;
  }
  if(b.escortReserved(day)){
-  b.escortStatus='本日已启动，请核对押镖结果';return;
+  b.escortStatus='本日已启动，结果待确认，请核对押镖任务';return;
  }
  const report=message=>{
   if(b.lastCheck!==message){
@@ -87,7 +89,7 @@ async function runEscort(c,b,valid,now=Date.now){
  };
  async function confirm(validNow){
   if(!b.priority.ui.checkEscort)return true;
-  if(!b.priority.live()){b.escortStatus='等待角色处于前台并就绪';return false;}
+  if(!b.priority.live()){b.escortStatus='等待角色就绪';return false;}
   const check=()=>validNow()&&current()&&b.priority.live()&&!b.escortReserved(day);
   const state=await b.priority.ui.checkEscort(check);
   if(!check()||done())return false;
@@ -108,7 +110,7 @@ async function runEscort(c,b,valid,now=Date.now){
  if(!await confirm(current))return;
  if(q.active)b.escortStatus='等待当前日常结束';
  else if(b.priority.owner)b.escortStatus='等待其他限时活动结束';
- else if(!b.priority.live())b.escortStatus='等待角色处于前台并就绪';
+ else if(!b.priority.live())b.escortStatus='等待角色就绪';
  else b.escortStatus='正在确认游戏场景';
  let dispatched=false;
  await b.priority.run('押镖',current,async alive=>{

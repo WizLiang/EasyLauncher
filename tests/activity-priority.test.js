@@ -1000,3 +1000,65 @@ test('stopping an armed fairy signup in the village cannot resume daily work bef
   f.stop();
  }
 });
+
+test('start checks due activities in saved order once before daily tasks, skipping a safe failure',async t=>{
+ const {runPass}=require('../app/src/main/activity-pass');
+ const {q,priority,c,tasks,log}=fixture();
+ t.mock.method(Date,'now',()=>Date.parse('2026-12-23T20:00:00+08:00'));
+ const b={priority,token:'a',value:{activityOrder:['beast','autoWar','fox','arena'],beastCapture:true,beastMode:'auto',autoWar:true,arena:true},
+  capture(){log.push('beast');throw Error('failure');},
+  gvg:{timer:1,clock:{clearTimeout(){}},schedule(){log.push('war');this.checkCount=1;}}};
+ priority.hasTimed=()=>true;
+ priority.runPass=valid=>runPass(c,b,valid);
+ q.start();
+ await tasks.shift()();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(log,['beast','war']);
+ assert.equal(priority.pass,null);
+ assert.ok(q.activity.some(x=>x.message.includes('异常跳过 1')));
+ await tasks.shift()();
+ assert.deepEqual(log,['beast','war','wanted']);
+});
+test('background eligibility respects role priority and a revoked role cannot claim the queue',async()=>{
+ const {priority}=fixture();
+ priority.order=['autoEscort','beast'];
+ let bound=true;
+ priority.live=()=>bound;
+ priority.foreground=priority.live;
+ const escort=priority.offer('autoEscort',()=>true);
+ const capture=priority.run('组织通灵兽',()=>true,async()=>true,{key:'beast'});
+ priority.choose();
+ assert.equal(await escort,true);
+ assert.equal(await capture,false);
+ bound=false;
+ assert.equal(await priority.run('组织通灵兽',()=>true,async()=>true),false);
+});
+test('a stopped activity pass cannot start daily tasks or a second activity',async()=>{
+ const {q,priority,tasks,log}=fixture();
+ priority.hasTimed=()=>true;
+ priority.runPass=async valid=>{await q.stop();return valid();};
+ q.start();
+ await tasks.shift()();
+ assert.equal(q.active,false);
+ assert.deepEqual(log,[]);
+});
+test('late trust failure does not stop a replacement or dispatch two cancellations',async()=>{
+ const {Trusteeship}=require('../app/src/main/trusteeship');
+ const trust=new Trusteeship(null,()=>[],()=>{});
+ let reject,cancel=0;
+ trust.call=action=>{
+  if(action==='trustCancel'){cancel++;throw Error('plugin exited');}
+  return new Promise((_,fail)=>{reject=fail;});
+ };
+ const pending=trust.start(),fail=reject;
+ await trust.stop();
+ await trust.stop();
+ const replacement=trust.start();
+ fail(Error('stale'));
+ await pending;
+ assert.equal(cancel,1);
+ assert.equal(trust.active,true);
+ await trust.stop();
+ reject(Error('stale'));
+ await replacement;
+});

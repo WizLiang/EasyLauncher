@@ -66,6 +66,7 @@ function start({ app, paths, settings, resource }) {
   }
   const selectedGuests = new Map();
   const visibleGuests = new WeakMap();
+  const backgroundRounds = new WeakSet();
   const loginContexts = new WeakMap();
   const confirmedEntries = new WeakMap();
   const hostGeneration = new WeakMap();
@@ -369,11 +370,17 @@ function start({ app, paths, settings, resource }) {
       const scheduleActiveFlash = () => {
         if (activeGuest() === guest.id) scheduler?.schedule();
       };
-      guest.on('plugin-crashed',()=>{flash.step('pluginCrash');diagnostic.record('plugin');});
+      guest.on('plugin-crashed',()=>{flash.step('pluginCrash');
+        const q=visibilityControllers.get(guest)?.dailyQueue;
+        const owner=q?.priority?.owner;
+        diagnostic.record('plugin',undefined,owner?(owner.label==='组织通灵兽'?'beast':owner.label==='押镖'?'escort':'timed'):
+          q?.services.trusteeship?.active?'trust':q?.active?'daily':'idle');
+      });
       guest.on('did-frame-finish-load', scheduleActiveFlash);
       const reportCrash=kind=>{
         if(guest.isDestroyed() || win.isDestroyed())return;
         const queue=visibilityControllers.get(guest)?.dailyQueue;
+        rounds.cancel(guest,'游戏组件已退出，已停止活动，请刷新后核对剩余次数');
         if(queue?.active)queue.interrupted().catch(()=>log('异常退出后停止队列失败'));
         win.webContents.send('guest-crash',guest.id,kind);
       };
@@ -514,15 +521,13 @@ function start({ app, paths, settings, resource }) {
               try { controller.bindMerchantPreference(qq, zoneId, merchantPotions.get(key), enabled => merchantPotions.set(key, enabled)); }
               catch (_) { log('商人体力药水：读取角色勾选状态失败'); }
             }
-            // Flash calls target the selected tab of a visible game window. Switching
-            // keyboard focus to another app should not discard an accepted escort.
-            // Input-driven boss jobs separately require activeGuest() in runActivity.
+            // Flash automation belongs to a verified role and guest, not the visible tab.
             const live=()=>roleActive&&!loginContext.revoked&&!loginContext.unverified.size&&
               loginContext.qq===qq&&loginContext.zone===zoneId&&!guest.isDestroyed()&&!win.isDestroyed()&&
-              win.isVisible()&&!win.isMinimized()&&visibleGuests.get(win)===guest.id&&controller.hasAuthenticatedPlayer()&&
+              guests.get(win)?.has(guest)&&visibilityControllers.get(guest)===controller&&controller.hasAuthenticatedPlayer()&&
               require('./ninja-awakening').officialGuest(guest);
             activities.bind(controller,qq+':'+zoneId,token=>{
-              if(guest.isDestroyed()||activeGuest()!==guest.id||visibleGuests.get(win)!==guest.id)return;
+              if(!live())return;
               return runActivity(win,guest.id,{kind:'beast',action:'auto',token},true);
             },notice=>{
               if(!guest.isDestroyed()&&!win.isDestroyed())win.webContents.send('gvg-status',guest.id,notice?.message);
@@ -588,9 +593,6 @@ function start({ app, paths, settings, resource }) {
       win.on(event, () => {
         recorder?.foregroundChanged();
         rounds.checkForeground();
-        for(const candidate of guests.get(win)||[]){
-          if(candidate.id!==visibleGuests.get(win))visibilityControllers.get(candidate)?.dailyQueue.priority?.stopEscort();
-        }
         power.sync();
         win.webContents.send(message);
         if (event === 'minimize' || event === 'restore') syncFpsMonitor(win);
@@ -634,6 +636,10 @@ function start({ app, paths, settings, resource }) {
       const controller=visibilityControllers.get(guest);
       const binding=activities.bindings.get(controller);
       const {action,kind,token}=options;
+      if(kind==='beast'&&action==='auto'&&binding&&activities.captureFinished(binding)) {
+        if(scheduled)return;
+        throw Error('今日通灵兽攻击次数已用完');
+      }
       if(!binding||binding.token!==token)throw Error('请重新打开当前角色的活动页');
       if(!owned&&binding.priority?.owner){
         if(scheduled)return;
@@ -648,8 +654,8 @@ function start({ app, paths, settings, resource }) {
       const capture=kind==='beast'&&action==='auto';
       const focused=()=>activeGuest()===id;
       const current=()=>recorder===service && !guest.isDestroyed() && !win.isDestroyed() &&
-        (capture&&owned ? win.isVisible()&&!win.isMinimized() : focused()) &&
-        visibleGuests.get(win)===id && visibilityControllers.get(guest)===controller &&
+        guests.get(win)?.has(guest) && visibilityControllers.get(guest)===controller &&
+        (action==='auto'?binding.priority?.foreground():focused()&&visibleGuests.get(win)===id) &&
         activities.bindings.get(controller)===binding && binding.token===token && controller.hasAuthenticatedPlayer();
       const notify=(message,running=false)=>{
         if(capture&&/^[\u4e00-\u9fff0-9 ，。、：]+$/.test(message))log('组织通灵兽：'+message);
@@ -686,7 +692,13 @@ function start({ app, paths, settings, resource }) {
         return priority.run(kind==='beast'?'组织通灵兽':'九尾',eligible,async alive=>{
           const completed=await runActivity(win,id,options,scheduled,true);
           if(!alive())return false;
-          if(!completed)return await priority.ui.read()==='village'&&alive();
+          if(!completed){
+            if(priority.pass){
+              priority.pass.skipped=true;
+              controller.dailyQueue.add('通灵兽未确认完成，已跳过，请核对游戏结果','skipped');
+            }
+            return await priority.ui.read()==='village'&&alive();
+          }
           // Entry and retreat acknowledgements are not proof that the map was left.
           for(let n=0;n<1800&&alive()&&current();n++){
             if(await priority.ui.read()==='village')return true;
@@ -700,10 +712,10 @@ function start({ app, paths, settings, resource }) {
         (!scheduled||!activities.busy(controller,Date.now())) &&
         require('./ninja-awakening').officialGuest(guest);
       if(capture&&!await confirmCapture(()=>valid()&&(!scheduled||activities.canCapture(binding,Date.now()))))return;
-      if(!valid())throw Error('请保持游戏在前台，先停止日常或托管');
+      if(!valid())throw Error('请确认角色已就绪，并先停止日常或托管');
       let size=win.getContentSize(),revision=0;
       const resizeBattle=()=>{
-        if(!capture)return rounds.cancel(guest,'窗口尺寸变化，操作已停止');
+        if(action!=='auto')return;
         const next=win.getContentSize();
         if(next.some((n,i)=>n!==size[i])){size=next;revision++;}
       };
@@ -715,14 +727,23 @@ function start({ app, paths, settings, resource }) {
         }:undefined;
         // A skipped entry must not hold the activity queue for a 30-minute map exit.
         let entered=false;
+        if(action==='auto'){
+          backgroundRounds.add(guest);
+          guest.setBackgroundThrottling(false);
+        }
         const result=await rounds.run({reserve,guest,controller,binding,service,valid,action,kind,
-          focused:capture?focused:undefined,layoutRevision:()=>revision,
+          backgroundFlash:action==='auto',focused,layoutRevision:()=>revision,
           notify:message=>notify(message,action==='auto'),
           retreat:options.retreat===true,onEntered:()=>{entered=true;}});
+        if(capture&&entered&&result.includes('剩余攻击次数为 0'))activities.finishCapture(binding);
         notify(result);
         return action!=='auto'||entered;
       }catch(error){notify(error.message);return false;}
-      finally{win.removeListener('resize',resizeBattle);}
+      finally{
+        win.removeListener('resize',resizeBattle);
+        if(action==='auto'&&backgroundRounds.delete(guest)&&!guest.isDestroyed())
+          guest.setBackgroundThrottling(selectedGuests.get(win)!==id);
+      }
   }
   function registerIpc() {
     ipcMain.on('get-flash-preload-settings', event => {
@@ -1462,7 +1483,7 @@ function start({ app, paths, settings, resource }) {
       if(!data || !Number.isInteger(data.webContentsId) || typeof data.throttled!=='boolean')return;
       const win = BrowserWindow.fromWebContents(event.sender); const guest = webContents.fromId(data.webContentsId);
       if ((guests.get(win) || new Set()).has(guest) && !guest.isDestroyed()) {
-        guest.setBackgroundThrottling(data.throttled);
+        guest.setBackgroundThrottling(data.throttled&&!backgroundRounds.has(guest));
         const visible = typeof data.selected === 'boolean' ? data.selected : !data.throttled;
         if (visible) {
           const previous = visibleGuests.get(win);
@@ -1476,9 +1497,6 @@ function start({ app, paths, settings, resource }) {
         awakening.foregroundChanged();
         recorder?.foregroundChanged();
         rounds.checkForeground();
-        for(const candidate of guests.get(win)||[]){
-          if(candidate.id!==visibleGuests.get(win))visibilityControllers.get(candidate)?.dailyQueue.priority?.stopEscort();
-        }
         if(scheduler)scheduler.schedule();
       }
     });
