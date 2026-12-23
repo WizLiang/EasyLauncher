@@ -25,6 +25,7 @@ function patchMailbox(bytes, skipMoon=false) {
     payload = movie;
   }
   if(!skipMoon)return payload;
+  // Never substitute a less restrictive claim button when both seals were excluded.
   if(!filtered)filtered=filterMail(payload);
   return filtered;
 }
