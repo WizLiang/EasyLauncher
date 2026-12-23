@@ -42,6 +42,12 @@ jobs:
       - name: Run ESLint static analysis
         run: npm run lint
 
+      - name: Test mailbox filter without game assets
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends haxe
+          haxe -cp scripts/activity -main MailFilterTest --interp
+
       - name: Run unit tests
         run: npm test
 
