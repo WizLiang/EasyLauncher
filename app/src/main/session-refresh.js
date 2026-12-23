@@ -47,8 +47,9 @@ async function refreshHall(guest, zone, valid) {
   } catch { return 'uncertain'; }
 }
 
-function createRefreshHandler({ resolve, confirm, log, reentryRole, lookupCard }) {
+function createRefreshHandler({ resolve, confirm, log, reentryRole, lookupCard, now = Date.now }) {
   const busy = new WeakSet();
+  const lastReload = new WeakMap();
   return async (event, id, cardId) => {
     const target = resolve(event, id);
     if (!target) return 'cancel';
@@ -81,8 +82,23 @@ function createRefreshHandler({ resolve, confirm, log, reentryRole, lookupCard }
         if (!await confirm(target.win)) return 'declined';
       }
       if (!valid()) return 'cancel';
-      log('游戏刷新：普通页面重载');
-      guest.reload();
+      // A completed navigation need not mean Flash has finished loading.
+      // Only guard repeated manual refreshes of the same direct game page.
+      const direct = !reenter && gameLocation(initial)?.zone === zone && !!zone;
+      const previous = lastReload.get(guest);
+      if (direct && !authenticated && previous?.zone === zone && now() - previous.at < 10000) {
+        log('游戏刷新：角色加载中，已忽略连续刷新');
+        return 'loading';
+      }
+      if (direct && typeof guest.reloadIgnoringCache === 'function') {
+        log('游戏刷新：游戏页跳过缓存重载');
+        guest.reloadIgnoringCache();
+      } else {
+        log('游戏刷新：普通页面重载');
+        guest.reload();
+      }
+      if (direct) lastReload.set(guest, { zone, at: now() });
+      else lastReload.delete(guest);
       return 'outer';
     } finally {
       guest.removeListener('did-start-navigation', navigation);

@@ -24,7 +24,7 @@ function setup(){
     if(f.lost)throw Error('context destroyed');
     return {result:{value:true}};
   }};
-  f.refresh=createRefreshHandler({resolve:()=>f,confirm:async()=>{f.actions.push('ask');return f.accept;},log:s=>f.logs.push(s)});
+  f.refresh=createRefreshHandler({now:()=>f.now??0,resolve:()=>f,confirm:async()=>{f.actions.push('ask');return f.accept;},log:s=>f.logs.push(s)});
   return f;
 }
 test('QQ refresh targets only the confirmed game frame, coalesces concurrent clicks and never logs URLs',async()=>{
@@ -201,4 +201,32 @@ test('the main process signals closure only after the new binding commits and th
       assert.deepEqual(messages,[['reentry-complete',4,5]]);
     }
   }
+});
+
+test('manual direct refresh skips cache and suppresses a second click while Flash starts',async()=>{
+  const f=setup();
+  f.url=f.frames[0].frame.url;
+  f.guest.reloadIgnoringCache=()=>f.actions.push('fresh');
+  assert.equal(await f.refresh(),'outer');
+  f.authenticated=false;
+  f.now=5000;
+  assert.equal(await f.refresh(),'loading');
+  f.now=10000;
+  assert.equal(await f.refresh(),'outer');
+  f.authenticated=true;
+  assert.equal(await f.refresh(),'outer');
+  assert.deepEqual(f.actions,['fresh','fresh','fresh']);
+  assert.doesNotMatch(f.logs.join(''),/qq.com|sServerID/);
+});
+
+test('direct refresh supports older guests and does not change hall or official site reloads',async()=>{
+  const f=setup();
+  f.url=f.frames[0].frame.url;
+  await f.refresh();
+  f.guest.reloadIgnoringCache=()=>assert.fail('wrong page');
+  f.url=OFFICIAL;
+  await f.refresh();
+  f.url=QQGAME;
+  await f.refresh();
+  assert.deepEqual(f.actions,['outer','outer','inner']);
 });
