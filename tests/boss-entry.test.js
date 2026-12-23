@@ -225,6 +225,13 @@ test('control lookup rejects covered movies, invalid positions and unrelated fox
  assert.equal(await call('controls'),'unknown');
  covered=true;
  assert.equal((await beast('controls')).reason,'page-covered');
+ response='flash-click-confirm';
+ assert.equal((await beast('controls')).flash,'click');
+ assert.equal((await call('controls')).view,'confirm');
+ response='flash-click-reward';
+ assert.equal(await call('controls'),'unknown');
+ response='flash-click-foxOff2';
+ assert.equal(await beast('controls'),'unknown');
  covered=false;
  response='fox0';
  assert.equal((await call('controls')).view,'fox0');

@@ -116,13 +116,21 @@ async function autoBattle({kind,read,frame,check,click,pressControl,notify,sleep
   for(let i=0;i<2;i++){
    if(await observe(view)!==view)throw Error('画面已变化，未点击');
    if(sampled!==revision)return relocate();
-   if(['x','y','width','height','direct'].some(k=>target[k]!==previous[k]))throw Error('活动控件位置已变化，未点击');
+   if(['x','y','width','height','direct','flash'].some(k=>target[k]!==previous[k]))throw Error('活动控件位置已变化，未点击');
   }
   // frame() crosses the Flash boundary. The fight can finish during its last sample.
   const current=await read();
   const battle=view==='fight'||view==='confirm';
   if(!matches(current,battle)||(battle&&current.type!==type))throw Error('战斗状态变化，未点击');
   if(sampled!==layoutRevision())return relocate();
+  if(target.flash){
+   const allowed=beast?/^(map[12]|fight|confirm|reward)$/:/^(fight|confirm|fox(On|Off)[12])$/;
+   if(!allowed.test(view)||!pressControl||!['click','mouseDown'].includes(target.flash))throw Error('Flash 控件无效，未操作');
+   check();
+   if(await pressControl(view,target.flash)!=='sent')throw Error('未确认 Flash 控件操作，已停止');
+   if(view==='confirm')notify('已向撤退确认按钮发送点击，等待游戏返回');
+   return;
+  }
   const {x,y,width,height}=target;
   if(![x,y,width,height].every(Number.isFinite)||x<=0||y<=0||x>=width||y>=height)throw Error('活动控件位置无效，未点击');
   check();
@@ -168,7 +176,7 @@ async function autoBattle({kind,read,frame,check,click,pressControl,notify,sleep
     }
    }
    let delay=untilStart();
-   if(delay>0)notify('九尾自动战斗已开启，等待 20:20 开战。请保持当前活动在前台');
+   if(delay>0)notify('九尾自动战斗已开启，等待 20:20 开战');
    while(delay>0){
     await sleep(Math.min(2000,delay));
     check();
@@ -177,7 +185,7 @@ async function autoBattle({kind,read,frame,check,click,pressControl,notify,sleep
     delay=untilStart();
    }
    if(delay===null)throw Error('九尾活动时间已结束');
-   notify('等待九尾原生自动战斗，请保持当前活动在前台');
+   notify('等待九尾原生自动战斗，切换标签后仍会继续');
    await retreat();
    if(!changed)return '已点击撤退确认，保留原有自动战斗设置，请核对剩余次数';
    notify('已确认撤退，等待返回九尾地图核对剩余次数');
