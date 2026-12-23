@@ -70,6 +70,13 @@
 <div id="shortcutList"></div><div class="actions"><button id="resetShortcuts" type="button">恢复默认</button></div></div></details>
 <details class="storage settings-panel" id="localPanel"><summary>数据管理</summary><div class="panel-content">
 <p>启动时每天备份一次账号卡和分组，保留最近 7 份自动备份。仅限本机，不含密码和会话。恢复只补回缺失角色。</p>
+<div class="actions"><button type="button" id="flashToggle" aria-expanded="false" aria-controls="flashPanel">开发者模式 · Flash 适配状态</button></div>
+<section id="flashPanel" hidden>
+<div class="actions"><button id="flashRefresh" type="button">刷新状态</button><label><input id="flashProblems" type="checkbox">只看异常</label></div>
+<div id="flashTabs"></div><div id="flashSummary" role="status"></div>
+<div id="flashRows" tabindex="0" aria-label="适配列表"></div>
+<p>仅显示当前页面的资源处理结果。已加载不代表实战通过。切换页面后请手动刷新状态。</p>
+</section>
 <div class="actions"><button id="shareDiagnostics" type="button">反馈错误</button><button id="diagnostics" type="button">导出脱敏诊断信息</button></div>
 <p class="hint">预览后可复制报告或前往 GitHub 提交。报告含环境、升级状态、最近登录步骤和异常类别，导出的 JSON 另含近期标签的 Flash 适配、转职和加载耗时，不含账号、登录凭证或原始日志。</p><p id="diagnosticStatus" role="status"></p>
 <div class="actions"><button id="backupNow">立即备份</button><button id="checkOriginal">校验原版备份</button></div>
@@ -109,4 +116,4 @@
     </button>
   </div>
 </footer>
-<script src="scrollbars.js"></script><script src="ui-common.js"></script><script src="setting-help.js"></script><script src="shortcut-keys.js"></script><script src="shortcut-settings.js"></script><script src="setting-choices.js"></script><script src="launcher.js"></script></body></html>
+<script src="scrollbars.js"></script><script src="ui-common.js"></script><script src="setting-help.js"></script><script src="shortcut-keys.js"></script><script src="shortcut-settings.js"></script><script src="setting-choices.js"></script><script src="flash-panel.js"></script><script src="launcher.js"></script></body></html>

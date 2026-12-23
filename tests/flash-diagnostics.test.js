@@ -146,3 +146,23 @@ test('QQ hall records only the live official child frame refresh signal',async t
   signal(2);
   assert.deepEqual(events,['refreshRequested']);
 });
+
+test('new page ignores late completions and distinguishes prior transfer from current resources',()=>{
+ const d=diagnostics(),guest=new EventEmitter(),tab=d.attachFlash(guest);
+ tab.monitor(true);
+ tab.begin(crew,['转职后原页刷新'])('unsupported',[],true);
+ const late=tab.begin(battle,['战斗特效清理']);
+ guest.emit('did-start-navigation',{},'',false,true);
+ guest.emit('did-start-navigation',{},'',false,true);
+ tab.begin(battle,['不良状态显示'])('loaded');
+ guest.emit('did-navigate');
+ guest.emit('did-start-navigation',{},'',true,true);
+ guest.emit('did-start-navigation',{},'',false,false);
+ late('loaded');
+ const [page]=d.flashStatus(settings).flashTabs;
+ assert.equal(page.resourceAdapters['不良状态显示'].status,'loaded');
+ assert.equal(page.previousCrew.status,'unsupported');
+ assert.equal(page.resourceAdapters['转职后原页刷新'].status,'notTriggered');
+ assert.equal(page.resourceAdapters['战斗特效清理'].status,'notTriggered');
+ assert.deepEqual(JSON.parse(d.report({settings,metrics:[],tabs:1})).flashTabs,[page]);
+});
