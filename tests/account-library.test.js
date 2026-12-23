@@ -372,7 +372,7 @@ test('retry reloads a failed replacement instead of creating another session', (
   f.offer();
   f.now.onclick();
   let reloads = 0;
-  Object.assign(f.tabs[2],{_loadError:'failed',_webview:{reload(){reloads++;}}});
+  Object.assign(f.tabs[2],{_loadError:'failed',_webview:{reload:assert.fail},recovery:{refresh(){reloads++;}}});
   f.select(f.old);
   f.offer();
   f.now.onclick();

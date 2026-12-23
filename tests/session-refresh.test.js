@@ -230,3 +230,16 @@ test('direct refresh supports older guests and does not change hall or official 
   await f.refresh();
   assert.deepEqual(f.actions,['outer','outer','inner']);
 });
+
+test('first login protects the direct page before zone binding and clears cooldown on departure',async()=>{
+  const f=setup();
+  f.authenticated=false;
+  f.ctx.zone=undefined;
+  f.url=f.frames[0].frame.url;
+  assert.equal(await f.refresh(),'outer');
+  f.guest.emit('did-start-navigation',{},OFFICIAL,false,false);
+  assert.equal(await f.refresh(),'loading');
+  f.guest.emit('did-start-navigation',{},OFFICIAL,false,true);
+  assert.equal(await f.refresh(),'outer');
+  assert.equal(f.guest.listenerCount('did-start-navigation'),1);
+});

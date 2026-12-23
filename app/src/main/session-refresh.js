@@ -47,9 +47,10 @@ async function refreshHall(guest, zone, valid) {
   } catch { return 'uncertain'; }
 }
 
-function createRefreshHandler({ resolve, confirm, log, reentryRole, lookupCard, now = Date.now }) {
+function createRefreshHandler({ resolve, confirm, log, reentryRole, lookupCard, now = () => require("perf_hooks").performance.now() }) {
   const busy = new WeakSet();
   const lastReload = new WeakMap();
+  const tracked = new WeakSet();
   return async (event, id, cardId) => {
     const target = resolve(event, id);
     if (!target) return 'cancel';
@@ -84,9 +85,17 @@ function createRefreshHandler({ resolve, confirm, log, reentryRole, lookupCard, 
       if (!valid()) return 'cancel';
       // A completed navigation need not mean Flash has finished loading.
       // Only guard repeated manual refreshes of the same direct game page.
-      const direct = !reenter && gameLocation(initial)?.zone === zone && !!zone;
+      const pageZone = gameLocation(initial)?.zone;
+      const direct = !!pageZone && (!zone || pageZone === zone);
+      if (direct && !tracked.has(guest)) {
+        tracked.add(guest);
+        guest.on('did-start-navigation', (_event, url, inPlace, mainFrame) => {
+          if (mainFrame && !inPlace && gameLocation(url)?.zone !== lastReload.get(guest)?.zone)
+            lastReload.delete(guest);
+        });
+      }
       const previous = lastReload.get(guest);
-      if (direct && !authenticated && previous?.zone === zone && now() - previous.at < 10000) {
+      if (direct && !authenticated && previous?.zone === pageZone && now() - previous.at < 10000) {
         log('游戏刷新：角色加载中，已忽略连续刷新');
         return 'loading';
       }
@@ -97,7 +106,7 @@ function createRefreshHandler({ resolve, confirm, log, reentryRole, lookupCard, 
         log('游戏刷新：普通页面重载');
         guest.reload();
       }
-      if (direct) lastReload.set(guest, { zone, at: now() });
+      if (direct) lastReload.set(guest, { zone: pageZone, at: now() });
       else lastReload.delete(guest);
       return 'outer';
     } finally {
