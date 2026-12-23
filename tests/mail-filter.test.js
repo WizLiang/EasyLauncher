@@ -40,3 +40,19 @@ test('AVM2 guard rejects excluded mail and resumes only when skip is false',()=>
  assert.equal(evaluate(true),false);
  assert.equal(evaluate(false),'original');
 });
+test('a failed two-seal adaptation must not expose the day-only claim button',t=>{
+ const assets=require('../app/src/main/flash-assets');
+ const input=Buffer.from('test mail');
+ const incompatible=Buffer.from('unrecognized day-only helper');
+ const hash=b=>require('node:crypto').createHash('sha256').update(b).digest('hex');
+ const modulePath=require.resolve('../app/src/main/mailbox-swf');
+ const original=require.cache[modulePath];
+ t.after(()=>{require.cache[modulePath]=original;});
+ delete require.cache[modulePath];
+ t.mock.method(assets,'read',name=>name==='mailbox.json'
+  ?{original:hash(input),patched:hash(incompatible)}:incompatible);
+ const {patchMailbox}=require(modulePath);
+ assert.equal(patchMailbox(input,false),incompatible);
+ assert.equal(patchMailbox(input,true),null);
+ assert.equal(patchMailbox(input,false),incompatible);
+});
