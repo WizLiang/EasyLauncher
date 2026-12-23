@@ -22,11 +22,14 @@ const localLabels = Object.freeze({
   localAmbiguous:'角色与原浏览器无法唯一对应', localInactive:'原设备登录引用已停用'
 });
 const cardLabels={local:'本机待续登',stored:'旧记录保留',legacy:'旧版待验证',review:'登录待确认',saved:'已记住此设备',missing:'官方登录'};
-function cardState(card,stored){
-  if(card.heldPartition&&card.legacyLogin!=='candidate')return 'review';
-  if(card.browserPartition)return 'saved';
-  if(card.legacyLogin==='candidate')return card.originalRevision?'local':'legacy';
-  return stored?'stored':'missing';
+function cardStates(accounts,sessions){
+  return accounts.items.map(item=>{
+    const card=sessions.cardForWindow(accounts.view(item),[]);
+    if(card.loginNeedsReview)return 'review';
+    if(card.deviceRemembered)return 'saved';
+    if(card.canVerifyLegacy)return card.canContinueLocal?'local':'legacy';
+    return card.originalLoginStored?'stored':'missing';
+  });
 }
 function localStatusLabel(key) {
   return known(localLabels,key) ? localLabels[key] : undefined;
@@ -102,4 +105,4 @@ function describeLogin(login) {
   if (stages.length) lines.push('最近登录步骤（所有标签） ' + stages.map(s=>stepLabels[s]).join(' → '));
   return lines;
 }
-module.exports = {cardState,loginHistory,describeLogin,localStatusLabel};
+module.exports = {cardStates,loginHistory,describeLogin,localStatusLabel};

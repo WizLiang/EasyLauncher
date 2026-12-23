@@ -438,14 +438,20 @@ test('manual login retry targets the failed guest exactly once and ignores stale
 });
 
 test('mixed upgrade card counts contain no identities and distinguish login prompts',()=>{
- const {cardState,loginHistory,describeLogin}=require('../app/src/main/login-diagnostics');
- const list=[{}, {legacyLogin:'candidate'}, {legacyLogin:'candidate',originalRevision:2},
-  {browserPartition:'PRIVATE'},{heldPartition:'PRIVATE'},{}];
- const cardStates=list.map((c,i)=>cardState(c,i!==0));
- const report=loginHistory().summary({cardStates:[...cardStates,'PRIVATE']});
- assert.deepEqual(report.cardCounts,{missing:1,review:1,legacy:1,local:1,saved:1,stored:1});
+ const {cardStates,loginHistory,describeLogin}=require('../app/src/main/login-diagnostics');
+ const {OfficialSessions}=require('../app/src/main/official-sessions');
+ const items=[{}, {legacyLogin:'candidate',heldPartition:'P'}, {legacyLogin:'candidate',originalRevision:2},
+  {browserPartition:'PRIVATE'},{heldPartition:'PRIVATE'},{}].map((c,i)=>({...c,id:String(i),qq:'',zoneId:String(i)}));
+ const accounts={items,find:id=>items.find(x=>x.id===id),retained141:new Set(),view:Accounts.prototype.view,passwords:{}};
+ const sessions=new OfficialSessions(accounts);
+ const summary=()=>loginHistory().summary({cardStates:[...cardStates(accounts,sessions),'PRIVATE']});
+ const report=summary();
+ assert.deepEqual(report.cardCounts,{missing:2,review:1,legacy:1,local:1,saved:1,stored:0});
+ sessions.live.set('P',{unverified:new Set()});
+ sessions.pendingUnlinks.add('PRIVATE');
+ assert.deepEqual(summary().cardCounts,{missing:3,review:2,legacy:0,local:1,saved:0,stored:0});
  assert.doesNotMatch(JSON.stringify(report),/PRIVATE/);
- assert.match(describeLogin(report).join(''),/官方登录 1/);
+ assert.match(describeLogin(report).join(''),/官方登录 2/);
  const html=groupHtml(groups,[cards[0],{...cards[1],canVerifyLegacy:true}],new Map());
  assert.match(html,/此角色没有可直接使用的本机登录记录/);
  assert.match(html,/是否需要扫码由官方页面决定/);

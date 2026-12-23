@@ -772,7 +772,7 @@ function start({ app, paths, settings, resource }) {
         const login = {
           legacyMigration:accounts.legacyMigration, upgrade:upgradeState, partitionLayout,
           originalLoginStored:accounts.retained141.size > 0,
-          cardStates:accounts.items.map(card=>require('./login-diagnostics').cardState(card,accounts.retained141.has(normalizeUin(card.qq)))),
+          cardStates:require('./login-diagnostics').cardStates(accounts,officialSessions),
           localChecks:[...new Set(accounts.originalStatus.values())],
           legacyPending:accounts.items.some(card => card.legacyLogin === 'candidate'),
           legacyConfirmed:accounts.items.some(card => card.legacyLogin === 'verified' && card.browserPartition),
