@@ -4,7 +4,7 @@
 const catalog = new Map([
   ['玩家显示',null],['转职后原页刷新',null],['战斗特效清理',null],['不良状态显示','battleStatusDisplay'],
   ['神罚六天舞特效',null],['终焉斑特效',null],['游戏帧率','gameFrameRate'],['邮箱辅助','mailAssist'],
-  ['屏蔽其他玩家','isolateMapPlayers'],['密卷辅助','assistLevels'],['喵问答辅助','meowQuizAssist'],
+  ['减弱站街特效','reduceStreetEffects'],['屏蔽其他玩家','isolateMapPlayers'],['密卷辅助','assistLevels'],['喵问答辅助','meowQuizAssist'],
   ['按收集属性修行','assistLevels'],['忍者协助','assistLevels'],['时装筛选','fashionFilters'],
   ['八门修炼','autoEightGates'],['一键达摩','autoDamo'],['忍者拼图','autoNinjaJigsaw'],
   ['任务总动员辅助','missionCardsAssist'],['忍具特训辅助','weaponTrainingAssist'],['商人体力药水','autoMerchantPotions']
@@ -45,12 +45,13 @@ function flashDiagnostics(now=Date.now) {
       }
       touch();
       const attempts=names.map(name=>resources.get(name));
-      return (result,missing=[],fallback=false)=>{
+      return (result,missing=[],fallback=false,errors=new Map())=>{
         if(closed)return;
         for(const [i,name] of names.entries()){
           // An older request may finish after a retry in the same tab.
           if(resources.get(name)!==attempts[i])continue;
-          const reason=missing.includes(name)&&result==='loaded'?'unsupported':result;
+          const issue=errors.get(name);
+          const reason=result!=='loaded'?result:failures.has(issue)?issue:missing.includes(name)?'unsupported':result;
           const status=failures.has(reason)?'failed':reason;
           if(!['failed','unsupported','loaded'].includes(status))continue;
           resources.set(name,{status,reason:status==='failed'?reason:null,version,

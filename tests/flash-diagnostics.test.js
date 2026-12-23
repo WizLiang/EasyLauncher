@@ -166,3 +166,13 @@ test('new page ignores late completions and distinguishes prior transfer from cu
  assert.equal(page.resourceAdapters['战斗特效清理'].status,'notTriggered');
  assert.deepEqual(JSON.parse(d.report({settings,metrics:[],tabs:1})).flashTabs,[page]);
 });
+test('a missing map component does not mask an independently loaded street adapter',async t=>{
+ const {run,report}=setup(t,(_bytes,_url,_enabled,record)=>{
+  record({street:true,isolated:false,reason:'missingAsset'});
+  return Buffer.from('ok');
+ });
+ await run(base+'player/PlayerPlugin.swf');
+ const r=JSON.parse(report()).flashTabs[0].resourceAdapters;
+ assert.equal(r['减弱站街特效'].status,'loaded');
+ assert.equal(r['屏蔽其他玩家'].reason,'missingAsset');
+});

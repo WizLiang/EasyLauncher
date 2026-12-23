@@ -42,11 +42,14 @@ jobs:
       - name: Run ESLint static analysis
         run: npm run lint
 
-      - name: Test mailbox filter without game assets
+      - name: Test Flash helpers without game assets
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends haxe
           haxe -cp scripts/activity -main MailFilterTest --interp
+          haxe -cp scripts/activity -main StreetTest --interp
+          python3 scripts/activity/build.py street
+          git diff --exit-code -- app/src/main/street-adapter.json
           python3 scripts/activity/build.py mailFilter
           git diff --exit-code -- app/src/main/mailfilter-adapter.json
 
