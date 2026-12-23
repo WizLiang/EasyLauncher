@@ -232,6 +232,10 @@ class VisibilityResource {
       if (this.stopped || this.contents.isDestroyed()) return;
       if (!patched) {
         outcome='unsupported';
+        if(isMailboxResource(request.request.url)){
+          this.log('邮箱辅助：日印和月印过滤未适配，已停用辅助提取。游戏原有的提取全部不会过滤附件。');
+          return;
+        }
         const resourcePath = new URL(request.request.url).pathname;
         this.log(feature + '：游戏资源版本未适配，保留原资源 ' + resourcePath);
         return;
