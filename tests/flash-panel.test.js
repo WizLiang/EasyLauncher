@@ -10,6 +10,7 @@ test('manual Flash panel isolates tabs, filters and ignores a late refresh after
   get textContent(){return (this.value||'')+this.children.map(c=>c.textContent).join('');}
   get childElementCount(){return this.children.length;}
   appendChild(node){this.children.push(node);}
+  focus(){this.focused=true;}
   setAttribute(){}
  }
  const nodes={},pending=[];
@@ -32,6 +33,7 @@ test('manual Flash panel isolates tabs, filters and ignores a late refresh after
  assert.doesNotMatch(nodes.flashRows.textContent,/已加载/);
  assert.match(nodes.flashRows.textContent,/未适配B已放行原版/);
  nodes.flashTabs.children[0].onclick();
+ assert.ok(nodes.flashTabs.children[0].focused);
  assert.match(nodes.flashRows.textContent,/加载失败C处理超时/);
  const late=nodes.flashRefresh.onclick();
  nodes.flashToggle.onclick();

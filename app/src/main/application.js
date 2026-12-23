@@ -318,7 +318,6 @@ function start({ app, paths, settings, resource }) {
         if (isMainFrame && !inPage) log(`游戏标签 ${guest.id}：开始加载 ${pageHost(url)}`);
       });
       guest.on('did-navigate', (_event, url) => {
-        flash.navigate();
         if (!isReturnPage(url) && !gameLocation(url)) confirmedEntries.delete(guest);
         const previous = confirmedEntries.get(guest);
         if (previous && !previous.offered && isReturnPage(url) && !loginContext.revoked && !win.isDestroyed() &&

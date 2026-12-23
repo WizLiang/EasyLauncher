@@ -126,7 +126,7 @@ wine EasyLauncher.exe
 - `adapterSettings` 表示导出时的功能设置。`flashTabs` 最多保留 10 个近期标签，包括刚关闭的标签。编号仅在本次启动有效。
 - `resourceAdapters` 是各功能在本标签当前主页面最近一次观测，包含版本、累计尝试次数和处理耗时。已加载（loaded）表示已提交适配资源，不能证明玩法成功。未适配（unsupported）和加载失败（failed）需分开排查。`originalContinued` 表示已请求继续原始响应，不能证明原版已正常运行。
 - 尚未触发（notTriggered）、未开启（disabled）、监测不可用（unknown）、处理中（pending）或关页中断（interrupted）不计作适配失败。未触发只表示没有观测到匹配的请求。独立回放和其他未接入的桥接不在这份清单内。
-- 主页面重新加载后重新计数。`previousCrew` 单列前一页的转职适配结果。
+- 主页面重新加载后重新计数。`previousCrew` 单列本标签此前最近一次转职适配结果。
 - `gameLoading` 和 `transferRecovery` 各保留最近 16 个事件。`atMs` 从对应标签建立时起算，跨标签不能直接相减。转职请求刷新、返回官网出现重进提示、新标签重进和角色确认是不同事件。启动器不读取画面百分比，也不能仅凭等待时间判定登录失效。
 
 ## 安全与隐私

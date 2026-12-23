@@ -5,7 +5,10 @@
 #flashRows{max-height:225px;overflow:auto;margin-top:8px}
 #flashRows div{padding:6px 0;border-top:1px solid var(--line)}
 #flashRows strong{float:right;color:var(--accent)}
-#flashRows .problem{color:#d66522}
+#flashPanel{--flash-warning:#a4410d}
+[data-theme=dark] #flashPanel{--flash-warning:#ffa86e}
+[data-theme=black-gold] #flashPanel{--flash-warning:#ffb568}
+#flashRows .problem{color:var(--flash-warning)}
 #flashRows small{display:block;color:var(--sub);font-size:12px}
 :root{--accent:#0099ff;--text:#202124;--sub:#7a7f87;--bg:#f5f5f5;--panel:#fff;--line:#e7e7e7}
 .about-note{margin:8px 0 0;color:var(--sub);line-height:1.6}

@@ -15,7 +15,7 @@
   parent.appendChild(node);
   return node;
  }
- function render(){
+ function render(focus=false){
   rows.textContent=tabs.textContent='';
   const current=list.find(t=>t.tab===selected)||list.find(t=>!t.closed)||list[0];
   if(!current){summary.textContent='暂无记录，请打开游戏后刷新状态。';return;}
@@ -24,7 +24,8 @@
    const button=add(tabs,'button','标签 '+tab.tab+(tab.closed?' · 已关闭':''));
    button.type='button';
    button.setAttribute('aria-pressed',String(tab===current));
-   button.onclick=()=>{selected=tab.tab;render();};
+   button.onclick=()=>{selected=tab.tab;render(true);};
+   if(focus&&tab===current)button.focus();
   }
   const counts={},versions=new Set();
   for(const [name,item] of Object.entries(current.resourceAdapters)){
@@ -46,7 +47,11 @@
   if(!rows.childElementCount)add(rows,'div','本页没有已记录的异常。');
   const monitor={ready:'监测就绪',failed:'监测初始化失败',unknown:'监测未就绪'};
   summary.textContent=[monitor[current.monitor],...versions,...Object.entries(counts).map(([k,v])=>k+' '+v)].join(' · ');
-  if(current.previousCrew)add(summary,'div','上一页转职适配 · '+states[current.previousCrew.status]);
+  if(current.previousCrew){
+   const item=current.previousCrew;
+   add(summary,'div',['此前转职适配',states[item.status],item.version,reasons[item.reason],
+    item.originalContinued&&'已放行原版'].filter(Boolean).join(' · '));
+  }
   if(current.transferRecovery.length)add(summary,'div','本标签转职记录 · '+current.transferRecovery.map(s=>steps[s.event]).join(' → '));
  }
  async function refresh(){

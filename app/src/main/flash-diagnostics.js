@@ -61,7 +61,8 @@ function flashDiagnostics(now=Date.now) {
     }
     let previousCrew=null;
     function navigate(){
-      previousCrew=resources.get('转职后原页刷新')||null;
+      touch(true);
+      previousCrew=resources.get('转职后原页刷新')||previousCrew;
       if(previousCrew?.status==='pending')previousCrew={...previousCrew,status:'interrupted'};
       resources.clear();
     }
@@ -75,9 +76,12 @@ function flashDiagnostics(now=Date.now) {
       }
       return {tab:id,closed,monitor,previousCrew,resourceAdapters,gameLoading,transferRecovery};
     }
+    guest.on('did-start-navigation',(_event,_url,inPage,mainFrame)=>{
+      if(mainFrame&&!inPage&&!closed)navigate();
+    });
     guest.once('destroyed',()=>{closed=true;touch(true);});
     touch(true);
-    return {navigate,step,begin,monitor(ok){if(!closed)monitor=ok?'ready':'failed';}};
+    return {step,begin,monitor(ok){if(!closed)monitor=ok?'ready':'failed';}};
   }
   function report(settings){
     if (!tabs.size) return {schemaVersion:2};
