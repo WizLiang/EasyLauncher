@@ -10,6 +10,7 @@ const allowed={
 };
 function diagnostics(){
   const events=[];
+  const flash=require('./flash-diagnostics').flashDiagnostics();
   const history=require('./login-diagnostics').loginHistory();
   function record(type,code,task){
     if(!['plugin','renderer','load','daily','trust','ui','loginPrepare','loginRejected','loginTimeout','loginCheck','loginCleanup'].includes(type))return;
@@ -31,23 +32,30 @@ function diagnostics(){
       options,tabs:Number.isSafeInteger(tabs)?tabs:0,
       processWorkingSetsMiB:memory.length?Math.round(memory.reduce((a,b)=>a+b,0)/1024):null,
       login:history.summary(login),
-      recentEvents:events
+      ...flash.report(settings), recentEvents:events
     },null,2);
   }
-  return {record,report,loginStep:history.step};
+  return {record,report,attachFlash:flash.attach,loginStep:history.step};
 }
-// Keep the Windows preview short enough for a laptop display while showing
-// every field. The saved file retains the indented JSON.
+// Keep the native dialog readable. Per-tab details stay in the local file.
 function preview(content) {
   if (content.split('\n').length < 25) return content;
-  const fields = Object.entries(JSON.parse(content));
+  const {flashTabs,adapterSettings,...base}=JSON.parse(content);
+  const fields=Object.entries(base);
+  if (flashTabs) {
+    const failures=flashTabs.reduce((count,tab)=>count+Object.values(tab.resourceAdapters)
+      .filter(item=>['failed','unsupported'].includes(item.status)).length,0);
+    fields.push(['Flash 明细摘要（文件含完整状态及相对耗时）',{
+      功能数:Object.keys(adapterSettings).length,近期标签:flashTabs.length,未适配或失败:failures
+    }]);
+  }
   // The native Windows dialog wraps at spaces. A minified nested object
   // otherwise loses its right half on Wine. Only fold JSON indentation.
   const compact = value => JSON.stringify(value,null,1).replace(/\n */g,' ');
   return '{\n' + fields.map(([key,value]) => '  ' + JSON.stringify(key) + ': ' + compact(value)).join(',\n') + '\n}';
 }
 async function exportReport(dialog,win,content){
-  const confirm=await dialog.showMessageBox(win,{title:'预览脱敏诊断信息',type:'info',
+  const confirm=await dialog.showMessageBox(win,{title:'预览脱敏诊断摘要',type:'info',
     message:'请选择本机私人目录（如 NTFS），避免共享或同步。若意外退出，先检查所选 JSON 是否已保存，再清理本次残留的 el-diag-*.tmp 文件。',detail:preview(content),
     buttons:['取消','选择保存位置'],defaultId:0,cancelId:0});
   if(confirm.response!==1 || win.isDestroyed())return false;

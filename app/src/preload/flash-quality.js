@@ -18,7 +18,9 @@ function installCrewRefresh(page) {
     }
     scheduled=true;
     page.setTimeout(()=>{
-      if(!disposed&&page.location.href===original)page.location.reload();
+      if(disposed||page.location.href!==original)return;
+      try { page.console?.info('EasyLauncher:crew-refresh'); } catch (_) { /* optional signal */ }
+      page.location.reload();
     },150);
   };
 }

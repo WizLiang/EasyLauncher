@@ -293,6 +293,9 @@ function start({ app, paths, settings, resource }) {
       });
       if (!loginContext) { guest.destroy(); return; }
       loginContexts.set(guest, loginContext);
+      const flash=diagnostic.attachFlash(guest);
+      let trackingReentry=Boolean(loginContext.returnFrom);
+      if (trackingReentry) flash.step('reentryStarted');
       const set = guests.get(win); set.add(guest);
       syncPageSettings();
       guest.setAudioMuted(true);
@@ -322,6 +325,7 @@ function start({ app, paths, settings, resource }) {
           const card = accounts.findZone(previous.qq, previous.zone);
           if (card && card.heldPartition === loginContext.partition) {
             previous.offered = true;
+            flash.step('returnedHome');
             win.webContents.send('reentry-offer', guest.id, card.id);
             log('角色重进：已返回官网，等待用户选择');
           }
@@ -342,6 +346,7 @@ function start({ app, paths, settings, resource }) {
       });
       guest.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
         if (isMainFrame && code !== -3) {
+          flash.step('failed');
           diagnostic.record('load',code);
           if (!roleActive && !loginContext.revoked) diagnostic.loginStep('failed');
         }
@@ -364,7 +369,7 @@ function start({ app, paths, settings, resource }) {
       const scheduleActiveFlash = () => {
         if (activeGuest() === guest.id) scheduler?.schedule();
       };
-      guest.on('plugin-crashed',()=>diagnostic.record('plugin'));
+      guest.on('plugin-crashed',()=>{flash.step('pluginCrash');diagnostic.record('plugin');});
       guest.on('did-frame-finish-load', scheduleActiveFlash);
       const reportCrash=kind=>{
         if(guest.isDestroyed() || win.isDestroyed())return;
@@ -378,6 +383,7 @@ function start({ app, paths, settings, resource }) {
       });
       guest.on('render-process-gone',(_event,details)=>{
         if(details.reason!=='clean-exit'){
+          flash.step('rendererExit');
           diagnostic.record('renderer',details.exitCode);
           reportCrash('renderer');
         }
@@ -425,7 +431,7 @@ function start({ app, paths, settings, resource }) {
               JSON.stringify({ time, tabId: guest.id, ...detail, ...(learned ? { learned } : {}) }) + '\n', 'utf8');
           } catch (_) { log('喵问答辅助：写入题目记录失败'); }
         },
-        resource: { enabled: key => settings.get(key) }
+        resource: { enabled: key => settings.get(key), diagnostics:flash }
       }));
       const replayController=visibilityControllers.get(guest);
       replayController.dailyQueue.recordFailure=diagnostic.record;
@@ -478,7 +484,7 @@ function start({ app, paths, settings, resource }) {
       }, log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && !loginContext.revoked && controller.hasPlayerModel(); },
         onLoginIssue: diagnostic.record,
-        onLoginStep: diagnostic.loginStep,
+        onLoginStep: step=>{flash.step(step);diagnostic.loginStep(step);},
         requirePrimaryIdentity: loginContext.legacyBrowser || loginContext.sameAccount,
         onLoginSaved: () => {
           if (loginContext.remembered && !loginContext.switchingZone && !loginContext.revoked && loginContext.qq) {
@@ -493,6 +499,11 @@ function start({ app, paths, settings, resource }) {
         onAuthenticated: (qq, zoneId) => {
           fallback = null;
           roleActive = true;
+          flash.step('confirmed');
+          if (trackingReentry) {
+            flash.step('reentryConfirmed');
+            trackingReentry=false;
+          }
           log('角色会话：已确认角色');
           const card = accounts.findZone(qq, zoneId);
           const controller=visibilityControllers.get(guest);
@@ -549,6 +560,7 @@ function start({ app, paths, settings, resource }) {
       guest.on('console-message', (_event, _level, message) => {
         if (cleanupReported || message !== 'EasyLauncher:effect-cleanup-failed') return;
         cleanupReported = true;
+        flash.step('cleanupError');
         log('战斗特效清理失败，继续执行游戏原生清理（每个标签仅记录一次）');
       });
       guest.on('render-process-gone', (_event, details) => {
