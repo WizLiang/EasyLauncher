@@ -6,7 +6,7 @@
 // off during load. In-game controls can toggle visibility or stop a quiz later,
 // but can't retrofit either component into an already loaded tab.
 const reloadSettings = Object.freeze([
-  'flashRenderMode', 'gameFrameRate', 'isolateMapPlayers', 'battleStatusDisplay',
+  'flashRenderMode', 'gameFrameRate', 'reduceStreetEffects', 'isolateMapPlayers', 'battleStatusDisplay',
   'skipMoonMail', 'mailAssist', 'meowQuizAssist', 'assistLevels', 'fashionFilters',
   'autoEightGates', 'autoDamo', 'weaponTrainingAssist', 'autoNinjaJigsaw',
   'missionCardsAssist', 'autoMerchantPotions',
