@@ -1,0 +1,80 @@
+'use strict';
+(()=>{
+ const get=id=>document.getElementById('flash'+id);
+ const panel=get('Panel'),toggle=get('Toggle'),summary=get('Summary'),rows=get('Rows');
+ const tabs=get('Tabs'),filter=get('Problems');
+ const states={loaded:'已加载',unsupported:'未适配',failed:'加载失败',pending:'处理中',
+  interrupted:'已中断',disabled:'已关闭',notTriggered:'尚未触发',unknown:'未采集'};
+ const reasons={response:'资源响应异常',oversize:'资源过大',timeout:'处理超时',missingAsset:'缺少组件',
+  exception:'处理异常',resumeFailed:'放行原版失败'};
+ const steps={refreshRequested:'请求原页刷新',returnedHome:'返回官网',reentryStarted:'手动重进',reentryConfirmed:'重进已确认'};
+ let list=[],selected=null,revision=0;
+ function add(parent,tag,text){
+  const node=document.createElement(tag);
+  node.textContent=text;
+  parent.appendChild(node);
+  return node;
+ }
+ function render(focus=false){
+  rows.textContent=tabs.textContent='';
+  const current=list.find(t=>t.tab===selected)||list.find(t=>!t.closed)||list[0];
+  if(!current){summary.textContent='暂无记录，请打开游戏后刷新状态。';return;}
+  selected=current.tab;
+  for(const tab of list){
+   const button=add(tabs,'button','标签 '+tab.tab+(tab.closed?' · 已关闭':''));
+   button.type='button';
+   button.setAttribute('aria-pressed',String(tab===current));
+   button.onclick=()=>{selected=tab.tab;render(true);};
+   if(focus&&tab===current)button.focus();
+  }
+  const counts={},versions=new Set();
+  for(const [name,item] of Object.entries(current.resourceAdapters)){
+   const status=states[item.status];
+   counts[status]=(counts[status]||0)+1;
+   if(item.version)versions.add(item.version);
+   const problem=['failed','unsupported','interrupted'].includes(item.status);
+   if(filter.checked&&!problem)continue;
+   const line=add(rows,'div','');
+   const badge=add(line,'strong',status);
+   if(problem)badge.className='problem';
+   add(line,'span',name);
+   const detail=[item.version,item.attempts&&item.attempts+' 次',
+    item.durationMs!=null&&item.durationMs+' ms',reasons[item.reason],
+    item.originalContinued?'已放行原版':item.status==='unsupported'?'共用资源保留原功能':''];
+   if(detail.some(Boolean))add(line,'small',detail.filter(Boolean).join(' · '));
+  }
+  rows.scrollTop=0;
+  if(!rows.childElementCount)add(rows,'div','本页没有已记录的异常。');
+  const monitor={ready:'监测就绪',failed:'监测初始化失败',unknown:'监测未就绪'};
+  summary.textContent=[monitor[current.monitor],...versions,...Object.entries(counts).map(([k,v])=>k+' '+v)].join(' · ');
+  if(current.previousCrew){
+   const item=current.previousCrew;
+   add(summary,'div',['此前转职适配',states[item.status],item.version,reasons[item.reason],
+    item.originalContinued&&'已放行原版'].filter(Boolean).join(' · '));
+  }
+  if(current.transferRecovery.length)add(summary,'div','本标签转职记录 · '+current.transferRecovery.map(s=>steps[s.event]).join(' → '));
+ }
+ async function refresh(){
+  const id=++revision;
+  list=[];
+  rows.textContent=tabs.textContent='';
+  summary.textContent='读取中…';
+  try{
+   const data=await window.easyIPC.invoke('flash-status');
+   if(id!==revision)return;
+   if(!data)throw Error();
+   list=(data.flashTabs||[]).slice().reverse();
+   render();
+  }catch{if(id===revision)summary.textContent='状态读取失败，请重试。';}
+ }
+ toggle.onclick=()=>{
+  panel.hidden=!panel.hidden;
+  toggle.setAttribute('aria-expanded',String(!panel.hidden));
+  if(!panel.hidden)return refresh();
+  revision++;
+  list=[];
+  rows.textContent=tabs.textContent=summary.textContent='';
+ };
+ get('Refresh').onclick=refresh;
+ filter.onchange=()=>{if(list.length)render();};
+})();

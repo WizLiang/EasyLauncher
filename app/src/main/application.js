@@ -787,6 +787,10 @@ function start({ app, paths, settings, resource }) {
         return await notifyExport(dialog,win,content);
       }finally{exporting.delete(win);}
     }
+    handle('flash-status',event=>{
+      if(!launcher || launcher.isDestroyed() || event.sender!==launcher.webContents)return null;
+      return diagnostic.flashStatus(settings);
+    });
     handle('export-diagnostics',event=>runDiagnostics(event,false));
     handle('share-diagnostics',event=>runDiagnostics(event,true));
     handle('open-data', () => shell.openPath(paths.root));

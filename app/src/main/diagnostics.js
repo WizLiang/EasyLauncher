@@ -35,7 +35,7 @@ function diagnostics(){
       ...flash.report(settings), recentEvents:events
     },null,2);
   }
-  return {record,report,attachFlash:flash.attach,loginStep:history.step};
+  return {record,report,flashStatus:flash.report,attachFlash:flash.attach,loginStep:history.step};
 }
 // Keep the native dialog readable. Per-tab details stay in the local file.
 function preview(content) {
