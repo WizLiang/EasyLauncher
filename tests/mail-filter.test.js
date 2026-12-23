@@ -5,8 +5,8 @@ const fs=require('node:fs');
 const adapter=require('../app/src/main/mailfilter-adapter.json');
 const {filterMail}=require('../app/src/main/mailbox-swf');
 const {readActivityCode}=require('../app/src/main/activity-code-swf');
-test('mail filter is opt in and its compiled helper matches source',()=>{
- assert.equal(require('../app/src/main/settings').defaults.skipMoonMail,false);
+test('mail filter uses the shared mailbox setting and matches source',()=>{
+ assert.equal(require('../app/src/main/settings').defaults.mailAssist,true);
  assert.equal(require('node:crypto').createHash('sha256').update(fs.readFileSync(require.resolve('../scripts/activity/EasyMailFilter.hx'))).digest('hex'),adapter.source);
  assert.equal(filterMail(Buffer.alloc(0)),null);
 });
@@ -14,7 +14,13 @@ if(process.env.MAIL_SAMPLE)test('installed helper keeps the native mail componen
  const src=fs.readFileSync(process.env.MAIL_SAMPLE);
  const blocks=readActivityCode(filterMail(src)).code;
  assert.equal(blocks.length,3);
- assert.ok(blocks[1].data.includes('跳过日印月印提取'));
+ for(const label of ['跳过日印','跳过月印'])assert.ok(blocks[0].data.includes(label));
+ const {activityClasses}=require('../app/src/main/activity-classes');
+ const abc=activityClasses(blocks[1].data,new Set(['.EasyMailAssist']),true);
+ assert.ok(abc.methods.get(3).code.includes(Buffer.from('d26622732400ab','hex')));
+ assert.ok(!abc.methods.get(3).code.includes(Buffer.from('d26622736004ab','hex')));
+ assert.equal(abc.methods.get(5).code[2],0x60);
+ assert.ok(blocks[1].data.includes('setup'));
  assert.ok(blocks[1].data.includes('EasyMailFilter'));
  assert.deepEqual(blocks[2].data,readActivityCode(src).code[1].data);
 });
@@ -40,7 +46,7 @@ test('AVM2 guard rejects excluded mail and resumes only when skip is false',()=>
  assert.equal(evaluate(true),false);
  assert.equal(evaluate(false),'original');
 });
-test('a failed two-seal adaptation must not expose the day-only claim button',t=>{
+test('a failed dual-button adaptation must not expose the day-only claim button',t=>{
  const assets=require('../app/src/main/flash-assets');
  const input=Buffer.from('test mail');
  const incompatible=Buffer.from('unrecognized day-only helper');
@@ -52,7 +58,5 @@ test('a failed two-seal adaptation must not expose the day-only claim button',t=
  t.mock.method(assets,'read',name=>name==='mailbox.json'
   ?{original:hash(input),patched:hash(incompatible)}:incompatible);
  const {patchMailbox}=require(modulePath);
- assert.equal(patchMailbox(input,false),incompatible);
- assert.equal(patchMailbox(input,true),null);
- assert.equal(patchMailbox(input,false),incompatible);
+ assert.equal(patchMailbox(input),null);
 });
