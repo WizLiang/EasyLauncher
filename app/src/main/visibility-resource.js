@@ -87,7 +87,20 @@ const patchResource = (bytes, url, enabled, report) => {
   if (isCoreFrameRateResource(url)) return patchCoreFrameRate(bytes);
   if (isMailboxResource(url)) return patchMailbox(bytes);
   if (isMeowQuizResource(url)) return patchMeowQuiz(bytes);
-  if (isMapPlayerResource(url)) return patchMapPlayers(bytes, enabled('mapPlayersHidden'));
+  if (isMapPlayerResource(url)) {
+    const isolate=enabled('isolateMapPlayers');
+    if(!enabled('reduceStreetEffects'))return isolate?patchMapPlayers(bytes,enabled('mapPlayersHidden')):null;
+    let base=null,error;
+    if(isolate){
+      try{base=patchMapPlayers(bytes,enabled('mapPlayersHidden'));}
+      catch(e){error=e;}
+    }
+    const reduced=require('./street-effects').reduceStreet(base||bytes);
+    if(!reduced&&error)throw error;
+    if(isolate&&!!base!==!!reduced)report?.({street:!!reduced,isolated:!!base,
+      reason:error instanceof FlashAssetError?'missingAsset':error?'exception':null});
+    return reduced||base;
+  }
   if (isSecretRollResource(url)) return patchSecretRoll(bytes);
   if (isFilteredPracticeResource(url)) return patchFilteredPractice(bytes);
   if (isAssistResource(url)) return patchAssist(bytes);
@@ -111,7 +124,7 @@ const patchResource = (bytes, url, enabled, report) => {
 
 class VisibilityResource {
   constructor(contents, log, { target = targetResource, patch = patchResource, diagnostics,
-    enabled = key => key !== 'autoMerchantPotions' && key !== 'autoNinjaJigsaw' && key !== 'mapPlayersHidden' && key !== 'gameFrameRate',
+    enabled = key => key !== 'reduceStreetEffects' && key !== 'autoMerchantPotions' && key !== 'autoNinjaJigsaw' && key !== 'mapPlayersHidden' && key !== 'gameFrameRate',
     patterns = [
       '*://res.huoying.qq.com/*/entry.swf*',
       '*://res.huoying.qq.com/*/flash/crew/CrewPlugin.swf*',
@@ -158,7 +171,7 @@ class VisibilityResource {
     this.pending.add(id);
     let fulfilled = false, release;
     let finish, outcome='response', continued=false;
-    const unsupported=[];
+    const unsupported=[],failures=new Map();
     const options=new Map();
     const enabled=key=>{
       if(!options.has(key))options.set(key,this.enabled(key));
@@ -172,7 +185,9 @@ class VisibilityResource {
     if (isPeinEffectResource(request.request.url)) feature = '神罚六天舞特效';
     if (isCoreFrameRateResource(request.request.url)) { feature = '游戏帧率'; setting = 'gameFrameRate'; }
     if (isMailboxResource(request.request.url)) { feature = '邮箱辅助'; setting = 'mailAssist'; }
-    if (isMapPlayerResource(request.request.url)) { feature = '屏蔽其他玩家'; setting = 'isolateMapPlayers'; }
+    if (isMapPlayerResource(request.request.url)) {
+      feature=[enabled('isolateMapPlayers')&&'屏蔽其他玩家',enabled('reduceStreetEffects')&&'减弱站街特效'].filter(Boolean).join('、');
+    }
     if (isSecretRollResource(request.request.url)) { feature = '密卷辅助'; setting = 'assistLevels'; }
     if (isMeowQuizResource(request.request.url)) { feature = '喵问答辅助'; setting = 'meowQuizAssist'; }
     if (isFilteredPracticeResource(request.request.url)) { feature = '按收集属性修行'; setting = 'assistLevels'; }
@@ -187,7 +202,7 @@ class VisibilityResource {
     if (isRankingStoreResource(request.request.url)) { feature = '商人体力药水'; setting = 'autoMerchantPotions'; }
     if (isJigsawResource(request.request.url)) { feature = '忍者拼图'; setting = 'autoNinjaJigsaw'; }
     try {
-      if (activity && !feature) return;
+      if (!feature) return;
       if (setting && !enabled(setting)) return;
       if (!this.target(request.request.url)) return;
       const labels=feature.split('、');
@@ -213,6 +228,14 @@ class VisibilityResource {
       if (body.body.length > sizeLimit * (body.base64Encoded ? 1.34 : 1)) return;
       const bytes = Buffer.from(body.body, body.base64Encoded ? 'base64' : 'utf8');
       const patched = await this.patch(bytes, request.request.url, enabled, (applied, mode) => {
+        if (isMapPlayerResource(request.request.url)){
+          const missing=applied.street?'屏蔽其他玩家':'减弱站街特效';
+          if(applied.reason)failures.set(missing,applied.reason);
+          else unsupported.push(missing);
+          feature=applied.street?'减弱站街特效':'屏蔽其他玩家';
+          this.log(missing+'：未能加载，保留原功能');
+          return;
+        }
         if (isBattleUnitResource(request.request.url)) {
           if (!applied.panel) unsupported.push('不良状态显示');
           if (!applied.cleanup) unsupported.push('战斗特效清理');
@@ -254,7 +277,7 @@ class VisibilityResource {
         catch (_) { outcome='resumeFailed'; }
       }
       this.pending.delete(id);
-      if (!this.stopped) finish?.(fulfilled?'loaded':outcome,unsupported,continued);
+      if (!this.stopped) finish?.(fulfilled?'loaded':outcome,unsupported,continued,failures);
     }
   }
 }
