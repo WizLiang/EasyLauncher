@@ -13,10 +13,17 @@ import flash.utils.Dictionary;
  public static function quiet(view:Dynamic):Bool {
   try {
    var kind:String=untyped __global__["flash.utils.getQualifiedClassName"](view);
+   // The game uses a separate subclass for the local player. Do not match subclasses.
+   if(kind=="com.tencent.morefun.naruto.plugin.player.views::SelfPlayerView")return false;
    if(kind!="com.tencent.morefun.naruto.plugin.player.views::PlayerView")return false;
    var data:Dynamic=view.getData();
    var app:Dynamic=resolve("base.ApplicationData").singleton;
    if(data==null||app.selfInfo==null||app.selfInfo.isBattling)return false;
+   if(data==app.selfInfo)return false;
+   if(data.hasOwnProperty("playerKey")){
+    var key:Dynamic=data.playerKey;
+    if(key==null||app.selfInfo.equeal(key.uin,key.roleId,key.svrId))return false;
+   }
    var scene:Int=app.globelInfo.sceneToId;
    if(scene<=0)scene=app.globelInfo.sceneId;
    if(scene<=0||!resolve("world.SceneConfig").isSceneType(scene,resolve("world.data.SceneType").WORLD_SCENE))return false;

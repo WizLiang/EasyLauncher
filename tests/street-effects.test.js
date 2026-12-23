@@ -9,6 +9,10 @@ test('street feature defaults off, tolerates unknown resources and tracks its so
  assert.equal(require('../app/src/main/settings').defaults.reduceStreetEffects,false);
  const built=require('../app/src/main/street-adapter.json');
  assert.equal(require('node:crypto').createHash('sha256').update(fs.readFileSync(require.resolve('../scripts/activity/EasyStreet.hx'))).digest('hex'),built.source);
+ const helper=Buffer.from(built.abc,'base64');
+ assert.ok(helper.includes('views::SelfPlayerView'));
+ assert.ok(helper.includes('views::PlayerView'));
+ assert.ok(helper.includes('selfTeamId'));
  assert.equal(reduceStreet(Buffer.alloc(128)),null);
 });
 if(process.env.PLAYER_DIR)for(const suffix of ['','-hidden'])test('local map component '+suffix,()=>{

@@ -10,7 +10,9 @@ function reduceStreet(bytes){
   if(!movie||movie.code.some(b=>b.data.includes('EasyStreet')))return null;
   const matches=movie.code.filter(b=>b.data.includes('preOutdoorEffect')&&b.data.includes('initResRenderer'));
   if(matches.length!==1)return null;
-  const block=matches[0],abc=activityClasses(block.data,new Set([owner,view]));
+  const self=root+'views.SelfPlayerView';
+  const block=matches[0],abc=activityClasses(block.data,new Set([owner,view,self]));
+  if(!abc?.classes.has(self))return null;
   const base=abc?.classes.get(owner),player=abc?.classes.get(view);
   const title=base?.get('title'),honor=base?.get('honorTitle');
   if(title?.kind!==0||title.type!=='UserTitle'||honor?.kind!==0||honor.type!=='HonorTitle')return null;
