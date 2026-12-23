@@ -151,6 +151,10 @@ class Smoke {
   verify("confirm:120:115:1200:800",true,false);
   stage.overlay=stage.add(new Item());
   verify("covered",true,false);
+  if(controls(stage,true,true,"controls")!="covered")throw "unrelated overlay";
+  stage.overlay=prompt.add(new Item("otherButton")).add(new Item());
+  if(controls(stage,true,true,"controls")!="covered")throw "clickable ancestor";
+  stage.overlay=prompt.add(new Item());
   if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "missing dedicated confirmation";
   if(controls(stage,true,true,"press-fight-click")=="sent" || stage.top.clicks!=0)throw "stale retreat";
   if(controls(stage,true,true,"press-confirm-click")!="sent" || stage.top.clicks!=1)throw "confirm event";

@@ -176,7 +176,7 @@ async function autoBattle({kind,read,frame,check,click,pressControl,notify,sleep
     }
    }
    let delay=untilStart();
-   if(delay>0)notify('九尾自动战斗已开启，等待 20:20 开战。切换标签后仍会继续');
+   if(delay>0)notify('九尾自动战斗已开启，等待 20:20 开战');
    while(delay>0){
     await sleep(Math.min(2000,delay));
     check();

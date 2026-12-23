@@ -146,6 +146,7 @@ import flash.system.ApplicationDomain;
   var target:DisplayObject=null;
   var view="";
   var dialog=battle ? prompt : (reward!=null ? reward : rewardText);
+  var actionPanel:DisplayObjectContainer=null;
   if(dialog!=null) {
    view=battle ? "confirm" : "reward";
    var panel:DisplayObjectContainer=untyped __as__(dialog,DisplayObjectContainer);
@@ -156,7 +157,8 @@ import flash.system.ApplicationDomain;
      if(target!=null && target!=b) return "unknown";
      target=b;
     }
-    if(target!=null || (reward!=null && panel==reward)) break;
+    if(target!=null){actionPanel=panel;break;}
+    if(reward!=null && panel==reward) break;
     panel=panel.parent;
    }
   } else if(battle) {
@@ -354,7 +356,14 @@ import flash.system.ApplicationDomain;
      points+=point.x+":"+point.y;
     } else {
      blocked=true;
-     if(receiver.hasEventListener("click") || receiver.hasEventListener("mouseDown")) competing=true;
+     if(actionPanel!=null){
+      var layer:DisplayObject=receiver;
+      while(layer!=null && layer!=actionPanel){
+       if(layer.hasEventListener("click") || layer.hasEventListener("mouseDown")) competing=true;
+       layer=layer.parent;
+      }
+      if(layer!=actionPanel)competing=true;
+     }
      // A verified header may draw the art and counter in different layers.
      // Dispatch to the portrait itself, never to the object over it.
      if(eventType=="") obstacle="listener";
@@ -388,7 +397,8 @@ import flash.system.ApplicationDomain;
   // A unique button in the verified prompt can receive its own event even
   // when the game routes hit testing to the panel instead of that button.
   var panelAction=(view=="confirm" && prompt!=null) || (view=="reward" && reward!=null);
-  if(eventType!="" && (points!="" || direct || (panelAction && !competing)) &&
+  if(actionPanel!=null && competing)return "covered";
+  if(eventType!="" && (points!="" || direct || panelAction) &&
      (request=="controls" || request=="press-"+view+"-"+eventType)) {
    if(request=="controls")return "flash-"+eventType+"-"+view;
    target.dispatchEvent(new flash.events.MouseEvent(eventType,true,false,box.width/2,box.height/2,null,false,false,false,eventType=="mouseDown"));
@@ -443,7 +453,7 @@ import flash.system.ApplicationDomain;
    if(id<=0 || (dest!=0 && dest!=id)) return "moving";
    var name:String=scenes.getSceneInfo(id).name;
    var beast=kind=="beast";
-   var inside=beast ? beastScene(name) || verifiedBeastPanel(id,self.isBattling) : foxScene(name);
+   var inside=beast ? beastScene(name) || (name!=null && name.indexOf("抓捕")>=0 && verifiedBeastPanel(id,self.isBattling)) : foxScene(name);
    // The official map can already be loaded during preparation while WBModel is stale.
    // Entry from outside still requires an open event. Actions inside verify the HUD.
    if(inside) {
