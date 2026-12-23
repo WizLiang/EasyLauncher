@@ -45,12 +45,13 @@ function flashDiagnostics(now=Date.now) {
       }
       touch();
       const attempts=names.map(name=>resources.get(name));
-      return (result,missing=[],fallback=false)=>{
+      return (result,missing=[],fallback=false,errors=new Map())=>{
         if(closed)return;
         for(const [i,name] of names.entries()){
           // An older request may finish after a retry in the same tab.
           if(resources.get(name)!==attempts[i])continue;
-          const reason=missing.includes(name)&&result==='loaded'?'unsupported':result;
+          const issue=errors.get(name);
+          const reason=result!=='loaded'?result:failures.has(issue)?issue:missing.includes(name)?'unsupported':result;
           const status=failures.has(reason)?'failed':reason;
           if(!['failed','unsupported','loaded'].includes(status))continue;
           resources.set(name,{status,reason:status==='failed'?reason:null,version,

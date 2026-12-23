@@ -6,7 +6,7 @@ import flash.system.ApplicationDomain;
 import flash.utils.Dictionary;
 
 @:keep class EasyStreet {
- static var owners:Dynamic=new Dictionary(true);
+ static var owners:Dynamic;
  static function resolve(name:String):Dynamic {
   return ApplicationDomain.currentDomain.getDefinition(name);
  }
@@ -24,8 +24,9 @@ import flash.utils.Dictionary;
     var key:Dynamic=data.playerKey;
     if(key==null||app.selfInfo.equeal(key.uin,key.roleId,key.svrId))return false;
    }
-   var scene:Int=app.globelInfo.sceneToId;
-   if(scene<=0)scene=app.globelInfo.sceneId;
+   var scene:Int=app.globelInfo.sceneId;
+   var target:Int=app.globelInfo.sceneToId;
+   if(target>0&&target!=scene)return false;
    if(scene<=0||!resolve("world.SceneConfig").isSceneType(scene,resolve("world.data.SceneType").WORLD_SCENE))return false;
    var team:String=app.getModel("player.PlayerModel").selfTeamId;
    if(team!=null&&team!=""&&team!="0"){
@@ -48,6 +49,7 @@ import flash.utils.Dictionary;
  }
  static function bind(view:Dynamic,node:DisplayObjectContainer):Void {
   if(node==null)return;
+  if(owners==null)owners=new Dictionary(true);
   if(untyped owners[node]!=true){
    untyped owners[node]=true;
    node.addEventListener(Event.ADDED,function(e:Event):Void {onTitle(view,e);});

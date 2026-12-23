@@ -89,12 +89,17 @@ const patchResource = (bytes, url, enabled, report) => {
   if (isMeowQuizResource(url)) return patchMeowQuiz(bytes);
   if (isMapPlayerResource(url)) {
     const isolate=enabled('isolateMapPlayers');
-    const base=isolate?patchMapPlayers(bytes,enabled('mapPlayersHidden')):bytes;
-    if(!base)return null;
-    if(!enabled('reduceStreetEffects'))return base;
-    const reduced=require('./street-effects').reduceStreet(base);
-    if(!reduced&&isolate)report?.({street:false});
-    return reduced||(isolate?base:null);
+    if(!enabled('reduceStreetEffects'))return isolate?patchMapPlayers(bytes,enabled('mapPlayersHidden')):null;
+    let base=null,error;
+    if(isolate){
+      try{base=patchMapPlayers(bytes,enabled('mapPlayersHidden'));}
+      catch(e){error=e;}
+    }
+    const reduced=require('./street-effects').reduceStreet(base||bytes);
+    if(!reduced&&error)throw error;
+    if(isolate&&!!base!==!!reduced)report?.({street:!!reduced,isolated:!!base,
+      reason:error instanceof FlashAssetError?'missingAsset':error?'exception':null});
+    return reduced||base;
   }
   if (isSecretRollResource(url)) return patchSecretRoll(bytes);
   if (isFilteredPracticeResource(url)) return patchFilteredPractice(bytes);
@@ -166,7 +171,7 @@ class VisibilityResource {
     this.pending.add(id);
     let fulfilled = false, release;
     let finish, outcome='response', continued=false;
-    const unsupported=[];
+    const unsupported=[],failures=new Map();
     const options=new Map();
     const enabled=key=>{
       if(!options.has(key))options.set(key,this.enabled(key));
@@ -223,10 +228,12 @@ class VisibilityResource {
       if (body.body.length > sizeLimit * (body.base64Encoded ? 1.34 : 1)) return;
       const bytes = Buffer.from(body.body, body.base64Encoded ? 'base64' : 'utf8');
       const patched = await this.patch(bytes, request.request.url, enabled, (applied, mode) => {
-        if (isMapPlayerResource(request.request.url)&&applied.street===false){
-          unsupported.push('减弱站街特效');
-          feature='屏蔽其他玩家';
-          this.log('减弱站街特效：未适配，保留原功能');
+        if (isMapPlayerResource(request.request.url)){
+          const missing=applied.street?'屏蔽其他玩家':'减弱站街特效';
+          if(applied.reason)failures.set(missing,applied.reason);
+          else unsupported.push(missing);
+          feature=applied.street?'减弱站街特效':'屏蔽其他玩家';
+          this.log(missing+'：未能加载，保留原功能');
           return;
         }
         if (isBattleUnitResource(request.request.url)) {
@@ -266,7 +273,7 @@ class VisibilityResource {
         catch (_) { outcome='resumeFailed'; }
       }
       this.pending.delete(id);
-      if (!this.stopped) finish?.(fulfilled?'loaded':outcome,unsupported,continued);
+      if (!this.stopped) finish?.(fulfilled?'loaded':outcome,unsupported,continued,failures);
     }
   }
 }
