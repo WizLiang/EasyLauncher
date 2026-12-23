@@ -1,11 +1,25 @@
+#if flash
 import flash.display.DisplayObject;
 import flash.display.DisplayObjectContainer;
 import flash.display.MovieClip;
 import flash.events.Event;
 import flash.system.ApplicationDomain;
 import flash.utils.Dictionary;
+#end
 
 @:keep class EasyStreet {
+ // BasePlayer.initResRenderer receives the runtime instance, including
+ // SelfPlayerView and PlayerPetView. Only ordinary player views are eligible.
+ static function ordinary(kind:String):Bool {
+  if(kind=="com.tencent.morefun.naruto.plugin.player.views::SelfPlayerView")return false;
+  return kind=="com.tencent.morefun.naruto.plugin.player.views::PlayerView";
+ }
+ static function otherTeam(team:String,data:Dynamic,solo:Bool):Bool {
+  if(team==null||team==""||team=="0")return solo;
+  var other:String=data.teamId;
+  return other!=null&&other!=""&&other!=team;
+ }
+ #if flash
  static var owners:Dynamic;
  static function resolve(name:String):Dynamic {
   return ApplicationDomain.currentDomain.getDefinition(name);
@@ -13,9 +27,7 @@ import flash.utils.Dictionary;
  public static function quiet(view:Dynamic):Bool {
   try {
    var kind:String=untyped __global__["flash.utils.getQualifiedClassName"](view);
-   // The game uses a separate subclass for the local player. Do not match subclasses.
-   if(kind=="com.tencent.morefun.naruto.plugin.player.views::SelfPlayerView")return false;
-   if(kind!="com.tencent.morefun.naruto.plugin.player.views::PlayerView")return false;
+   if(!ordinary(kind))return false;
    var data:Dynamic=view.getData();
    var app:Dynamic=resolve("base.ApplicationData").singleton;
    if(data==null||app.selfInfo==null||app.selfInfo.isBattling)return false;
@@ -29,10 +41,13 @@ import flash.utils.Dictionary;
    if(target>0&&target!=scene)return false;
    if(scene<=0||!resolve("world.SceneConfig").isSceneType(scene,resolve("world.data.SceneType").WORLD_SCENE))return false;
    var team:String=app.getModel("player.PlayerModel").selfTeamId;
-   if(team!=null&&team!=""&&team!="0"){
-    if(data.teamId==null||team==data.teamId)return false;
+   // An absent team ID can also mean the model is still loading.
+   var solo=false;
+   if(team==null||team==""||team=="0"){
+    var members:Dynamic=resolve("team.utils.TeamUtils").model.members;
+    solo=members!=null&&members.length==0;
    }
-   return true;
+   return otherTeam(team,data,solo);
   }catch(_:Dynamic){return false;}
  }
  static function stop(node:DisplayObject,depth:Int):Void {
@@ -62,4 +77,5 @@ import flash.utils.Dictionary;
    bind(view,untyped __as__(b,DisplayObjectContainer));
   }catch(_:Dynamic){}
  }
+ #end
 }
