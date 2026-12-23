@@ -58,7 +58,7 @@
         '<span class="credential-status" title="' + escape(labels[status] || labels.missing) + '"><span class="credential-dot ' + escape(status) + '" aria-hidden="true"></span>' + escape(statusNames[status] || statusNames.missing) + '</span></div>' +
         (a.lastLoginAt ? '<div class="account-card-alias">最近登录 ' + escape(new Date(a.lastLoginAt).toLocaleString('zh-CN')) + '</div>' : '') +
         ((status==='legacy'||status==='missing') ? '<div class="account-login-hint">' + labels[status] + '</div>' : '') +
-        (status === 'stored' && a.originalLoginReason ? '<div class="account-card-alias">' + escape(a.originalLoginReason) + '</div>' : '') +
+        (['stored','legacy','missing'].includes(status) && a.originalLoginReason ? '<div class="account-login-hint">' + escape(a.originalLoginReason) + '</div>' : '') +
         (a.loginNeedsReview ? '<div class="account-card-alias">请先在原标签完成官方登录。关闭原标签后可重新进入，无需先手动清理。</div>' : '') +
         (power ? '<button class="weekly-power" title="查看或清除战力记录" data-power-id="' + key + '">' +
           escape(power) + '</button>' : '') +

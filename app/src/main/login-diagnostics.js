@@ -12,6 +12,7 @@ const partitionLabels = Object.freeze({
   other:'仅有其他浏览器目录', legacy:'存在旧版区服目录'
 });
 const localLabels = Object.freeze({
+  localNoRecord:'原版账号库中未匹配到此账号的旧登录记录',
   localNoBrowser:'未找到旧版区服目录', localNoOwner:'没有该账号的旧版区服目录',
   localNoZone:'账号卡缺少有效区服', localOtherZone:'仅找到该账号其他区服的目录',
   localUnlinked:'区服目录存在，但未关联旧记录', localBlocked:'原版记录已停用或受保护',

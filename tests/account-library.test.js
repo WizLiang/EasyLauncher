@@ -442,7 +442,7 @@ test('mixed upgrade card counts contain no identities and distinguish login prom
  const {OfficialSessions}=require('../app/src/main/official-sessions');
  const items=[{}, {legacyLogin:'candidate',heldPartition:'P'}, {legacyLogin:'candidate',originalRevision:2},
   {browserPartition:'PRIVATE'},{heldPartition:'PRIVATE'},{}].map((c,i)=>({...c,id:String(i),qq:'',zoneId:String(i)}));
- const accounts={items,find:id=>items.find(x=>x.id===id),retained141:new Set(),view:Accounts.prototype.view,passwords:{}};
+ const accounts={items,find:id=>items.find(x=>x.id===id),retained141:new Set(),originalStatus:new Map(),view:Accounts.prototype.view,passwords:{}};
  const sessions=new OfficialSessions(accounts);
  const summary=()=>loginHistory().summary({cardStates:[...cardStates(accounts,sessions),'PRIVATE']});
  const report=summary();
@@ -455,4 +455,25 @@ test('mixed upgrade card counts contain no identities and distinguish login prom
  const html=groupHtml(groups,[cards[0],{...cards[1],canVerifyLegacy:true}],new Map());
  assert.match(html,/此角色没有可直接使用的本机登录记录/);
  assert.match(html,/是否需要扫码由官方页面决定/);
+});
+
+test('one direct 1.4.1 upgrade distinguishes a pending role, missing login and missing browser',()=>{
+ const {inspectUpgrade,rolePartition}=require('../app/src/main/legacy-profile');
+ const {OfficialSessions}=require('../app/src/main/official-sessions');
+ const {cardStates,loginHistory}=require('../app/src/main/login-diagnostics');
+ const items=cards.map((c,i)=>({...c,qq:String(11111111+i)}));
+ const saved={format:4,accounts:items,groups,qqLogins:{11111111:{},11111113:{}}};
+ const disk=items.slice(0,2).map(rolePartition);
+ const inspection=inspectUpgrade(saved,disk,()=>true);
+ assert.equal(inspection.state,'retained');
+ const accounts=new Accounts({write(){}},saved,disk,inspection.candidates,inspection.preserve);
+ const report=loginHistory().summary({upgrade:inspection.state,localChecks:[...accounts.originalStatus.values()],
+  cardStates:cardStates(accounts,new OfficialSessions(accounts))});
+ assert.deepEqual(report.cardCounts,{legacy:1,stored:1,missing:1,saved:0,review:0,local:0});
+ assert.ok(report.localChecks.includes('localNoRecord'));
+ assert.doesNotMatch(JSON.stringify(report),/1111111|persist:/);
+ const [pending,missing,stored]=accounts.items.map(c=>accounts.view(c));
+ assert.ok(pending.originalLoginReason);
+ assert.match(missing.originalLoginReason,/原版账号库中未匹配/);
+ assert.ok(stored.originalLoginReason);
 });
