@@ -47,6 +47,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends haxe
           haxe -cp scripts/activity -main MailFilterTest --interp
+          python3 scripts/activity/build.py mailFilter
+          git diff --exit-code -- app/src/main/mailfilter-adapter.json
 
       - name: Run unit tests
         run: npm test

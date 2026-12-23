@@ -37,6 +37,12 @@ function cleanupPrefix(invoke, report, handlers) {
   return {prefix,table:Buffer.concat([index(rows.length),...rows.flat().map(index)])};
 }
 
+function guardBranch(mode){
+  // AVM2 iffalse (0x12) resumes the original instructions on false.
+  // True rejects the mail (pushfalse, returnvalue) or skips the void action.
+  return Buffer.from(mode==='mail'?[0x12,2,0,0,0x27,0x48]:[0x12,1,0,0,0x47]);
+}
+
 function activityClasses(data, owners, mailFilter=false) {
   let pos = data.indexOf(0, 4) + 1;
   ensure(pos > 4 && data.readUInt32LE(pos) === 0x002e0010);
@@ -210,7 +216,7 @@ function activityClasses(data, owners, mailFilter=false) {
       const invoke = Buffer.concat([Buffer.from([0x60]),ref(helper), ...args,
         Buffer.from([guard?0x46:0x4f]),ref(action),index(fields.length),
         // A true guard skips this action. False resumes the original method.
-        ...(guard?[Buffer.from(guard==='mail'?[0x12,2,0,0,0x27,0x48]:[0x12,1,0,0,0x47])]:[])]);
+        ...(guard?[guardBranch(guard)]:[])]);
       const { at, end, stack, rest, lengthAt, code } = body;
       if (optionalCleanup) {
         ensure(before && helper==='EasyBattleEffectCleanup' && action==='releaseOptimizedEffects');
@@ -245,4 +251,4 @@ function activityClasses(data, owners, mailFilter=false) {
   return {classes,methods,guardedMethods,signatures,assemble,names:names.values};
 }
 
-module.exports = { activityClasses };
+module.exports = { activityClasses, guardBranch };

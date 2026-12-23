@@ -18,3 +18,25 @@ if(process.env.MAIL_SAMPLE)test('installed helper keeps the native mail componen
  assert.ok(blocks[1].data.includes('EasyMailFilter'));
  assert.deepEqual(blocks[2].data,readActivityCode(src).code[1].data);
 });
+test('AVM2 guard rejects excluded mail and resumes only when skip is false',()=>{
+ const {guardBranch}=require('../app/src/main/activity-classes');
+ const branch=guardBranch('mail');
+ function evaluate(skip){
+  let pc=0;
+  const stack=[skip];
+  while(pc<branch.length){
+   const op=branch[pc++];
+   if(op===0x12){
+    const distance=branch.readIntLE(pc,3);
+    pc+=3;
+    if(!stack.pop())pc+=distance;
+   }else if(op===0x27)stack.push(false);
+   else if(op===0x48)return stack.pop();
+   else assert.fail('unexpected branch opcode');
+  }
+  assert.equal(pc,branch.length);
+  return 'original';
+ }
+ assert.equal(evaluate(true),false);
+ assert.equal(evaluate(false),'original');
+});
