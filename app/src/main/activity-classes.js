@@ -37,7 +37,7 @@ function cleanupPrefix(invoke, report, handlers) {
   return {prefix,table:Buffer.concat([index(rows.length),...rows.flat().map(index)])};
 }
 
-function activityClasses(data, owners) {
+function activityClasses(data, owners, mailFilter=false) {
   let pos = data.indexOf(0, 4) + 1;
   ensure(pos > 4 && data.readUInt32LE(pos) === 0x002e0010);
   pos += 4;
@@ -174,7 +174,7 @@ function activityClasses(data, owners) {
     const exceptionEnd = pos;
     traits();
     const code = data.subarray(end - length, end);
-    if (code.length >= 3 && code[0] === 0xd0 && code[1] === 0x30 && code[length-1] === 0x47) {
+    if (code.length >= 3 && code[0] === 0xd0 && code[1] === 0x30 && (code[length-1] === 0x47 || (mailFilter && method===3 && code[length-1]===0x48))) {
       ensure(!methods.has(method) && !guardedMethods.has(method));
       const table = exceptions ? guardedMethods : methods;
       table.set(method, {at, stack, rest, lengthAt, end, exceptionEnd, code, locals, handlers, signature: signatures[method]});
@@ -186,7 +186,7 @@ function activityClasses(data, owners) {
     const edits = [];
     // Flash resolves the battle helpers in the explicit empty package.
     // Index zero is a reserved pool entry and breaks getlex on PPAPI 32.
-    const battle = calls.some(c=>c.helper==='EasyBattleEffectCleanup' || c.helper==='EasyBattleUnitDetails');
+    const battle = calls.some(c=>c.guard || c.helper==='EasyBattleEffectCleanup' || c.helper==='EasyBattleUnitDetails');
     function literal(value) {
       const bytes = Buffer.from(value);
       return strings.append(Buffer.concat([index(bytes.length),bytes]));
@@ -201,14 +201,16 @@ function activityClasses(data, owners) {
       }
       return references.get(text);
     }
-    for (const {body, helper, action, fields, before, registers, optionalCleanup} of calls) {
+    for (const {body, helper, action, fields, before, registers, optionalCleanup, guard} of calls) {
       const args = fields.map((id,i) => {
         const local = registers?.[i] ?? 0;
         ensure(Number.isInteger(local) && local >= 0 && local < body.locals && local <= 3);
         return id ? Buffer.concat([Buffer.from([0xd0+local,0x66]),index(id)]) : Buffer.from([0xd0+local]);
       });
       const invoke = Buffer.concat([Buffer.from([0x60]),ref(helper), ...args,
-        Buffer.from([0x4f]),ref(action),index(fields.length)]);
+        Buffer.from([guard?0x46:0x4f]),ref(action),index(fields.length),
+        // A true guard skips this action. False resumes the original method.
+        ...(guard?[Buffer.from(guard==='mail'?[0x12,2,0,0,0x27,0x48]:[0x12,1,0,0,0x47])]:[])]);
       const { at, end, stack, rest, lengthAt, code } = body;
       if (optionalCleanup) {
         ensure(before && helper==='EasyBattleEffectCleanup' && action==='releaseOptimizedEffects');

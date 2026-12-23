@@ -7,7 +7,7 @@
 // but can't retrofit either component into an already loaded tab.
 const reloadSettings = Object.freeze([
   'flashRenderMode', 'gameFrameRate', 'isolateMapPlayers', 'battleStatusDisplay',
-  'mailAssist', 'meowQuizAssist', 'assistLevels', 'fashionFilters',
+  'skipMoonMail', 'mailAssist', 'meowQuizAssist', 'assistLevels', 'fashionFilters',
   'autoEightGates', 'autoDamo', 'weaponTrainingAssist', 'autoNinjaJigsaw',
   'missionCardsAssist', 'autoMerchantPotions',
 ]);

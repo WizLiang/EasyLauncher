@@ -85,7 +85,7 @@ const patchResource = (bytes, url, enabled, report) => {
   if (isBattleUnitResource(url)) return patchBattleUnitDetails(bytes, enabled('battleStatusDisplay'), report);
   if (isPeinEffectResource(url)) return patchPeinEffect(bytes);
   if (isCoreFrameRateResource(url)) return patchCoreFrameRate(bytes);
-  if (isMailboxResource(url)) return patchMailbox(bytes);
+  if (isMailboxResource(url)) return patchMailbox(bytes,enabled('skipMoonMail'));
   if (isMeowQuizResource(url)) return patchMeowQuiz(bytes);
   if (isMapPlayerResource(url)) return patchMapPlayers(bytes, enabled('mapPlayersHidden'));
   if (isSecretRollResource(url)) return patchSecretRoll(bytes);
@@ -111,7 +111,7 @@ const patchResource = (bytes, url, enabled, report) => {
 
 class VisibilityResource {
   constructor(contents, log, { target = targetResource, patch = patchResource, diagnostics,
-    enabled = key => key !== 'autoMerchantPotions' && key !== 'autoNinjaJigsaw' && key !== 'mapPlayersHidden' && key !== 'gameFrameRate',
+    enabled = key => key !== 'skipMoonMail' && key !== 'autoMerchantPotions' && key !== 'autoNinjaJigsaw' && key !== 'mapPlayersHidden' && key !== 'gameFrameRate',
     patterns = [
       '*://res.huoying.qq.com/*/entry.swf*',
       '*://res.huoying.qq.com/*/flash/crew/CrewPlugin.swf*',
