@@ -85,7 +85,7 @@ const patchResource = (bytes, url, enabled, report) => {
   if (isBattleUnitResource(url)) return patchBattleUnitDetails(bytes, enabled('battleStatusDisplay'), report);
   if (isPeinEffectResource(url)) return patchPeinEffect(bytes);
   if (isCoreFrameRateResource(url)) return patchCoreFrameRate(bytes);
-  if (isMailboxResource(url)) return patchMailbox(bytes,enabled('skipMoonMail'));
+  if (isMailboxResource(url)) return patchMailbox(bytes);
   if (isMeowQuizResource(url)) return patchMeowQuiz(bytes);
   if (isMapPlayerResource(url)) {
     const isolate=enabled('isolateMapPlayers');
@@ -124,7 +124,7 @@ const patchResource = (bytes, url, enabled, report) => {
 
 class VisibilityResource {
   constructor(contents, log, { target = targetResource, patch = patchResource, diagnostics,
-    enabled = key => key !== 'reduceStreetEffects' && key !== 'skipMoonMail' && key !== 'autoMerchantPotions' && key !== 'autoNinjaJigsaw' && key !== 'mapPlayersHidden' && key !== 'gameFrameRate',
+    enabled = key => key !== 'reduceStreetEffects' && key !== 'autoMerchantPotions' && key !== 'autoNinjaJigsaw' && key !== 'mapPlayersHidden' && key !== 'gameFrameRate',
     patterns = [
       '*://res.huoying.qq.com/*/entry.swf*',
       '*://res.huoying.qq.com/*/flash/crew/CrewPlugin.swf*',
@@ -255,7 +255,7 @@ class VisibilityResource {
       if (this.stopped || this.contents.isDestroyed()) return;
       if (!patched) {
         outcome='unsupported';
-        if(isMailboxResource(request.request.url)&&enabled('skipMoonMail')){
+        if(isMailboxResource(request.request.url)){
           this.log('邮箱辅助：日印和月印过滤未适配，已停用辅助提取。游戏原有的提取全部不会过滤附件。');
           return;
         }
