@@ -173,6 +173,8 @@ class Accounts {
     }
     for (const card of items) {
       const owner = normalizeUin(card.qq);
+      if (original && !this.retained141.has(owner) && !card.browserPartition && !card.heldPartition)
+        this.originalStatus.set(card.id,'localNoRecord');
       if (this.retained141.has(owner) && !card.browserPartition && !card.heldPartition &&
           !this.originalStatus.has(card.id)) {
         this.originalStatus.set(card.id,card.originalRevision === null ? 'localInactive' :
@@ -220,10 +222,10 @@ class Accounts {
     if (legacyLogin === 'candidate' && originalRevision) metadata.canContinueLocal = true;
     if (this.retained141.has(normalizeUin(card.qq))) {
       metadata.originalLoginStored = true;
-      if (!browserPartition && !heldPartition) {
-        const label = localStatusLabel(this.originalStatus.get(card.id));
-        if (label) metadata.originalLoginReason = label;
-      }
+    }
+    if (!browserPartition && (!heldPartition || (legacyLogin==='candidate' && !originalRevision))) {
+      const label = localStatusLabel(this.originalStatus.get(card.id));
+      if (label) metadata.originalLoginReason = label;
     }
     if (legacyLogin === 'candidate') metadata.canVerifyLegacy = true;
     else if (heldPartition) metadata.loginNeedsReview = true;

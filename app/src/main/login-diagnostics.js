@@ -12,6 +12,7 @@ const partitionLabels = Object.freeze({
   other:'仅有其他浏览器目录', legacy:'存在旧版区服目录'
 });
 const localLabels = Object.freeze({
+  localNoRecord:'原版账号库中未匹配到此账号的旧登录记录',
   localNoBrowser:'未找到旧版区服目录', localNoOwner:'没有该账号的旧版区服目录',
   localNoZone:'账号卡缺少有效区服', localOtherZone:'仅找到该账号其他区服的目录',
   localUnlinked:'区服目录存在，但未关联旧记录', localBlocked:'原版记录已停用或受保护',
@@ -21,6 +22,16 @@ const localLabels = Object.freeze({
   localSession:'已识别原版会话格式', localCompatible:'可验证原设备登录',
   localAmbiguous:'角色与原浏览器无法唯一对应', localInactive:'原设备登录引用已停用'
 });
+const cardLabels={local:'本机待续登',stored:'旧记录保留',legacy:'旧版待验证',review:'登录待确认',saved:'已记住此设备',missing:'官方登录'};
+function cardStates(accounts,sessions){
+  return accounts.items.map(item=>{
+    const card=sessions.cardForWindow(accounts.view(item),[]);
+    if(card.loginNeedsReview)return 'review';
+    if(card.deviceRemembered)return 'saved';
+    if(card.canVerifyLegacy)return card.canContinueLocal?'local':'legacy';
+    return card.originalLoginStored?'stored':'missing';
+  });
+}
 function localStatusLabel(key) {
   return known(localLabels,key) ? localLabels[key] : undefined;
 }
@@ -64,6 +75,9 @@ function loginHistory() {
       state.legacyPending = login.legacyPending === true;
       state.legacyConfirmed = login.legacyConfirmed === true;
     }
+    if(Array.isArray(login.cardStates)){
+      state.cardCounts=Object.fromEntries(Object.keys(cardLabels).map(key=>[key,login.cardStates.filter(v=>v===key).length]));
+    }
     if (steps.length) state.steps = steps.slice();
     return state;
   }
@@ -84,8 +98,12 @@ function describeLogin(login) {
       if (local.length) lines.push('本机续登检查 ' + local.join('，'));
     }
   }
+  if(login?.cardCounts){
+    const counts=Object.keys(cardLabels).filter(k=>Number.isSafeInteger(login.cardCounts[k])&&login.cardCounts[k]>0);
+    if(counts.length)lines.push('账号卡状态 ' + counts.map(k=>cardLabels[k]+' '+login.cardCounts[k]).join('，'));
+  }
   const stages = Array.isArray(login?.steps) ? login.steps.filter(s=>known(stepLabels,s)) : [];
   if (stages.length) lines.push('最近登录步骤（所有标签） ' + stages.map(s=>stepLabels[s]).join(' → '));
   return lines;
 }
-module.exports = {loginHistory,describeLogin,localStatusLabel};
+module.exports = {cardStates,loginHistory,describeLogin,localStatusLabel};

@@ -622,6 +622,7 @@
     .account-sidebar-action-btn.delete:hover { color:#dc4545; background:rgba(220,69,69,.08); }
     .account-card-heading { display:flex; gap:8px; align-items:center; min-width:0; }
     .account-card-heading .account-sidebar-win-name { flex:1; min-width:0; font-size:13px; line-height:20px; }
+    .account-login-hint { color:var(--text); font-size:12px; line-height:18px; margin-top:4px; white-space:normal; }
     .account-card-alias { color:var(--sub); font-size:11px; line-height:18px; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .credential-status { display:inline-flex; align-items:center; gap:5px; color:var(--sub); font-size:10px; white-space:nowrap; }
     .credential-dot { width:5px; height:5px; border-radius:50%; background:var(--sub); flex-shrink:0; }
