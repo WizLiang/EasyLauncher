@@ -13,6 +13,12 @@ function callMovie(kind,action){
   return {view:'unknown',reason:result};
  if(/^(no-label|no-count|no-fox-count|no-auto|auto-unknown|auto-dialog|no-timer|no-title|no-portrait|portrait-dialog|portrait-blocked|portrait-empty|retreat-dialog|no-retreat|no-confirm|covered|hud-multiple|stage-limit|control-error)$/.test(result))
   return {view:'unknown',reason:result};
+ const control=/^flash-(click|mouseDown)-(map[12]|fight|confirm|reward|fox(?:On|Off)[12])$/.exec(result);
+ if(control){
+  const view=control[2];
+  if(kind==='beast'?view.startsWith('fox'):/^(map|reward)/.test(view))return null;
+  return {view,flash:control[1]};
+ }
  // Accept the single-point format from an already loaded movie as well.
  const direct=kind==='beast'&&/^direct-(click|mouseDown)-(?=(?:map[12]|fight):)/.exec(result);
  const [header,...points]=(direct?result.slice(direct[0].length):result).split(';');

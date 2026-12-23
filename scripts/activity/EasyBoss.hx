@@ -115,7 +115,7 @@ import flash.system.ApplicationDomain;
      key=="retreat" || key=="escape" || key=="runaway" || key=="quitbattlebtn" ||
      cls.indexOf("retreatbutton")>=0 || cls.indexOf("escapebutton")>=0 || text=="撤退";
    var ok=key=="okbtn" || key=="btnok" || key=="confirmbtn" || key=="btnconfirm" ||
-     key=="surebtn" || key=="btnsure" || key=="yesbtn" || text=="确认" || text=="确定" || text=="领取";
+     key=="surebtn" || key=="btnsure" || key=="yesbtn" || (key=="yes" && battle) || text=="确认" || text=="确定" || text=="领取";
    if(!head && !leave && !ok) continue;
    var button:DisplayObject=null;
    var guild=false, fight=false;
@@ -312,6 +312,7 @@ import flash.system.ApplicationDomain;
   var eventType=target.hasEventListener("click") ? "click" : target.hasEventListener("mouseDown") ? "mouseDown" : "";
   var offsets=[0,0,-1,0,1,0,0,-1,0,1];
   var points="";
+  var competing=false;
   for(i in 0...(centerOnly ? 1 : 5)) {
    point.x=box.x+box.width*(.5+offsets[i*2]*.23);
    if(foxToggle) point.x=box.x+Math.min(box.width,box.height)/2;
@@ -353,6 +354,7 @@ import flash.system.ApplicationDomain;
      points+=point.x+":"+point.y;
     } else {
      blocked=true;
+     if(receiver.hasEventListener("click") || receiver.hasEventListener("mouseDown")) competing=true;
      // A verified header may draw the art and counter in different layers.
      // Dispatch to the portrait itself, never to the object over it.
      if(eventType=="") obstacle="listener";
@@ -382,11 +384,17 @@ import flash.system.ApplicationDomain;
    }
    if(isPortrait && points!="") break;
   }
+  // The defeat warning is part of the battle HUD, not a clickable overlay.
+  // A unique button in the verified prompt can receive its own event even
+  // when the game routes hit testing to the panel instead of that button.
+  var panelAction=(view=="confirm" && prompt!=null) || (view=="reward" && reward!=null);
+  if(eventType!="" && (points!="" || direct || (panelAction && !competing)) &&
+     (request=="controls" || request=="press-"+view+"-"+eventType)) {
+   if(request=="controls")return "flash-"+eventType+"-"+view;
+   target.dispatchEvent(new flash.events.MouseEvent(eventType,true,false,box.width/2,box.height/2,null,false,false,false,eventType=="mouseDown"));
+   return "sent";
+  }
   if(dispatchable && points=="" && direct) {
-   if(request=="press-"+view+"-"+eventType) {
-    target.dispatchEvent(new flash.events.MouseEvent(eventType,true,false,box.width/2,box.height/2,null,false,false,false,eventType=="mouseDown"));
-    return "sent";
-   }
    return "direct-"+eventType+"-"+view+":"+stage.stageWidth+":"+stage.stageHeight+";"+(box.x+box.width/2)+":"+(box.y+box.height/2);
   }
   if(isPortrait && points=="") return blocked ? "portrait21-"+(matchedHeader?"layout":"named")+"-"+obstacle : "portrait-empty";
@@ -404,6 +412,12 @@ import flash.system.ApplicationDomain;
    found=state;
   }
   return found;
+ }
+ static function beastScene(name:String):Bool {
+  // The head reads 蛤蟆文太, but the map is 抓捕文太（木叶）.
+  return name!=null && name.indexOf("抓捕")>=0 && (name.indexOf("万蛇")>=0 ||
+   name.indexOf("蛞蝓")>=0 || name.indexOf("蛤蟆")>=0 || name.indexOf("文太")>=0 ||
+   name.indexOf("巨蛇")>=0 || name.indexOf("通灵兽")>=0);
  }
  static function foxScene(name:String):Bool {
   return name=="九尾入侵" || name=="九尾入侵的木叶";
@@ -425,11 +439,11 @@ import flash.system.ApplicationDomain;
    var self:Dynamic=app.selfInfo;
    var id:Int=app.globelInfo.sceneId;
    var dest:Int=app.globelInfo.sceneToId;
+   if(panelScene!=id || (dest!=0 && dest!=id))panelScene=0;
    if(id<=0 || (dest!=0 && dest!=id)) return "moving";
    var name:String=scenes.getSceneInfo(id).name;
    var beast=kind=="beast";
-   var inside=beast ? (name.indexOf("抓捕")>=0 && (name.indexOf("万蛇")>=0 || name.indexOf("蛞蝓")>=0 ||
-    name.indexOf("蛤蟆")>=0 || name.indexOf("巨蛇")>=0 || name.indexOf("通灵兽")>=0)) : foxScene(name);
+   var inside=beast ? beastScene(name) || verifiedBeastPanel(id,self.isBattling) : foxScene(name);
    // The official map can already be loaded during preparation while WBModel is stale.
    // Entry from outside still requires an open event. Actions inside verify the HUD.
    if(inside) {
@@ -442,10 +456,8 @@ import flash.system.ApplicationDomain;
    }
    if(beast && (action.indexOf("inspect:")==0 || action.indexOf("activate:")==0 || action.indexOf("auto:")==0))
     return beastControl(app,id,action);
-    if(action=="controls" || (beast && self.isBattling &&
-       (action=="press-fight-click:"+id || action=="press-fight-mouseDown:"+id)) || (beast && !self.isBattling &&
-       (action=="press-map1-click:"+id || action=="press-map2-click:"+id ||
-        action=="press-map1-mouseDown:"+id || action=="press-map2-mouseDown:"+id))) {
+    var press=action.split(":");
+    if(action=="controls" || (press.length==2 && press[1]==""+id && press[0].indexOf("press-")==0)) {
      var layer=lookup("com.tencent.morefun.naruto.plugin.ui.layer.LayerManager");
      if(layer!=null) return controls(layer.singleton.stage,beast,self.isBattling,action.split(":")[0]);
      return "unknown";
@@ -616,6 +628,22 @@ import flash.system.ApplicationDomain;
    node=node.parent;
   }
   return true;
+ }
+ // Only an actual guild beast HUD can identify an unfamiliar map.
+ // During a fight the HUD is detached, so retain that identity for this scene only.
+ static var panelScene:Int;
+ static function verifiedBeastPanel(id:Int,battling:Bool):Bool {
+  if(battling)return id>0 && panelScene==id;
+  panelScene=0;
+  try {
+   var info=childOf(layerOf("MAIN_UI"),"com.tencent.morefun.naruto.plugin.guildBeast.view.scene::GuildBeastSceneBeastInfo");
+   if(info==null || info.stage==null || info.numChildren==0 || info.getBeastId()<=0)return false;
+   var ui=info.getChildAt(0);
+   var count:String=untyped ui.timeUI.remainderAttackNumTxt.text.split(" ").join("");
+   if(count!="0/2" && count!="1/2" && count!="2/2")return false;
+   panelScene=id;
+   return true;
+  }catch(_:Dynamic){return false;}
  }
  static function beastControl(app:Dynamic,id:Int,request:String):String {
   var game="com.tencent.morefun.naruto.plugin.";

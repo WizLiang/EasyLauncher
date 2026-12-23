@@ -151,6 +151,11 @@ class Smoke {
   verify("confirm:120:115:1200:800",true,false);
   stage.overlay=stage.add(new Item());
   verify("covered",true,false);
+  if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "missing dedicated confirmation";
+  if(controls(stage,true,true,"press-fight-click")=="sent" || stage.top.clicks!=0)throw "stale retreat";
+  if(controls(stage,true,true,"press-confirm-click")!="sent" || stage.top.clicks!=1)throw "confirm event";
+  stage.overlay.name="otherButton";
+  if(controls(stage,true,true,"press-confirm-click")=="sent" || stage.top.clicks!=1)throw "covered confirmation";
   stage.overlay=null;
   prompt.add(new Item("btnConfirm"));
   verify("unknown",true);
@@ -158,6 +163,7 @@ class Smoke {
   var reward=stage.add(new Item("","guildBeast::RewardPanel"));
   stage.top=reward.add(new Item("okBtn"));
   verify("reward:120:115:1200:800");
+  if(controls(stage,true,false,"press-reward-click")!="sent" || stage.top.clicks!=1) throw "reward event";
   stage=new Item();
   stage.stageWidth=1440;
   stage.stageHeight=810;
@@ -236,6 +242,8 @@ class Smoke {
   vertical.enabled=true;
   fight.add(new Item("other")).place(1300,744,60,52);
   verify("hud-multiple",true);
+  if(!beastScene("抓捕文太（木叶）") || !beastScene("抓捕文太(木叶)") || !beastScene("抓捕万蛇") ||
+     !beastScene("抓捕蛞蝓") || beastScene("木叶村") || beastScene("文太") || beastScene("九尾入侵的木叶")) throw "beast map";
   if(!foxScene("九尾入侵") || !foxScene("九尾入侵的木叶") || foxScene("木叶村") || foxScene("九尾入侵预告")) throw "fox map";
   for(density in [1,2]) {
    stage=new Item();
