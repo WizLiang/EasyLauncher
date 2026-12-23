@@ -436,3 +436,17 @@ test('manual login retry targets the failed guest exactly once and ignores stale
   click();
   assert.equal(calls.length,1);
 });
+
+test('mixed upgrade card counts contain no identities and distinguish login prompts',()=>{
+ const {cardState,loginHistory,describeLogin}=require('../app/src/main/login-diagnostics');
+ const list=[{}, {legacyLogin:'candidate'}, {legacyLogin:'candidate',originalRevision:2},
+  {browserPartition:'PRIVATE'},{heldPartition:'PRIVATE'},{}];
+ const cardStates=list.map((c,i)=>cardState(c,i!==0));
+ const report=loginHistory().summary({cardStates:[...cardStates,'PRIVATE']});
+ assert.deepEqual(report.cardCounts,{missing:1,review:1,legacy:1,local:1,saved:1,stored:1});
+ assert.doesNotMatch(JSON.stringify(report),/PRIVATE/);
+ assert.match(describeLogin(report).join(''),/官方登录 1/);
+ const html=groupHtml(groups,[cards[0],{...cards[1],canVerifyLegacy:true}],new Map());
+ assert.match(html,/此角色没有可直接使用的本机登录记录/);
+ assert.match(html,/是否需要扫码由官方页面决定/);
+});
