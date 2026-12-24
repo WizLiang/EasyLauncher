@@ -57,7 +57,7 @@
         '<span class="account-drag-handle" title="拖动卡片排序" aria-label="拖动卡片排序">⠿</span></div>' +
         (a.windowName ? '<div class="account-card-alias" title="' + escape(a.windowName) + '">' + escape(a.windowName) + '</div>' : '') +
         '<div class="account-card-details"><span class="account-sidebar-qq">QQ ' + escape(a.qq) + '</span>' +
-        '<span class="credential-status" title="' + escape(hint) + '"><span class="credential-dot ' + escape(status) + '" aria-hidden="true"></span>' + escape(statusNames[status] || statusNames.missing) + '</span></div>' +
+        '<span class="credential-status" title="' + escape(hint) + '" tabindex="0" role="note" aria-label="' + escape(statusNames[status] + '。' + hint) + '"><span class="credential-dot ' + escape(status) + '" aria-hidden="true"></span>' + escape(statusNames[status] || statusNames.missing) + '</span></div>' +
         (a.lastLoginAt ? '<div class="account-card-alias">最近登录 ' + escape(new Date(a.lastLoginAt).toLocaleString('zh-CN')) + '</div>' : '') +
         ((status==='legacy'||status==='missing') ? '<div class="account-login-hint">' + labels[status] + '</div>' : '') +
         (reason ? '<div class="account-login-hint">' + escape(reason) + '</div>' : '') +
