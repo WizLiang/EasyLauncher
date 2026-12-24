@@ -38,6 +38,9 @@ class ActivityPriority {
  cancelBattle(){
   const owner=this.owner;
   if(!owner||owner.manualStop||!['组织通灵兽','九尾'].includes(owner.label))return;
+  if(owner.label==='九尾'){
+   try{this.stopFox?.();}catch{this.c.log?.('九尾停止记录保存失败');}
+  }
   owner.cancelled=true;
   if(this.q.active)this.q.stop('已手动停止活动和日常队列');
  }

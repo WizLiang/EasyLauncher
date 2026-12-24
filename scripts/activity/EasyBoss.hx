@@ -429,6 +429,45 @@ import flash.system.ApplicationDomain;
    name.indexOf("蛞蝓")>=0 || name.indexOf("蛤蟆")>=0 || name.indexOf("文太")>=0 ||
    name.indexOf("巨蛇")>=0 || name.indexOf("通灵兽")>=0);
  }
+ // Only the unique, visible leave button of the verified world-boss map.
+ // No coordinates, generic confirmation buttons or paid controls.
+ static function leaveFox(stage:flash.display.Stage,main:DisplayObject):String {
+  if(stage==null || main==null)return "missing";
+  var todo:Array<DisplayObject>=[main];
+  var target:DisplayObject=null;
+  var count=0;
+  while(todo.length>0){
+   if(++count>24000)return "missing";
+   var node=todo.pop();
+   if(node==null || !node.visible || node.alpha<=0)continue;
+   var container:DisplayObjectContainer=untyped __as__(node,DisplayObjectContainer);
+   if(container!=null)for(i in 0...container.numChildren)todo.push(container.getChildAt(i));
+   var field:TextField=untyped __as__(node,TextField);
+   if(field==null || field.text!="离开" || field.type==flash.text.TextFieldType.INPUT)continue;
+   var button:DisplayObject=node;
+   for(i in 0...4){
+    if(button==null || button==main || button==stage)break;
+    if(button.hasEventListener("click") && available(button)){
+     if(target!=null && target!=button)return "missing";
+     target=button;
+     break;
+    }
+    button=button.parent;
+   }
+  }
+  if(target==null)return "missing";
+  if(!topHit(stage,target))return "waiting";
+  target.dispatchEvent(new flash.events.MouseEvent("click",true,false));
+  return "sent";
+ }
+ static function topHit(stage:flash.display.Stage,target:DisplayObject):Bool {
+  if(stage==null || target==null)return false;
+  var box=target.getBounds(stage);
+  var hits=stage.getObjectsUnderPoint(new flash.geom.Point(box.x+box.width/2,box.y+box.height/2));
+  var top:DisplayObject=hits.length==0 ? null : hits[hits.length-1];
+  while(top!=null && top!=target)top=top.parent;
+  return top==target;
+ }
  static function foxScene(name:String):Bool {
   return name=="九尾入侵" || name=="九尾入侵的木叶";
  }
@@ -457,6 +496,20 @@ import flash.system.ApplicationDomain;
    // The official map can already be loaded during preparation while WBModel is stale.
    // Entry from outside still requires an open event. Actions inside verify the HUD.
    if(inside) {
+   // Both activities mount the same BattleView. Resolve it again for every event.
+   if(!beast && self.isBattling && (action=="controls" || action=="auto:"+id || action.indexOf("press-")==0))
+    return beastControl(app,id,action,true);
+   if(!beast && (action=="leave:"+id+":retreat" || action=="leave:"+id+":end")){
+    if(self.isBattling || app.isFightLock)return "busy";
+    var manager=lookup("com.tencent.morefun.naruto.plugin.ui.layer.LayerManager");
+    if(manager==null)return "missing";
+    var stage:flash.display.Stage=manager.singleton.stage;
+    var hud=controls(stage,false,false,"controls");
+    if(hud!="fox0" && (action!="leave:"+id+":retreat" ||
+       (hud!="flash-click-foxOff1" && hud!="flash-mouseDown-foxOff1" &&
+        hud!="flash-click-foxOn1" && hud!="flash-mouseDown-foxOn1")))return "waiting";
+    return leaveFox(stage,layerOf("MAIN_UI"));
+   }
    if(beast && action=="leave:"+id && !self.isBattling && !app.isFightLock){
     if(beastControl(app,id,"inspect:"+id)!="map0")return "unknown";
     var exit=lookup("guildBeast.command.RequestLeaveGuildBeastDungeonCommand");
@@ -655,7 +708,7 @@ import flash.system.ApplicationDomain;
    return true;
   }catch(_:Dynamic){return false;}
  }
- static function beastControl(app:Dynamic,id:Int,request:String):String {
+ static function beastControl(app:Dynamic,id:Int,request:String,fox:Bool=false):String {
   var game="com.tencent.morefun.naruto.plugin.";
   var scene=game+"guildBeast.view.scene::";
   var battle=app.getModel(lookup("def.ModelDef").BATTLE);
@@ -700,18 +753,31 @@ import flash.system.ApplicationDomain;
     if(data.singleton.fightState!=data.FIGHT_STATE_FIGHTING)return "loading";
     view="fight";
     button=childOf(area,game+"ui.base::BaseButton");
-    hp=ui.theirs.mainPlayer.hptxt.txt.text;
+    if(!fox)hp=ui.theirs.mainPlayer.hptxt.txt.text;
    }
   }
   if(reward==null && !available(button))return view=="fight"?"no-retreat":"unknown";
+  if(fox){
+   if(view!="fight" && view!="confirm")return "unknown";
+   if(!topHit(button.stage,button))return "covered";
+   if(request=="controls")return "flash-click-"+view;
+   if(request=="press-"+view+"-click:"+id){
+    button.dispatchEvent(new flash.events.MouseEvent("click",true));
+    return "sent";
+   }
+   if(request!="auto:"+id)return "unknown";
+  }
   if(request=="inspect:"+id)return "native:"+view+":"+hp;
   if(request=="auto:"+id && view=="fight"){
    var types=battleComponent(app,"data.BattleTypeGroup");
    if(types==null)return "loading";
+   if(fox && !types.isEnableAutoType(battle.type))return "unsupported";
    if(types.isEnableAutoType(battle.type) && !types.getAutoStatus(battle.type)){
     var auto=battleComponent(app,"command.RequestAutoFightCommand");
+    if(auto==null && fox)return "missing";
     if(auto!=null)untyped __new__(auto).call();
    }
+   if(fox)return "sent";
    if(types.isEnableSpeedType(battle.type) && !battleComponent(app,"data.BattleData").singleton.isSpeedUp){
     var speed=battleComponent(app,"command.SendSpeedMessageCommand");
     if(speed!=null)untyped __new__(speed,1).call();

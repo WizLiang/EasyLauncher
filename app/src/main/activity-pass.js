@@ -4,7 +4,7 @@ const {windowAt}=require('./gvg');
 const {due}=require('./beast-schedule');
 const {runEscort,escortWindow}=require('./timed-escort');
 const {modeOf}=require('./activity-modes');
-const labels={autoEscort:'押镖',beast:'组织通灵兽',arena:'仙界竞技场',battlefield:'仙界战场',autoWar:'忍界大战',autoCross:'跨服忍战'};
+const labels={fox:'九尾入侵',autoEscort:'押镖',beast:'组织通灵兽',arena:'仙界竞技场',battlefield:'仙界战场',autoWar:'忍界大战',autoCross:'跨服忍战'};
 
 function enabled(value,key){
  return !!labels[key] && modeOf(value,key)!=='off';
@@ -39,6 +39,7 @@ async function runPass(c,b,valid){
    if(!enabled(b.value,key))continue;
    pass.key=key;
    const now=Date.now(),war=key==='autoWar'||key==='autoCross';
+   if(key==='fox'&&(!b.fox||require('./fox-schedule').phase(now)==='closed'||b.foxRecord(now)))continue;
    if(key==='beast'&&!due(b.value,now,true)||key==='autoEscort'&&!escortWindow(now).active||
       war&&!windowAt(now,key==='autoWar'?'war':'cross').active)continue;
    if(key==='battlefield'||key==='arena'){
@@ -51,7 +52,8 @@ async function runPass(c,b,valid){
    q.add(q.summary);
    let failed=false;
    try{
-    if(key==='autoEscort'){
+    if(key==='fox')await require('./fox-schedule').checkFox(c,b,current,true);
+    else if(key==='autoEscort'){
      if(b.retryStoppedEscort&&!await b.retryStoppedEscort(current))return false;
      await runEscort(c,b,current);
      if(current()&&b.escortReserved?.(q.day())&&!require('./timed-escort').escortState(q,b,now).finished){
