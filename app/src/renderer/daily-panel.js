@@ -9,7 +9,7 @@ window.EasyDailyPanel=(()=>{
   currentPanel?.close();
   const overlay=document.createElement('div');overlay.className='daily-overlay daily-automation';
   overlay.innerHTML=`<section class="daily-page" role="dialog" aria-modal="true" aria-labelledby="dailyTitle">
-   <header class="daily-header"><div><h2 id="dailyTitle">自动日常与活动</h2></div><button type="button" class="daily-close" aria-label="关闭面板">×</button></header>
+   <header class="daily-header"><div><h2 id="dailyTitle">自动日常与活动</h2><span class="daily-role"></span></div><button type="button" class="daily-close" aria-label="关闭面板">×</button></header>
    <div class="daily-workspace">
     <section class="daily-plan" aria-label="我的任务">
      <div class="task-scroll">
@@ -20,9 +20,11 @@ window.EasyDailyPanel=(()=>{
       <div class="daily-config-tabs" role="group" aria-label="角色配置"></div>
       <div class="daily-config-actions">
        <button type="button" class="daily-config-create" aria-label="新建配置" title="新建配置">＋</button>
+       <button type="button" class="config-more" aria-label="管理当前配置" aria-expanded="false">⋯</button>
+       <div class="config-menu" hidden>
        <button type="button" class="daily-config-rename">重命名</button>
        <button type="button" class="daily-copy">复制</button>
-       <button type="button" class="daily-config-delete">删除</button>
+       <button type="button" class="daily-config-delete">删除</button></div>
       </div>
       <button type="button" class="daily-add-toggle" aria-expanded="false">＋ 选择任务</button></div>
      <div class="daily-shelf" hidden>
@@ -78,8 +80,10 @@ window.EasyDailyPanel=(()=>{
    report.hidden=!counts;
    if(counts){
     report.children[0].textContent=counts.unavailable?'今日完成记录暂不可用，请核对后运行':'今日日常已完成 '+counts.today+' / '+counts.tracked+(counts.tracked<counts.total?'（按奖励组队另计）':'');
-    report.children[1].textContent='本轮完成 '+counts.success+(counts.incomplete?' · 未完成 '+counts.incomplete:'')+' · 已做跳过 '+counts.already+' · 条件跳过 '+counts.skipped+
-      ' · 失败 '+counts.error+' · 停止 '+counts.stopped+' · 待执行 '+counts.waiting+' · 运行中 '+counts.running;
+    const metrics={本轮完成:counts.success,未完成:counts.incomplete,已做跳过:counts.already,条件跳过:counts.skipped,
+     失败:counts.error,停止:counts.stopped,待执行:counts.waiting,运行中:counts.running};
+    report.children[1].textContent=Object.entries(metrics).filter(([,n])=>n>0).map(([label,n])=>label+' '+n).join(' · ');
+    report.children[1].hidden=!report.children[1].textContent;
     const notice=query('.daily-incomplete');
     notice.hidden=!counts.notice;
     if(notice.textContent!==(counts.notice||''))notice.textContent=counts.notice||'';
@@ -119,7 +123,11 @@ window.EasyDailyPanel=(()=>{
    query('.daily-config-create').disabled=disabled || !selected;
    query('.daily-config-rename').disabled=disabled || !selected;
    query('.daily-config-delete').disabled=disabled || configurations.length<2;
-   tabs.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+   const current=tabs.querySelector('[aria-pressed="true"]');
+   if(current){
+    const box=current.getBoundingClientRect(),strip=tabs.getBoundingClientRect();
+    tabs.scrollLeft+=Math.min(0,box.left-strip.left)+Math.max(0,box.right-strip.right);
+   }
   }
   function renderQueue(items,disabled){
    const focus=document.activeElement?.getAttribute('data-focus');
@@ -341,10 +349,22 @@ window.EasyDailyPanel=(()=>{
   });
   overlay.addEventListener('dragend',()=>{dragType=null;});
   query('.daily-add-toggle').onclick=()=>{shelfOpen=!shelfOpen;render();};
-  query('.daily-copy').onclick=async event=>{
+  const more=query('.config-more'),menu=query('.config-menu');
+  function showMenu(open){
+   menu.hidden=!open;
+   more.setAttribute('aria-expanded',String(open));
+  }
+  more.onclick=()=>showMenu(menu.hidden);
+  overlay.addEventListener('click',e=>{
+   if(!more.contains(e.target))showMenu(false);
+  },true);
+  overlay.addEventListener('focusin',e=>{
+   if(!menu.contains(e.target)&&e.target!==more)showMenu(false);
+  });
+  query('.daily-copy').onclick=async()=>{
    if(locked() || info)return;
    query('.daily-copy-result').hidden=true;
-   const button=event.currentTarget,expected={expectedId:state.configurationId,expectedRevision:state.planRevision};
+   const button=more,expected={expectedId:state.configurationId,expectedRevision:state.planRevision};
    const call=(action,args={})=>invoke('daily-queue',action,guestId,{...expected,...args});
    const dialog=document.createElement('div');dialog.className='daily-info-overlay';
    dialog.innerHTML='<section class="daily-info-dialog" role="dialog" aria-modal="true" aria-label="复制日常配置"><header><h3>复制日常配置</h3><button aria-label="关闭">×</button></header><p>只复制任务、参数和两个开关，不复制完成记录。新增配置后需在目标角色中选择。</p><div class="sources"></div><div class="daily-config-dialog-actions"><input maxlength="40" placeholder="模板名称"><button>保存当前为模板</button><button>删除模板</button></div><div class="destinations"></div><label><input type="checkbox" class="overwrite"> 覆盖目标当前配置</label><p role="status"></p><div class="daily-config-dialog-actions"><button type="submit">新增配置</button></div></section>';
@@ -425,8 +445,8 @@ window.EasyDailyPanel=(()=>{
    try{await load();}catch(e){status.textContent=e.message;}
   };
   query('.daily-config-create').onclick=()=>configure('create');
-  query('.daily-config-rename').onclick=event=>editConfiguration('rename',event.currentTarget);
-  query('.daily-config-delete').onclick=event=>editConfiguration('delete',event.currentTarget);
+  query('.daily-config-rename').onclick=()=>editConfiguration('rename',more);
+  query('.daily-config-delete').onclick=()=>editConfiguration('delete',more);
   query('.daily-retry').onclick=()=>{
    if(!locked() && state?.report?.retryable)
     command('start',{retry:true,expectedId:state.configurationId,expectedRevision:state.planRevision});
@@ -464,6 +484,7 @@ window.EasyDailyPanel=(()=>{
   }
   query('.daily-close').onclick=close;overlay.addEventListener('click',event=>{if(event.target===overlay)close();});
   function dismiss(){
+   if(!menu.hidden){showMenu(false);more.focus();return true;}
    if(activity.dismissChoices(true))return true;
    const openChoice=list.querySelector('.daily-choice[open]');
    if(info)info.querySelector('button').click();

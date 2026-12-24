@@ -60,7 +60,7 @@ class Activities{
   if(value.activities){
    const entries=Object.keys(model({}).activities).map(id=>{
     const mode=value.activities[id]?.mode;
-    return [id,{mode:['run','timed'].includes(mode)&&id!=='fox'?mode:'off'}];
+    return [id,{lastMode:value.activities[id]?.lastMode,mode:['run','timed'].includes(mode)&&id!=='fox'?mode:'off'}];
    });
    value.activities=Object.fromEntries(entries);
   }
@@ -68,7 +68,7 @@ class Activities{
  }
  bind(controller,key,capture,notify,bossBusy,environment){
   this.release(controller);
-  const binding={key,capture,notify,bossBusy};
+  const binding={key,capture,notify,bossBusy,roleLabel:environment?.roleLabel};
   controller.fairyActivity.completed=this.results.get(key)||new Set();
   this.results.set(key,controller.fairyActivity.completed);
   this.bindings.set(controller,binding);
@@ -355,7 +355,7 @@ class Activities{
   const captureFinished=this.captureFinished(binding);
   const captureStatus=captureFinished?'今日通灵兽攻击次数已用完':binding.captureStopped===beijingDate(now)?'已手动停止，可点「检查并抓捕」核对剩余次数':
    this.roles[key]?.captureDate===beijingDate(now)?'今日已启动，结果待确认，不自动重试':binding.captureStatus;
-  const state={token:binding.token,value,model:model(value),control:controller.dailyQueue?.controlState?.(),windows,escort,captureStatus,captureFinished,gvg:binding.gvg?.message||'自动进场未开启'};
+  const state={token:binding.token,roleLabel:binding.roleLabel,value,model:model(value),control:controller.dailyQueue?.controlState?.(),windows,escort,captureStatus,captureFinished,gvg:binding.gvg?.message||'自动进场未开启'};
   return {...state,...monitor(binding,state,now)};
  }
 }

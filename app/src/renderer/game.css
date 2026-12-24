@@ -759,7 +759,9 @@
 .daily-overlay { position:fixed; inset:0; z-index:2100; background:rgba(0,0,0,.42); display:flex; align-items:center; justify-content:center; padding:20px; }
 .daily-page { width:1100px; height:720px; max-width:100%; max-height:calc(100vh - 40px); display:flex; flex-direction:column; background:var(--bg1); color:var(--text); border:1px solid var(--border); border-radius:16px; box-shadow:0 20px 70px rgba(0,0,0,.26); overflow:hidden; }
 .daily-header { padding:24px; display:flex; align-items:flex-start; justify-content:space-between; gap:16px; border-bottom:1px solid var(--border); }
-.daily-header h2 { font-size:21px; font-weight:600; margin:0 0 7px; }
+.daily-header>div{display:flex;align-items:center;gap:12px;min-width:0}
+.daily-header h2 { font-size:21px; font-weight:600; margin:0; flex-shrink:0; }
+.daily-role{color:var(--sub);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .daily-header p,.daily-footer { color:var(--sub); font-size:13px; line-height:1.7; }
 .daily-close { border:0; background:transparent; color:var(--sub); width:30px; height:30px; font-size:24px; border-radius:7px; cursor:pointer; }
 .daily-close:enabled:hover { background:var(--btnHover); color:var(--text); }
@@ -786,6 +788,10 @@
 .daily-config-actions button { color:var(--accent); }
 .daily-config-tabs button:enabled:hover,.daily-config-actions button:enabled:hover { background:var(--btnHover); }
 .daily-config-tabs button:focus-visible { outline-offset:-2px; }
+.daily-config-actions{position:relative}
+.config-menu:not([hidden]){display:grid;position:absolute;right:0;top:100%;z-index:6;padding:4px;min-width:94px;border:1px solid var(--border);background:var(--bg1);border-radius:8px;box-shadow:0 4px 16px #0002}
+.config-menu button{text-align:left}
+.daily-config-actions .config-more{font-size:16px;line-height:1}
 .daily-config-actions { display:flex; gap:2px; flex-shrink:0; }
 .daily-plan-heading,.daily-feed-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .daily-plan-heading h3,.daily-feed-heading h3 { font-size:15px; }
@@ -806,7 +812,8 @@
 .daily-drag:enabled { cursor:grab; }
 .daily-drag:enabled:active { cursor:grabbing; }
 .daily-info-button { font-size:19px !important; }
-.daily-remove { font-size:22px !important; }
+.daily-remove { font-size:22px !important; color:var(--sub); margin-left:5px; }
+.daily-remove:enabled:hover,.daily-remove:focus-visible { color:var(--red,#cf4545); }
 .daily-drag:enabled:hover,.daily-info-button:hover,.daily-remove:enabled:hover,.daily-clear:enabled:hover { background:var(--btnHover); }
 .daily-enabled { accent-color:var(--accent); width:15px; height:15px; flex-shrink:0; cursor:pointer; }
 .daily-row-main { display:flex; flex-direction:column; align-items:flex-start; gap:4px; min-width:0; flex:1; padding:3px; border:0; background:transparent; color:var(--text); text-align:left; }
@@ -943,7 +950,12 @@
 .timed-options{padding:8px 16px 12px;border-top:1px solid var(--border);line-height:1.55}
 .timed-options small{display:block}
 .timed-options select{max-width:65%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;color:inherit;background:var(--bg1);font:inherit}
-.timed-overview{padding:12px 16px;background:var(--bg1);text-align:left;color:var(--accent);font-size:13px!important;border:0;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
+.timed-overview.listening{color:var(--accent)}
+.timed-overview.listening:before{content:"";display:inline-block;width:7px;height:7px;background:currentColor;border-radius:50%;margin-right:7px;vertical-align:2px}
+.activity-view .activity-fold{background:transparent;color:var(--accent);font-size:12px;border:1px solid var(--border);padding:4px 9px;border-radius:7px;margin:0}
+.activity-view .activity-fold:hover{background:var(--btnHover)}
+.timed-row>summary .mode-pill:enabled:hover{border-color:var(--accent);box-shadow:0 0 0 2px var(--border)}
+.timed-overview{padding:12px 16px;background:var(--bg1);text-align:left;color:var(--sub);font-size:13px!important;border:0;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
  .daily-configurations{flex-wrap:wrap;margin:12px 0}
 .daily-configurations h3{font-size:15px;margin:0}
 .daily-configurations .queue-count{font-size:12px;color:var(--sub);font-weight:400}

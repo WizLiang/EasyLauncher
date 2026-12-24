@@ -92,3 +92,15 @@ test('only the current manual listener is armed, invalid stored modes fail close
  b.checkListener(null);
  assert.equal(c.fairyActivityEnabled(),false);
 });
+
+test('a disabled timer survives a settings reload without enabling either scheduler',()=>{
+ const value=model({});
+ value.activities.escort.lastMode='timed';
+ value.activities.beast.lastMode='invalid';
+ const saved=validate(value);
+ const reloaded=Activities.prototype.read.call({legacy:()=>false,roles:{role:JSON.parse(JSON.stringify(saved))}},'role');
+ assert.deepEqual(reloaded.activities.escort,{mode:'off',lastMode:'timed'});
+ assert.deepEqual(reloaded.activities.beast,{mode:'off'});
+ assert.equal(project(reloaded,true).autoEscort,false);
+ assert.equal(project(reloaded).autoEscort,false);
+});

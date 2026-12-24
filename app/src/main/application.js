@@ -533,6 +533,7 @@ function start({ app, paths, settings, resource }) {
             },notice=>{
               if(!guest.isDestroyed()&&!win.isDestroyed())win.webContents.send('gvg-status',guest.id,notice?.message);
             },()=>rounds.jobs.has(guest),{
+              roleLabel:[zoneId+'区',card?.windowName?.trim()].filter(Boolean).join(' · '),
               plans:{readProfile:key=>{
                 dailyPlans=dailyPlans || new (require('./daily-plans').DailyPlans)(path.join(paths.root,'daily-plans.json'));
                 return dailyPlans.readProfile(key);
