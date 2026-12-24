@@ -105,11 +105,19 @@ test('reservation and manual stop persist across relaunch and expire at 05:00',t
 
 test('joining an ongoing fight requests free auto once without retreat or mouse',async()=>{
  const events=[];
- const args={kind:'fox',stay:true,flashOnly:true,check(){},notify(){},click:assert.fail,pressControl:assert.fail,
-  read:async()=>({contextId:1,scene:42,battling:true,fighting:true,type:37}),
+ let time=0,view='foxOff1';
+ const args={kind:'fox',stay:true,flashOnly:true,check(){},notify(){},click:assert.fail,
+  now:()=>time,sleep:async ms=>{time+=ms;},
+  frame:async()=>({view,flash:'click'}),
+  pressControl:async (v,e)=>{events.push([v,e]);view='foxOn1';return 'sent';},
+  read:async()=>({contextId:1,scene:42,battling:time<1800,fighting:time<1800,type:37}),
   enableBattle:async()=>{events.push('auto');return 'sent';}};
- assert.match(await autoBattle(args),/请求开启/);
- assert.deepEqual(events,['auto']);
+ assert.match(await autoBattle(args),/保持免费自动战斗/);
+ assert.deepEqual(events,['auto',['foxOff1','click']]);
+ time=0;view='fox0';
+ assert.match(await autoBattle(args),/剩余次数为 0/);
+ assert.deepEqual(events,['auto',['foxOff1','click'],'auto']);
+ time=0;
  await assert.rejects(autoBattle({...args,enableBattle:async()=>'missing'}),/未确认/);
 });
 test('fox uses the two battle controls once, three seconds from confirmed combat',async()=>{

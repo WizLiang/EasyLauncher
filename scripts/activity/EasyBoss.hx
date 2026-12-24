@@ -456,13 +456,17 @@ import flash.system.ApplicationDomain;
    }
   }
   if(target==null)return "missing";
+  if(!topHit(stage,target))return "waiting";
+  target.dispatchEvent(new flash.events.MouseEvent("click",true,false));
+  return "sent";
+ }
+ static function topHit(stage:flash.display.Stage,target:DisplayObject):Bool {
+  if(stage==null || target==null)return false;
   var box=target.getBounds(stage);
   var hits=stage.getObjectsUnderPoint(new flash.geom.Point(box.x+box.width/2,box.y+box.height/2));
   var top:DisplayObject=hits.length==0 ? null : hits[hits.length-1];
   while(top!=null && top!=target)top=top.parent;
-  if(top!=target)return "waiting";
-  target.dispatchEvent(new flash.events.MouseEvent("click",true,false));
-  return "sent";
+  return top==target;
  }
  static function foxScene(name:String):Bool {
   return name=="九尾入侵" || name=="九尾入侵的木叶";
@@ -755,6 +759,7 @@ import flash.system.ApplicationDomain;
   if(reward==null && !available(button))return view=="fight"?"no-retreat":"unknown";
   if(fox){
    if(view!="fight" && view!="confirm")return "unknown";
+   if(!topHit(button.stage,button))return "covered";
    if(request=="controls")return "flash-click-"+view;
    if(request=="press-"+view+"-click:"+id){
     button.dispatchEvent(new flash.events.MouseEvent("click",true));

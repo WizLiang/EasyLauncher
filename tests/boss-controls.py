@@ -258,6 +258,7 @@ class Smoke {
   var paid=exits.add(new Item("button","","鼓舞"));
   exits.top=leave;
   exits.overlay=paid;
+  if(topHit(exits,leave))throw "covered native control";
   if(leaveFox(exits,main)!="waiting" || leave.clicks!=0)throw "covered exit";
   exits.overlay=null;
   leave.enabled=false;
