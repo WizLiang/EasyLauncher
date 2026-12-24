@@ -90,8 +90,11 @@ test('reservation and manual stop persist across relaunch and expire at 05:00',t
   return a.bindings.get(c);
  }
  const first=bind();
+ first.value=validate({...model({}),activities:{...model({}).activities,fox:{mode:'timed'}},foxRetreat:true});
  first.markFox('uncertain');
  const second=bind();
+ assert.equal(second.value.activities.fox.mode,'timed');
+ assert.equal(second.value.foxRetreat,true);
  assert.throws(()=>second.markFox('uncertain'),/今日九尾/);
  second.markFox('stopped');
  second.markFox('completed');

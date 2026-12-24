@@ -314,6 +314,14 @@
       window.confirm=()=>true;
       get('[data-activity=beast] .mode-pill').click();await tick();
       check(saved.value.activities.beast.mode==='timed','accept timer');
+      get('[name=fox]').click();await tick();
+      check(saved.value.activities.fox.mode==='run','fox only runs on click by default');
+      window.confirm=()=>false;
+      get('[data-activity=fox] .mode-pill').click();await tick();
+      check(saved.value.activities.fox.mode==='run','declining fox timer does not arm it');
+      window.confirm=()=>true;
+      get('[data-activity=fox] .mode-pill').click();await tick();
+      check(saved.value.activities.fox.mode==='timed','fox timer consent');
       const fox=get('[data-round=auto][data-kind=fox]');
       check(get('[data-round=auto][data-kind=beast]') && fox,'automatic actions');
       window.confirm=()=>false;
