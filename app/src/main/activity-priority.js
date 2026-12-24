@@ -179,6 +179,7 @@ class ActivityPriority {
   const title=titles[key]||label;
   const owner=this.owner={label,key,slot,title,waiting:!!q.active,outcome:entered?'entered':undefined,
    id:label==='退出托管'?null:randomBytes(12).toString('hex')};
+  if(key)this.lastTriggered={key,at:Date.now()};
   if(pass)pass.admitted=true;
   const epoch=q.epoch,profile=q.profile;
   const wasRunning=q.active;

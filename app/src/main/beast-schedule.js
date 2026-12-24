@@ -16,8 +16,8 @@ function schedule(value){
  return {beastFormation,beastRetreat,beastCapture:enabled,beastMode:mode,captureDays:[...days],captureTime:time};
 }
 
-function due(value,now){
- if(!value.beastCapture)return false;
+function due(value,now,manual=false){
+ if(!value.beastCapture&&!(manual&&require('./activity-modes').modeOf(value,'beast')==='run'))return false;
  const bj=new Date(now+28800000);
  const time=bj.toISOString().slice(11,16);
  if(time<'18:00'||time>='23:00')return false;
@@ -33,7 +33,7 @@ function watch(binding,current){
  const tick=async()=>{
   if(!valid())return;
   try{
-   if(due(binding.value,Date.now()))await binding.capture(token);
+   if(!binding.priority?.pass&&due(binding.value,Date.now()))await binding.capture(token);
   }catch(error){
    if(valid())binding.captureStatus=error.message;
   }finally{
