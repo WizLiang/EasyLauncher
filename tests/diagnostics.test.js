@@ -172,3 +172,12 @@ test('crash report retains only enumerated task phases',()=>{
  assert.deepEqual(JSON.parse(data).recentEvents.map(e=>e.phase),['beast','wait',undefined]);
  assert.doesNotMatch(data,/not-a-task/);
 });
+
+test('a missing player gives the support report a loading timeout title',()=>{
+ const d=diagnostics();
+ d.record('loadTimeout');
+ const data=d.report({version:'1.6.0',tabs:1,metrics:[],settings:{get:()=>null}});
+ const {text}=require('../app/src/main/error-report').prepareReport(data);
+ assert.match(text.split('\n')[0],/角色加载超时/);
+ assert.doesNotMatch(text,/角色确认超时/);
+});

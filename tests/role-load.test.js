@@ -35,7 +35,7 @@ test('late player in original page must still pass normal confirmation exactly o
   await saved;
   assert.deepEqual(f.counts(),[1,1]);
   assert.deepEqual(f.steps,['game','loadTimeout','player']);
-  assert.deepEqual(f.issues,['loginTimeout']);
+  assert.deepEqual(f.issues,['loadTimeout']);
 });
 
 for(const event of ['destroyed','did-start-navigation']){
@@ -71,5 +71,36 @@ test('a permanently stalled page reports once and stops probing',async t=>{
   await new Promise(resolve=>setTimeout(resolve,150));
   assert.deepEqual(f.counts(),[23,0]);
   assert.deepEqual(f.steps,['game','loadSlow','loadTimeout']);
-  assert.deepEqual(f.issues,['loginTimeout']);
+  assert.deepEqual(f.issues,['loadTimeout']);
 });
+
+test('in-page navigation away cancels the observation only for the game frame',async t=>{
+  const f=fixture(t);
+  const timeout=once(f.guest,'loadTimeout');
+  f.guest.emit('did-frame-navigate',{},url,200,'OK',false,2,4);
+  f.guest.emit('did-navigate-in-page',{},'https://huoying.qq.com/',false,2,5);
+  await timeout;
+  f.guest.emit('did-navigate-in-page',{},'https://huoying.qq.com/',false,2,4);
+  f.ready();
+  await new Promise(resolve=>setTimeout(resolve,25));
+  assert.deepEqual(f.counts(),[1,0]);
+});
+
+for (const available of [true,false]) {
+  test('late player with delayed identity, available='+available,{timeout:2000},async t=>{
+    const f=fixture(t);
+    const original=f.guest.session.cookies.get;
+    f.guest.session.cookies.get=async()=>[];
+    const first=once(f.guest,'loadTimeout');
+    f.start();
+    await first;
+    const missing=once(f.guest,'missingIdentity');
+    f.ready();
+    await missing;
+    const done=once(f.guest,available?'saved':'timeout');
+    if(available)f.guest.session.cookies.get=original;
+    await done;
+    assert.deepEqual(f.issues,available?['loadTimeout']:['loadTimeout','loginTimeout']);
+    assert.deepEqual(f.counts(),[1,available?1:0]);
+  });
+}

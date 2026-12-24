@@ -349,7 +349,7 @@ function start({ app, paths, settings, resource }) {
       guest.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
         if (isMainFrame && code !== -3) {
           flash.step('failed');
-          if ([-7,-21,-105,-106,-118].includes(code)) flash.step('networkError');
+          if ([-7,-21,-101,-102,-105,-106,-118].includes(code)) flash.step('networkError');
           diagnostic.record('load',code);
           if (!roleActive && !loginContext.revoked) diagnostic.loginStep('failed');
         }

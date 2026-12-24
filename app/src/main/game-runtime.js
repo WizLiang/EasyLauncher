@@ -67,6 +67,7 @@ function attachLoginMemory(guest, confirmRole, log, options = {}) {
   // Only extend observation on the same page while no player has been seen.
   const lateChecks = options.probePlayer ? 20 : 0;
   const lateDelay = options.lateDelay ?? 15000;
+  const finalAttempt = maxAttempts + lateChecks - 1;
   const alive = token => !stopped && !guest.isDestroyed() && token === generation;
   const capture = async (url, token, attempt) => {
     if (!alive(token)) return;
@@ -77,8 +78,8 @@ function attachLoginMemory(guest, confirmRole, log, options = {}) {
         if (attempt === 30 && attempt + 1 < maxAttempts) options.onLoginStep?.('loadSlow');
         // Schedule the asynchronous Flash check before the next observation,
         // never on the final pass or after a navigation invalidates the page.
-        const remaining = maxAttempts + lateChecks - attempt - 1;
-        if (remaining > 0 && (attempt + 1 >= maxAttempts || (attempt + 1) % 8 === 0))
+        const extended = attempt >= maxAttempts - 1;
+        if (attempt < finalAttempt && (extended || (attempt + 1) % 8 === 0))
           options.probePlayer?.();
         return;
       }
@@ -139,15 +140,23 @@ function attachLoginMemory(guest, confirmRole, log, options = {}) {
       if (alive(token) && last !== url) {
         if (attempt + 1 < maxAttempts) timer = setTimeout(() => capture(url, token, attempt + 1), retryDelay);
         else {
-          if (attempt === maxAttempts - 1) {
-            options.onLoginIssue?.('loginTimeout');
-            options.onLoginStep?.(playerSeen ? 'timeout' : 'loadTimeout');
-            log(playerSeen ? '角色已加载，但身份尚未确认，请核对官方页面' :
-              '角色加载超时，尚未检测到角色，无法判断登录是否失效');
+          if (!playerSeen && attempt === maxAttempts - 1) {
+            options.onLoginIssue?.('loadTimeout');
+            options.onLoginStep?.('loadTimeout');
+            log('角色加载超时，尚未检测到角色，无法判断登录是否失效');
           }
-          if (!playerSeen && attempt + 1 < maxAttempts + lateChecks) {
+          // Only a missing player at the initial deadline opens the extra
+          // window. A late player can finish verification within that window.
+          if (attempt < finalAttempt && (attempt >= maxAttempts || !playerSeen)) {
             timer = setTimeout(() => capture(url, token, attempt + 1), lateDelay);
-          } else current = '';
+          } else {
+            current = '';
+            if (playerSeen) {
+              options.onLoginIssue?.('loginTimeout');
+              options.onLoginStep?.('timeout');
+              log('角色已加载，但身份尚未确认，请核对官方页面');
+            }
+          }
         }
       }
     }
@@ -171,7 +180,18 @@ function attachLoginMemory(guest, confirmRole, log, options = {}) {
       if (options.onRoleReset) options.onRoleReset();
     }
   });
-  for (const name of ['did-navigate', 'did-navigate-in-page']) guest.on(name, (_event, url) => observe(url));
+  guest.on('did-navigate', (_event, url) => observe(url));
+  guest.on('did-navigate-in-page', (_event, url, main, processId, frameId) => {
+    const owner = gameFrame ? gameFrame === processId + ':' + frameId : main;
+    if (owner && current && !authenticated && !gameLocation(url)) {
+      generation++;
+      clearTimeout(timer);
+      current = '';
+      gameFrame = '';
+      return;
+    }
+    observe(url);
+  });
   guest.on('did-frame-navigate', (_event, url, _code, _status, _isMain, processId, frameId) => {
     if (!authenticated && !stopped && typeof _isMain === 'boolean') {
       const step = navigationStep(url, _isMain);

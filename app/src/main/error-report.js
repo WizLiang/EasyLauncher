@@ -3,7 +3,7 @@
 const labels = {
   load: '页面加载失败', plugin: 'Flash 退出', renderer: '页面进程退出',
   loginPrepare: '登录入口准备失败', loginRejected: '角色绑定未通过', loginTimeout: '角色确认超时',
-  loginCheck: '登录校验或保存失败', loginCleanup: '登录会话清理失败',
+  loadTimeout: '角色加载超时', loginCheck: '登录校验或保存失败', loginCleanup: '登录会话清理失败',
   daily: '日常任务失败', trust: '托管失败', ui: '界面操作失败'
 };
 
