@@ -45,6 +45,7 @@ async function runPass(c,b,valid){
     const w=activityWindow(now);
     if(!w.active||w.kind!==key||c.fairyActivity.completed.has(w.key))continue;
    }
+   b.checkListener?.(key);
    checked++;
    q.summary='检查限时活动 · '+labels[key];
    q.add(q.summary);
@@ -84,6 +85,7 @@ async function runPass(c,b,valid){
     errors++;
     q.add(labels[key]+'异常，已跳过','skipped');
    }
+   b.checkListener?.(null);
    pass.admitted=false;
    const scene=await p.ui.read();
    if(!current()||!['village','ready'].includes(scene))return false;

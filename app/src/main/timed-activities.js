@@ -9,10 +9,11 @@ const {ActivityPriority}=require('./activity-priority');
 const {escortSettings,legacyEscort,watchEscort,escortState,escortWindow}=require('./timed-escort');
 const beijingDate=now=>new Date(now+28800000).toISOString().slice(0,10);
 const defaultOrder=['autoEscort','battlefield','arena','autoWar','autoCross','beast','fox'];
-const {decode,model,project,modeOf}=require('./activity-modes');
+const {decode,model,modeOf}=require('./activity-modes');
 const {monitor}=require('./activity-status');
 function validate(value){
  value=decode(value);
+ if(modeOf(value,'fox')!=='off')throw Error('九尾暂仅支持手动进场');
  const order=value?.activityOrder??defaultOrder;
  if(!Array.isArray(order)||order.length!==defaultOrder.length||!defaultOrder.every(k=>order.includes(k)))
   throw Error('限时活动顺序无效');
@@ -53,7 +54,17 @@ class Activities{
    this.roles=data;
   }
   const enabled=!!this.legacy();
-  return validate(this.roles[key]?{battlefield:false,arena:false,...this.roles[key]}:{battlefield:enabled,arena:enabled});
+  const saved=this.roles[key];
+  if(!saved)return validate({battlefield:enabled,arena:enabled});
+  const value={battlefield:false,arena:false,...saved};
+  if(value.activities){
+   const entries=Object.keys(model({}).activities).map(id=>{
+    const mode=value.activities[id]?.mode;
+    return [id,{mode:['run','timed'].includes(mode)&&id!=='fox'?mode:'off'}];
+   });
+   value.activities=Object.fromEntries(entries);
+  }
+  return validate(value);
  }
  bind(controller,key,capture,notify,bossBusy,environment){
   this.release(controller);
@@ -87,10 +98,14 @@ class Activities{
     binding.priority.foreground=environment.foreground||live;
     const pass=require('./activity-pass');
     binding.priority.hasTimed=()=>binding.value?.activityOrder.some(key=>pass.enabled(binding.value,key));
+    binding.checkListener=key=>{
+     if(modeOf(binding.value,key)==='run'&&['autoWar','autoCross','battlefield','arena'].includes(key))
+      this.listeners(controller,binding,{...binding.value,[key]:true});
+     else this.listeners(controller,binding,binding.value);
+    };
     binding.priority.runPass=async valid=>{
      const current=()=>this.bindings.get(controller)===binding;
      try{
-      this.listeners(controller,binding,project(binding.value,true));
       return await pass.runPass(controller,binding,()=>valid()&&current());
      }finally{
       if(current())this.listeners(controller,binding,binding.value);

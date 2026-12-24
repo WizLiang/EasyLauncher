@@ -20,7 +20,7 @@ test('legacy flags migrate only explicit automation and preserve order without e
 });
 test('run-only checks use the manual pass without arming automatic listeners',()=>{
  const plan=model({});
- for(const row of Object.values(plan.activities))row.mode='run';
+ for(const [id,row] of Object.entries(plan.activities))if(id!=='fox')row.mode='run';
  const v=validate(plan);
  for(const k of ['autoEscort','arena','battlefield','autoWar','autoCross','beast']){
   assert.equal(enabled(v,k),true);
@@ -64,4 +64,31 @@ test('stopping a cross-server round does not suppress upcoming ordinary war',()=
  assert.equal(result.statuses.cross.code,'stopped');
  assert.equal(result.statuses.war.code,'waiting');
  assert.equal(result.next.key,'autoWar');
+});
+
+test('only the current manual listener is armed, invalid stored modes fail closed independently',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'role-'));
+ const file=path.join(dir,'activities.json');
+ const plan=model({});
+ plan.activities.war.mode='run';
+ plan.activities.arena.mode='run';
+ plan.activities.escort.mode='unexpected';
+ plan.activities.beast.mode='timed';
+ fs.writeFileSync(file,JSON.stringify({a:plan}));
+ const a=new Activities(file,()=>false);
+ const c={dailyQueue:{},fairyActivity:{stop(){}},hasAuthenticatedPlayer:()=>true,updateFairyActivity(){}};
+ a.bind(c,'a',null,null,null,{plans:{readProfile(){}},live:()=>true,ui:{}});
+ t.after(()=>{a.release(c);fs.rmSync(dir,{recursive:true,force:true});});
+ const b=a.bindings.get(c);
+ assert.equal(b.value.beastCapture,true);
+ assert.equal(b.value.activities.escort.mode,'off');
+ b.checkListener('autoWar');
+ assert.equal(b.gvg.mode,'war');
+ assert.equal(c.fairyActivityEnabled(),false);
+ const war=b.gvg;
+ b.checkListener('arena');
+ assert.equal(war.stopped,true);
+ assert.equal(c.fairyActivityEnabled(),true);
+ b.checkListener(null);
+ assert.equal(c.fairyActivityEnabled(),false);
 });

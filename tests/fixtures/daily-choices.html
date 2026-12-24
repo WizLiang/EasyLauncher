@@ -291,6 +291,7 @@
       check(!!finishRead,'poll delayed');
       await chooseTimed('beastFormation',1);
       finishRead();blockRead=false;await tick();
+      check(get('[name=beastFormation]').value==='1'&&!get('.activity-view p[role=status]').textContent,'late read kept the saved selection');
       check(saved.token==='one'&&!get('.activity-view fieldset').disabled,'stale read ignored');
       const retreat=get('[name=beastRetreat]').parentElement.querySelector('summary');
       key(retreat,'ArrowDown');
@@ -299,7 +300,9 @@
       check(!retreat.parentElement.open&&document.activeElement===retreat,'escape restores focus');
       check(get('[data-activity=autoEscort] [data-state]').textContent==='今日已完成','completed escort takes precedence');
       get('[name=beastCapture]').click();await tick();
-      get('[name=beastMode][value=manual]').click();
+      const beforeInvalid=saved;
+      get('[name=beastMode][value=manual]').click();await tick();
+      check(saved===beforeInvalid&&saved.value.beastMode==='auto','invalid booking did not reach persistence');
       check(get('.time-error').textContent,'invalid booking');
       get('[data-day="0"]').click();await tick();
       const time=get('[name=captureTime]');
