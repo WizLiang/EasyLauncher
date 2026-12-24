@@ -151,7 +151,10 @@
         node.remove();
         continue;
       }
+      const status = node.matches('span.credential-status');
       for (const attr of Array.from(node.attributes)) {
+        if (status && ((attr.name === 'tabindex' && attr.value === '0') ||
+            (attr.name === 'role' && attr.value === 'note'))) continue;
         if (!/^(?:class|id|title|type|draggable|checked|disabled|hidden|(?:aria|data)-[a-z-]+)$/.test(attr.name))
           node.removeAttribute(attr.name);
       }

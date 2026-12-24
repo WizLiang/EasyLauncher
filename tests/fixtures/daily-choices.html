@@ -3,6 +3,8 @@
 <link rel="stylesheet" href="../../app/src/renderer/game.css">
 <link rel="stylesheet" href="../../app/src/renderer/ui-common.css">
 <output id="result">pending</output>
+<script src="../../app/src/shared/weekly-power.js"></script>
+<script src="../../app/src/renderer/account-cards.js"></script>
 <script src="../../app/src/shared/daily-tasks.js"></script>
 <script src="../../app/src/renderer/setting-choices.js"></script>
 <script src="../../app/src/renderer/timed-activities.js"></script>
@@ -64,6 +66,14 @@
       get('[data-expand="' + type + '"]').click();
     }
     try {
+      const sidebar=document.createElement('div');
+      document.body.append(sidebar);
+      window.EasyAccountCards.renderGroups(sidebar,[{id:'g',name:'默认'}],
+        [{id:'a',qq:'123456789',zoneId:'1',groupId:'g',originalLoginReason:'测试原因'}],new Map());
+      const note=sidebar.querySelector('.credential-status');
+      note.focus();
+      check(document.activeElement===note&&note.getAttribute('role')==='note'&&note.getAttribute('aria-label').includes('测试原因'),'focusable card hint after filtering');
+      sidebar.remove();
       await open('double-arena');
       for (const selector of ['.daily-config-create','.daily-config-rename','.daily-copy','.daily-info-button','.daily-remove','.daily-drag']) {
         checkAction(selector, true);
