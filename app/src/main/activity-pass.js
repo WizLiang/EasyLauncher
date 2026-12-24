@@ -3,10 +3,11 @@ const {activityWindow}=require('./fairy-activity');
 const {windowAt}=require('./gvg');
 const {due}=require('./beast-schedule');
 const {runEscort,escortWindow}=require('./timed-escort');
-const labels={autoEscort:'押镖',beast:'组织通灵兽',arena:'仙界竞技场',battlefield:'仙界战场',autoWar:'忍界大战',autoCross:'跨服忍战'};
+const {modeOf}=require('./activity-modes');
+const labels={fox:'九尾入侵',autoEscort:'押镖',beast:'组织通灵兽',arena:'仙界竞技场',battlefield:'仙界战场',autoWar:'忍界大战',autoCross:'跨服忍战'};
 
 function enabled(value,key){
- return !!labels[key] && (key==='beast'?value.beastCapture:value[key]);
+ return !!labels[key] && modeOf(value,key)!=='off';
 }
 
 // Wake the existing listener. Never create a second timer or submit a second request.
@@ -38,18 +39,21 @@ async function runPass(c,b,valid){
    if(!enabled(b.value,key))continue;
    pass.key=key;
    const now=Date.now(),war=key==='autoWar'||key==='autoCross';
-   if(key==='beast'&&!due(b.value,now)||key==='autoEscort'&&!escortWindow(now).active||
+   if(key==='fox'&&(!b.fox||require('./fox-schedule').phase(now)==='closed'||b.foxRecord(now)))continue;
+   if(key==='beast'&&!due(b.value,now,true)||key==='autoEscort'&&!escortWindow(now).active||
       war&&!windowAt(now,key==='autoWar'?'war':'cross').active)continue;
    if(key==='battlefield'||key==='arena'){
     const w=activityWindow(now);
     if(!w.active||w.kind!==key||c.fairyActivity.completed.has(w.key))continue;
    }
+   b.checkListener?.(key);
    checked++;
    q.summary='检查限时活动 · '+labels[key];
    q.add(q.summary);
    let failed=false;
    try{
-    if(key==='autoEscort'){
+    if(key==='fox')await require('./fox-schedule').checkFox(c,b,current,true);
+    else if(key==='autoEscort'){
      if(b.retryStoppedEscort&&!await b.retryStoppedEscort(current))return false;
      await runEscort(c,b,current);
      if(current()&&b.escortReserved?.(q.day())&&!require('./timed-escort').escortState(q,b,now).finished){
@@ -83,6 +87,7 @@ async function runPass(c,b,valid){
     errors++;
     q.add(labels[key]+'异常，已跳过','skipped');
    }
+   b.checkListener?.(null);
    pass.admitted=false;
    const scene=await p.ui.read();
    if(!current()||!['village','ready'].includes(scene))return false;

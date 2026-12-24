@@ -38,6 +38,9 @@ class ActivityPriority {
  cancelBattle(){
   const owner=this.owner;
   if(!owner||owner.manualStop||!['组织通灵兽','九尾'].includes(owner.label))return;
+  if(owner.label==='九尾'){
+   try{this.stopFox?.();}catch{this.c.log?.('九尾停止记录保存失败');}
+  }
   owner.cancelled=true;
   if(this.q.active)this.q.stop('已手动停止活动和日常队列');
  }
@@ -179,6 +182,7 @@ class ActivityPriority {
   const title=titles[key]||label;
   const owner=this.owner={label,key,slot,title,waiting:!!q.active,outcome:entered?'entered':undefined,
    id:label==='退出托管'?null:randomBytes(12).toString('hex')};
+  if(key)this.lastTriggered={key,at:Date.now()};
   if(pass)pass.admitted=true;
   const epoch=q.epoch,profile=q.profile;
   const wasRunning=q.active;

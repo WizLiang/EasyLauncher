@@ -22,7 +22,7 @@ for(const [mode,label] of [['named','名称'],['layout','布局']]){
  }
 }
 
-async function autoBattle({kind,read,frame,check,click,pressControl,notify,sleep,now,untilStart=()=>0,layoutRevision=()=>0}){
+async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,frame,check,click,pressControl,notify,sleep,now,untilStart=()=>0,layoutRevision=()=>0}){
  if(!['beast','fox'].includes(kind))throw Error('活动无效');
  let revision=layoutRevision();
  const initial=await read();
@@ -131,6 +131,7 @@ async function autoBattle({kind,read,frame,check,click,pressControl,notify,sleep
    if(view==='confirm')notify('已向撤退确认按钮发送点击，等待游戏返回');
    return;
   }
+  if(flashOnly)throw Error('未识别九尾 Flash 控件，未点击');
   const {x,y,width,height}=target;
   if(![x,y,width,height].every(Number.isFinite)||x<=0||y<=0||x>=width||y>=height)throw Error('活动控件位置无效，未点击');
   check();
@@ -159,7 +160,7 @@ async function autoBattle({kind,read,frame,check,click,pressControl,notify,sleep
  if(!beast){
   // The game keeps auto-battle enabled after retreat. Restore only a switch
   // turned on by this run, and only after a verified decrease in attempts.
-  let changed=false,attempts=0;
+  let changed=false,attempts=0,mapAuto=false;
   try{
    if(!initial.battling&&!initial.fighting){
     notify('已进入九尾，正在核对自动战斗和剩余次数');
@@ -173,8 +174,34 @@ async function autoBattle({kind,read,frame,check,click,pressControl,notify,sleep
       changed=true;
       await waitFor(['foxOn'+attempts,'fight'],4000);
      }
+     mapAuto=true;
     }
    }
+   if(stay&&!mapAuto){
+    const current=await read();
+    check();
+    if(!matches(current,true)||!enableBattle||await enableBattle()!=='sent')
+     throw Error('未确认九尾战斗自动设置，请在游戏中核对');
+    notify('九尾已请求开启本场自动战斗，战后核对地图剩余次数');
+    const end=now()+180000;
+    for(;;){
+     await sleep(900);
+     check();
+     const battle=await read();
+     check();
+     if(matches(battle,false))break;
+     if(battle.contextId!==initial.contextId||battle.scene!==initial.scene)throw Error('九尾地图已变化，已停止');
+     if(now()>=end)throw Error('九尾战斗未结束，请核对剩余次数');
+    }
+    const back=await waitFor(['fox0','foxOn1','foxOff1','fight'],8000);
+    if(back==='fox0')return '九尾剩余次数为 0，等待回村';
+    if(back==='foxOff1'){
+     if(untilStart()===null)throw Error('九尾活动时间已结束');
+     await press(back);
+     await waitFor(['foxOn1','fight'],4000);
+    }
+   }
+   if(stay)return '已进入九尾，保持免费自动战斗，等待活动结束后回村';
    let delay=untilStart();
    if(delay>0)notify('九尾自动战斗已开启，等待 20:20 开战');
    while(delay>0){

@@ -34,7 +34,7 @@ function completed(profile,day,item){
 // that zero attempts remain (the player may have selected free attempts only).
 function escortState(q,b,now){
  const window=escortWindow(now),day=q?.day?.(),profile=q?.profile;
- if(!b.value?.autoEscort||day===undefined||!profile||profile.key!==b.key)return {...window,status:'',finished:false};
+ if(require('./activity-modes').modeOf(b.value,'autoEscort')==='off'||day===undefined||!profile||profile.key!==b.key)return {...window,status:'',finished:false};
  const done=completed(profile,day,escortItem(b.value)),same=b.escortDay===day;
  const empty=b.exhaustedDay===day;
  const stopped=b.escortStoppedUntil===window.end&&window.active;

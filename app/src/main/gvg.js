@@ -36,6 +36,7 @@ class Gvg {
     const previous=this.history.get(key);
     const unconfirmed=pending||!!(previous&&previous.day===day&&(previous.unconfirmed||(!previous.message&&previous.count>0)));
     const message=(kind==='cross'?'跨服忍战':'忍界大战')+'第 '+round+' 轮已手动停止';
+    this.currentRound=round;
     this.history.set(key,{kind,round,day,message,stopped:true,unconfirmed});
     this.attempt=null;
     this.lateEntry=null;
@@ -164,6 +165,7 @@ class Gvg {
       }
       this.answered=true;
       const [,round,war,cross]=ready;
+      this.currentRound=round;
       if(this.lateEntry?.round!==round)this.lateEntry=null;
       // A delayed entry for either battlefield must not race the other one.
       if(['war','cross'].some(kind=>this.history.get(kind+':'+round)?.unconfirmed)){
