@@ -40,6 +40,9 @@ function start({ app, paths, settings, resource }) {
   const onMerchantPurchase = require('./merchant-purchase-log').createMerchantPurchaseLog(paths.root, log);
   const { createCombatPowerLog, characterKey } = require('./combat-power-log');
   const combatPower = createCombatPowerLog(paths.root, log);
+  const currencyLog = require('./currency-gain-log');
+  const currencyChanges = currencyLog.createCurrencyGainLog(paths.root, log);
+  const currencyReader = currencyLog.createCurrencyLogReader(paths.root);
   const merchantPotions = require('./merchant-potion-preferences').merchantPotionPreferences(path.join(paths.root, 'merchant-potions.json'));
   const renderer = name => path.join(__dirname, '../renderer', name);
   const preload = path.join(__dirname, '../preload/bridge.js');
@@ -82,6 +85,7 @@ function start({ app, paths, settings, resource }) {
     return null;
   };
   const power = require('./power-monitor').foregroundPower(() => settings.get('recordWeeklyPower') ? activeGuest() : null);
+  const currency = require('./currency-monitor').foregroundCurrency(() => settings.get('recordCurrencyChanges') ? activeGuest() : null);
   const awakening = require('./ninja-awakening').createAwakeningService(
     (win, guest) => !win.isDestroyed() && activeGuest() === guest.id && visibleGuests.get(win) === guest.id,
     win => {
@@ -261,11 +265,11 @@ function start({ app, paths, settings, resource }) {
         dedicated?'auto':settings.get('renderWidth')).zoom;
     });
     win.webContents.on('did-attach-webview', (_event, guest) => {
-      let roleActive = false, stopPower = null, ticketRefreshTimer = null;
+      let roleActive = false, stopPower = null, stopCurrency = null, ticketRefreshTimer = null;
       const clearTicketRefresh = () => {
         if (ticketRefreshTimer) { clearTimeout(ticketRefreshTimer); ticketRefreshTimer = null; }
       };
-      guest.once('destroyed', () => { clearTicketRefresh(); stopPower?.(); });
+      guest.once('destroyed', () => { clearTicketRefresh(); stopPower?.(); stopCurrency?.(); });
       function resetRole() {
         if (loginContext.revoked && !win.isDestroyed() && !guest.isDestroyed()) {
           win.webContents.send('game-authenticated', guest.id, null, true);
@@ -280,6 +284,8 @@ function start({ app, paths, settings, resource }) {
         clearTicketRefresh();
         stopPower?.();
         stopPower = null;
+        stopCurrency?.();
+        stopCurrency = null;
         const controller = visibilityControllers.get(guest);
         if (controller) {
           activities.release(controller);
@@ -566,6 +572,16 @@ function start({ app, paths, settings, resource }) {
                 if (role && accounts.recordPower(role.id, zoneId, value, week)) broadcast('accounts-changed');
               }
             });
+            stopCurrency?.();
+            stopCurrency = currency.bind({
+              guest, controller,
+              eligible: () => roleActive && !loginContext.revoked && !loginContext.unverified.size &&
+                loginContext.qq === qq && loginContext.zone === zoneId && settings.get('recordCurrencyChanges') &&
+                !guest.isDestroyed() && !win.isDestroyed() && activeGuest() === guest.id &&
+                visibleGuests.get(win) === guest.id && controller.hasAuthenticatedPlayer() &&
+                require('./ninja-awakening').officialGuest(guest),
+              onChange: (key, change) => currencyChanges.record(key, change)
+            });
             controller.dailyProfileReady=(async()=>{
               dailyPlans=dailyPlans || new (require('./daily-plans').DailyPlans)(path.join(paths.root,'daily-plans.json'));
               return controller.dailyQueue.bindProfile(dailyPlans,dailyPlans.key(qq,zoneId));
@@ -608,6 +624,7 @@ function start({ app, paths, settings, resource }) {
         recorder?.foregroundChanged();
         rounds.checkForeground();
         power.sync();
+        currency.sync();
         win.webContents.send(message);
         if (event === 'minimize' || event === 'restore') syncFpsMonitor(win);
         if (scheduler) scheduler.schedule();
@@ -616,7 +633,7 @@ function start({ app, paths, settings, resource }) {
         }
       });
     }
-    for (const event of ['show', 'hide']) win.on(event, () => { power.sync(); syncFpsMonitor(win); scheduler?.schedule(); });
+    for (const event of ['show', 'hide']) win.on(event, () => { power.sync(); currency.sync(); syncFpsMonitor(win); scheduler?.schedule(); });
     win.once('closed', () => clearTimeout(repaintTimer));
     win.on('enter-full-screen', () => win.webContents.send('fullscreen-changed', true));
     win.on('leave-full-screen', () => win.webContents.send('fullscreen-changed', false));
@@ -888,6 +905,7 @@ function start({ app, paths, settings, resource }) {
       if (key === 'theme' || key === 'followSystem') updateTheme();
       if (key === 'shortcuts') broadcast('shortcuts-update', settings.get('shortcuts'));
       if (key === 'recordWeeklyPower') power.sync();
+      if (key === 'recordCurrencyChanges') currency.sync();
       if (key === 'foregroundAudioOnly') broadcast('foreground-audio',settings.get(key));
       if (key === 'tabDisplayMode') broadcast('tab-display-mode-update', value);
       if (key === 'renderWidth') updateRenderConfig();
@@ -1350,6 +1368,44 @@ function start({ app, paths, settings, resource }) {
       if (!games.has(BrowserWindow.fromWebContents(event.sender))) throw new Error('请在游戏窗口操作');
       accounts.recordPower(id, zone, null, week);
       broadcast('accounts-changed');
+    });
+    handle('currency-log', async (event, action, id, payload = {}) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!games.has(win)) throw new Error('请在游戏窗口查看货币日报');
+      if (action === 'openFolder') {
+        await require('fs').promises.mkdir(currencyReader.directory, { recursive: true });
+        const error = await shell.openPath(currencyReader.directory);
+        if (error) throw new Error(error);
+        return { ok: true };
+      }
+      const guest = [...(guests.get(win) || [])].find(item => item.id === id && !item.isDestroyed());
+      if (!guest) throw new Error('请先选择游戏标签');
+      const login = loginContexts.get(guest);
+      if (!login?.qq || !login?.zone || login.revoked || login.unverified?.size) {
+        throw new Error('请先进入游戏角色');
+      }
+
+      const currentQq = normalizeUin(login.qq);
+      const currentZone = String(login.zone);
+      const requestedQq = currencyLog.validIdentity(payload.qq, payload.zone) ? String(payload.qq) : currentQq;
+      const requestedZone = currencyLog.validIdentity(payload.qq, payload.zone) ? String(payload.zone) : currentZone;
+      const qq = requestedQq;
+      const zone = requestedZone;
+      const identities = await currencyReader.identities({ qq: currentQq, zone: currentZone });
+
+      if (action === 'dates') {
+        return { qq, zone, identities, dates: await currencyReader.dates(qq, zone) };
+      }
+      if (action !== 'read') throw new Error('不支持的操作');
+
+      const date = typeof payload.date === 'string' ? payload.date : currencyLog.currentDayKey();
+      const result = await currencyReader.readDay(qq, zone, date);
+      return {
+        qq, zone, date, identities,
+        enabled: settings.get('recordCurrencyChanges') === true,
+        dates: await currencyReader.dates(qq, zone),
+        ...result
+      };
     });
     handle('reorder-accounts', (_event, ids) => { accounts.reorder(ids); changed(); return accounts.all(); });
     handle('update-account-group', (_event, action, data) => {
