@@ -12,6 +12,15 @@ function weekly(now,days,time,end){
  }
  return null;
 }
+function warMessage(gvg,key,now){
+ if(!gvg)return '';
+ const kind=key==='autoCross'?'cross':'war';
+ const entry=gvg.history?.get(kind+':'+gvg.currentRound);
+ if(entry?.day===Math.floor((now+offset)/day)&&entry.stopped)return entry.message;
+ const text=gvg.message||'';
+ if(/手动停止/.test(text)||text.startsWith(kind==='war'?'跨服':'忍界'))return '';
+ return text;
+}
 function monitor(b,state,now){
  const v=b.value,p=b.priority,manual=v.beastMode==='manual';
  const starts={autoEscort:state.escort.start,battlefield:state.windows.battlefield.start,arena:state.windows.arena.start,
@@ -23,7 +32,7 @@ function monitor(b,state,now){
  for(const key of v.activityOrder){
   const mode=modeOf(v,key),start=starts[key],id=names[key];
   const reason=key==='autoEscort'?state.escort.status:key==='beast'?state.captureStatus:
-   key==='autoWar'||key==='autoCross'?b.gvg?.message:'';
+   key==='autoWar'||key==='autoCross'?warMessage(b.gvg,key,now):'';
   let code=start>now?'waiting':'ready';
   if(state.windows[key]?.finished||key==='autoEscort'&&state.escort.finished)code='completed';
   if(key==='beast'&&state.captureFinished||/次数已用完/.test(reason))code='exhausted';

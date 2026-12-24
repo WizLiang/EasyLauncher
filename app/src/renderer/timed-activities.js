@@ -18,16 +18,19 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
  const toggle=(name,text)=>el('label',{},el('span',{},text),el('input',{type:'checkbox',name}));
  const option=(value,text)=>({value:String(value),text});
  const choices={};
- function choice(name,...items){
+ function choice(caption,name,...items){
   const summary=el('summary',{}),input=el('input',{type:'hidden',name});
-  const options=el('div',{class:'daily-choice-options'});
+  const options=el('div',{class:'daily-choice-options',role:'group','aria-label':caption});
   const detail=el('details',{class:'daily-choice'},summary,options,input);
   choices[name]=value=>{
    input.value=value;
    for(const button of options.children){
     const match=button.dataset.choice===input.value;
     button.setAttribute('aria-pressed',String(match));
-    if(match)summary.textContent=button.textContent;
+    if(match){
+     summary.textContent=button.textContent;
+     summary.setAttribute('aria-label',caption+'，'+button.textContent);
+    }
    }
   };
   for(const item of items){
@@ -45,9 +48,9 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
  function options(k){
   if(k==='autoEscort')return [
 
-   el('label',{},'出战编队',choice('escortFormation',
+   el('div',{class:'choice-field'},el('span',{},'出战编队'),choice('出战编队','escortFormation',
     ...Array.from({length:9},(_,i)=>option(i,i?'编队 '+i:'当前编队')))),
-   el('label',{},'免费 SS 用完后',choice('escortAfterFree',
+   el('div',{class:'choice-field'},el('span',{},'免费 SS 用完后'),choice('免费 SS 用完后','escortAfterFree',
     option('stop','结束'),option('coins','继续押铜币镖'))),
    hint('每天 11:00–14:00、18:00–21:00 检查。优先免费 SS，可能使用免费刷新。今日已完成则跳过。'),
    el('small',{'data-escort':''}),
@@ -67,8 +70,8 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
   if(k==='beast')return [
    hint('切换标签后仍在原角色后台运行。需要鼠标时请切回前台。未开放或查不到预约时，自动检查不会打断其他任务。进场后按剩余次数开战，直读血量后撤退并领奖，尝试开启自动战斗和二倍速。'),
 
-   el('label',{},'进场编队',choice('beastFormation',...Array.from({length:9},(_,i)=>option(i,i?'编队 '+i:'当前编队')))),
-   el('label',{},'撤退条件',choice('beastRetreat',option('damage','掉血即撤'),option('below447','低于满血同位数的 447 开头阈值'))),
+   el('div',{class:'choice-field'},el('span',{},'进场编队'),choice('进场编队','beastFormation',...Array.from({length:9},(_,i)=>option(i,i?'编队 '+i:'当前编队')))),
+   el('div',{class:'choice-field'},el('span',{},'撤退条件'),choice('撤退条件','beastRetreat',option('damage','掉血即撤'),option('below447','低于满血同位数的 447 开头阈值'))),
    hint('旧桥接无法直读时，默认模式回退到战斗三秒后撤退。'),
    el('div',{'data-schedule':'',hidden:''},
     el('div',{class:'activity-days'},
@@ -125,6 +128,10 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
    dirty.add(k);sync(true);
   };
   const input=item.querySelector('summary input');
+  input.parentElement.onclick=e=>{
+   if(e.target===input){e.stopPropagation();return;}
+   e.preventDefault();input.click();
+  };
   input.onchange=()=>{modes[k]=input.checked?'run':'off';};
   if(k==='fox')input.disabled=true;
  }
@@ -226,6 +233,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
    const pill=row.querySelector('.mode-pill');
    pill.hidden=mode==='off';
    pill.textContent=mode==='timed'?'到点自动':'仅点运行';
+   pill.setAttribute('aria-label',events[k]+'，'+pill.textContent);
    pill.setAttribute('aria-pressed',String(mode==='timed'));
    const state=row.querySelector('[data-state]');
    state.textContent=dirty.has(k)?'未保存':s.label;

@@ -52,3 +52,16 @@ test('role saves preserve legacy progress, suppress inactive timers and publish 
  assert.equal(new Activities(file,()=>false).read('a').activities.escort.mode,'run');
  assert.equal(model(a.read('b')).activities.escort.mode,'off');
 });
+
+test('stopping a cross-server round does not suppress upcoming ordinary war',()=>{
+ const {monitor}=require('../app/src/main/activity-status');
+ const now=Date.parse('2026-12-23T11:15:00Z');
+ const message='跨服忍战第 1 轮已手动停止';
+ const history=new Map([['cross:1',{stopped:true,message,day:Math.floor((now+28800000)/86400000)}]]);
+ const value=validate({arena:false,battlefield:false,autoWar:true,autoCross:true});
+ const result=monitor({value,gvg:{history,currentRound:'1',message}},
+  {escort:{},windows:{arena:{},battlefield:{}}},now);
+ assert.equal(result.statuses.cross.code,'stopped');
+ assert.equal(result.statuses.war.code,'waiting');
+ assert.equal(result.next.key,'autoWar');
+});

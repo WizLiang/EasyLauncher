@@ -104,10 +104,15 @@
         check(!choice.open&&option.getAttribute('aria-pressed')==='true','choice saved '+name);
       }
       get('[name=autoEscort]').click();await tick();
+      check(!get('[data-activity=autoEscort]').open,'switch leaves disclosure closed');
+      check(get('[data-activity=autoEscort] .mode-pill').getAttribute('aria-label').includes('仅点运行'),'mode caption');
       check(prefs.activities.escort.mode==='run','first click opts in only to run');
       get('[data-activity=autoEscort] .mode-pill').click();await tick();
       check(prefs.activities.escort.mode==='timed','explicit automation');
       await chooseTimed('escortFormation',2);
+      get('[data-activity=autoEscort] .choice-field span').click();await tick();
+      check(prefs.escortFormation===2,'clicking the caption cannot select the first item');
+      check(get('[data-activity=autoEscort] .daily-choice summary').getAttribute('aria-label').includes('出战编队，编队 2'),'choice name');
       await chooseTimed('escortAfterFree',1);
       await chooseTimed('beastFormation',8);
       await chooseTimed('beastRetreat',1);
