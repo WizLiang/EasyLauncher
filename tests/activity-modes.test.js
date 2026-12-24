@@ -1,0 +1,54 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {Activities,validate}=require('../app/src/main/timed-activities');
+const {model,project}=require('../app/src/main/activity-modes');
+const {enabled}=require('../app/src/main/activity-pass');
+const {due}=require('../app/src/main/beast-schedule');
+
+test('legacy flags migrate only explicit automation and preserve order without enabling fox',()=>{
+ const old=validate({arena:true,battlefield:false,autoWar:true,beastCapture:true,autoEscort:true});
+ old.activityOrder.reverse();
+ const migrated=model(old);
+ assert.deepEqual(migrated.order,['fox','beast','cross','war','arena','battlefield','escort']);
+ assert.deepEqual(Object.values(migrated.activities).map(a=>a.mode),['timed','off','timed','timed','off','timed','off']);
+ assert.deepEqual(validate(migrated).activityOrder,old.activityOrder);
+ assert.throws(()=>validate({...migrated,order:Array(7).fill('fox')}),/顺序/);
+ migrated.activities.war.mode='bad';
+ assert.throws(()=>validate(migrated),/模式/);
+});
+test('run-only checks use the manual pass without arming automatic listeners',()=>{
+ const plan=model({});
+ for(const row of Object.values(plan.activities))row.mode='run';
+ const v=validate(plan);
+ for(const k of ['autoEscort','arena','battlefield','autoWar','autoCross','beast']){
+  assert.equal(enabled(v,k),true);
+  assert.equal(v[k==='beast'?'beastCapture':k],false);
+  assert.equal(project(v,true)[k==='beast'?'beastCapture':k],true);
+ }
+ const now=Date.parse('2026-12-24T11:00:00Z');
+ assert.equal(due(v,now),false);
+ assert.equal(due(v,now,true),true);
+});
+test('role saves preserve legacy progress, suppress inactive timers and publish the next trigger',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'role-'));
+ const file=path.join(dir,'activities.json');
+ fs.writeFileSync(file,JSON.stringify({a:{autoEscort:true,captureDate:'yesterday'}}));
+ const a=new Activities(file,()=>false);
+ const c={fairyActivity:{stop(){}},hasAuthenticatedPlayer:()=>true,updateFairyActivity(){}};
+ a.bind(c,'a');
+ t.after(()=>{a.release(c);fs.rmSync(dir,{recursive:true,force:true});});
+ const {model:value,token,next,timedCount}=a.state(c);
+ assert.equal(next.key,'autoEscort');
+ assert.equal(timedCount,1);
+ value.activities.escort.mode='run';
+ value.activities.war.mode='run';
+ const state=a.state(c,{value,token});
+ assert.equal(state.next,null);
+ assert.equal(state.timedCount,0);
+ assert.ok(!a.bindings.get(c).gvg);
+ assert.equal(a.roles.a.captureDate,'yesterday');
+ assert.equal(new Activities(file,()=>false).read('a').activities.escort.mode,'run');
+ assert.equal(model(a.read('b')).activities.escort.mode,'off');
+});

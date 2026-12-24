@@ -9,10 +9,14 @@ window.EasyDailyPanel=(()=>{
   currentPanel?.close();
   const overlay=document.createElement('div');overlay.className='daily-overlay daily-automation';
   overlay.innerHTML=`<section class="daily-page" role="dialog" aria-modal="true" aria-labelledby="dailyTitle">
-   <header class="daily-header"><div><h2 id="dailyTitle">自动日常</h2><p>切换日常配置不会改变当前角色的限时活动设置。</p></div><button type="button" class="daily-close" aria-label="关闭面板">×</button></header>
+   <header class="daily-header"><div><h2 id="dailyTitle">自动日常与活动</h2></div><button type="button" class="daily-close" aria-label="关闭面板">×</button></header>
    <div class="daily-workspace">
     <section class="daily-plan" aria-label="我的任务">
+     <div class="task-scroll">
+      <section class="activity-view" aria-label="限时活动"></section>
+      <section class="queue-section">
      <div class="daily-configurations">
+      <h3>日常任务 <span class="queue-count"></span></h3>
       <div class="daily-config-tabs" role="group" aria-label="角色配置"></div>
       <div class="daily-config-actions">
        <button type="button" class="daily-config-create" aria-label="新建配置" title="新建配置">＋</button>
@@ -20,25 +24,18 @@ window.EasyDailyPanel=(()=>{
        <button type="button" class="daily-copy">复制</button>
        <button type="button" class="daily-config-delete">删除</button>
       </div>
-     </div>
-     <div class="daily-plan-heading"><h3>我的任务 <span class="daily-plan-count"></span></h3><button type="button" class="daily-add-toggle" aria-expanded="false">＋ 选择任务</button></div>
+      <button type="button" class="daily-add-toggle" aria-expanded="false">＋ 选择任务</button></div>
      <div class="daily-shelf" hidden>
-      <div class="library-head" role="group" aria-label="任务库分类"><h4>任务库</h4>
-       <button type="button" data-library="daily" aria-pressed="true">日常任务</button>
-       <button type="button" data-library="timed" aria-pressed="false">限时活动</button>
-      </div>
-      <div class="daily-shelf-cards"></div><div class="timed-shelf-cards" hidden></div>
+      <div class="daily-shelf-cards"></div>
      </div>
-     <div class="task-scroll">
-      <section class="queue-section">
-       <h4 class="task-heading">日常任务 <span class="queue-count"></span><small>先检查已开启的限时活动，再按顺序执行日常</small></h4>
+
        <div class="queue-options">
      <label class="daily-trust-option" title="按角色记录本机完成进度，每天北京时间 05:00 重置。封印忍者跨配置共用当天进度。按奖励次数的组队副本会重新核对友情资格。全部跳过时仍按下方托管开关执行。"><input type="checkbox" class="daily-skip"> 跳过今日已完成的任务</label>
      <label class="daily-trust-option" title="普通运行即使全跳过也会进入托管，仅重试失败任务时除外。使用游戏内已配置的托管项目，当日首次托管可能消耗1张已有托管卡，不自动购买。"><input type="checkbox" class="daily-trust"> 完成后进入游戏托管</label>
        </div>
        <div class="daily-list"></div>
       </section>
-      <section class="activity-view" aria-label="限时活动"></section>
+
      </div>
      <p class="daily-profile-warning" role="status" hidden></p><p class="daily-copy-result" role="status" hidden></p><p class="daily-error" role="alert" hidden></p>
     </section>
@@ -48,12 +45,12 @@ window.EasyDailyPanel=(()=>{
       <div title="封印忍者按当前角色的今日进度统计，其他任务按相同选项统计。按奖励次数的组队副本不计入今日进度。"></div>
       <div></div><div class="daily-incomplete" role="status" hidden></div><button type="button" class="daily-retry" hidden>仅重试失败任务</button>
      </div>
-     <button type="button" class="timed-overview">查看限时活动 →</button>
+     <div class="timed-overview"></div>
      <div class="daily-feed-heading"><h3>运行动态</h3><button type="button" class="daily-clear">清空</button></div>
      <div class="daily-feed" role="log" aria-live="polite" aria-label="运行动态"></div>
     </aside>
    </div>
-   <footer class="daily-footer">关闭面板不会停止日常。限时活动单独保存，不计入今日进度。切换标签后活动继续在原角色运行，需停止时请点「停止」。</footer>
+   <footer class="daily-footer">关闭面板不会停止日常。活动设置自动保存，不计入日常进度。切换标签后活动继续在原角色运行，需停止时请点「停止」。</footer>
   </section>`;
   const query=s=>overlay.querySelector(s),list=query('.daily-list'),shelf=query('.daily-shelf');
   const shelfCards=query('.daily-shelf-cards'),error=query('.daily-error'),feed=query('.daily-feed');
@@ -70,7 +67,7 @@ window.EasyDailyPanel=(()=>{
    renderConfigurations(disabled);
    query('.daily-skip').checked=!!state?.skipDone;query('.daily-skip').disabled=!canEdit;
    query('.daily-trust').checked=!!state?.trustAfter;query('.daily-trust').disabled=!canEdit;
-   query('.daily-plan-count').textContent=(items.length+activity.count)+' 项';
+
    query('.queue-count').textContent=items.length+' 项';
    const add=query('.daily-add-toggle');add.disabled=false;
    add.textContent=shelfOpen?'收起':'＋ 选择任务';add.setAttribute('aria-expanded',String(shelfOpen));shelf.hidden=!shelfOpen;
@@ -80,7 +77,7 @@ window.EasyDailyPanel=(()=>{
    const report=query('.daily-report');
    report.hidden=!counts;
    if(counts){
-    report.children[0].textContent=counts.unavailable?'今日完成记录暂不可用，请核对后运行':'今日已完成 '+counts.today+' / '+counts.tracked+(counts.tracked<counts.total?'（按奖励组队另计）':'');
+    report.children[0].textContent=counts.unavailable?'今日完成记录暂不可用，请核对后运行':'今日日常已完成 '+counts.today+' / '+counts.tracked+(counts.tracked<counts.total?'（按奖励组队另计）':'');
     report.children[1].textContent='本轮完成 '+counts.success+(counts.incomplete?' · 未完成 '+counts.incomplete:'')+' · 已做跳过 '+counts.already+' · 条件跳过 '+counts.skipped+
       ' · 失败 '+counts.error+' · 停止 '+counts.stopped+' · 待执行 '+counts.waiting+' · 运行中 '+counts.running;
     const notice=query('.daily-incomplete');
@@ -126,7 +123,7 @@ window.EasyDailyPanel=(()=>{
   }
   function renderQueue(items,disabled){
    const focus=document.activeElement?.getAttribute('data-focus');
-   if(!items.length){list.innerHTML='<div class="daily-empty-plan"><span>＋</span><h4>还没有日常任务</h4><p>在「选择任务」中添加日常，或在下方设置限时活动。</p></div>';return;}
+   if(!items.length){list.innerHTML='<div class="daily-empty-plan"><span>＋</span><h4>还没有日常任务</h4><p>在「选择任务」中添加日常，或在上方设置限时活动。</p></div>';return;}
    list.innerHTML=items.map(item=>{
     const task=catalog.get(item.type),status=state.results[item.type],opened=expanded.has(item.type);
     const fields=catalog.visibleFields(task,item.options).map(field=>{
@@ -278,6 +275,7 @@ window.EasyDailyPanel=(()=>{
    const openChoice=list.querySelector('.daily-choice[open]');
    if(openChoice && !openChoice.contains(event.target))openChoice.open=false;
    const button=event.target.closest('button');if(!button)return;
+   if(button.closest('.activity-view'))return;
    if(button.hasAttribute('data-choice')){
     if(locked() || !state)return;
     const {type,field,choice}=button.dataset;
@@ -343,18 +341,6 @@ window.EasyDailyPanel=(()=>{
   });
   overlay.addEventListener('dragend',()=>{dragType=null;});
   query('.daily-add-toggle').onclick=()=>{shelfOpen=!shelfOpen;render();};
-  for(const button of shelf.querySelectorAll('[data-library]'))button.onclick=()=>{
-   for(const option of shelf.querySelectorAll('[data-library]'))option.setAttribute('aria-pressed',String(option===button));
-   shelfCards.hidden=button.dataset.library!=='daily';
-   query('.timed-shelf-cards').hidden=!shelfCards.hidden;
-   shelf.scrollTop=0;
-  };
-  function revealActivity(target){
-   shelfOpen=false;render();
-   target.scrollIntoView({block:'start'});
-   target.querySelector('summary')?.focus({preventScroll:true});
-  }
-  query('.timed-overview').onclick=()=>revealActivity(query('.activity-view'));
   query('.daily-copy').onclick=async event=>{
    if(locked() || info)return;
    query('.daily-copy-result').hidden=true;
@@ -516,11 +502,11 @@ window.EasyDailyPanel=(()=>{
    query('.daily-run').hidden=true;
    query('.task-scroll').insertBefore(controls,query('.activity-view'));
    query('#dailyTitle').textContent='限时活动';
-   query('.daily-header p').textContent='自动日常已关闭。仍会在各角色标签检查已开启的限时活动。';
+
    query('.daily-footer').textContent='切换标签不会停止活动，请用「停止」结束。';
   }
   const activity=window.mountTimedActivities(query('.activity-view'),invoke,guestId,
-   query('.timed-shelf-cards'),query('.timed-overview'),revealActivity,
+   query('.timed-overview'),
    activitiesOnly?control=>{
     if(!closed&&!pending)apply(control);
    }:null);
