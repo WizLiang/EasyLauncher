@@ -429,6 +429,36 @@ import flash.system.ApplicationDomain;
    name.indexOf("蛞蝓")>=0 || name.indexOf("蛤蟆")>=0 || name.indexOf("文太")>=0 ||
    name.indexOf("巨蛇")>=0 || name.indexOf("通灵兽")>=0);
  }
+ // Only the unique, visible leave button of the verified world-boss map.
+ // No coordinates, generic confirmation buttons or paid controls.
+ static function leaveFox(stage:flash.display.Stage):String {
+  if(stage==null)return "missing";
+  var todo:Array<DisplayObject>=[stage];
+  var target:DisplayObject=null;
+  var count=0;
+  while(todo.length>0){
+   if(++count>24000)return "missing";
+   var node=todo.pop();
+   if(node==null || !node.visible || node.alpha<=0)continue;
+   var container:DisplayObjectContainer=untyped __as__(node,DisplayObjectContainer);
+   if(container!=null)for(i in 0...container.numChildren)todo.push(container.getChildAt(i));
+   var field:TextField=untyped __as__(node,TextField);
+   if(field==null || field.text!="离开" || field.type==flash.text.TextFieldType.INPUT)continue;
+   var button:DisplayObject=node;
+   for(i in 0...4){
+    if(button==null || button==stage)break;
+    if(button.hasEventListener("click") && available(button)){
+     if(target!=null && target!=button)return "missing";
+     target=button;
+     break;
+    }
+    button=button.parent;
+   }
+  }
+  if(target==null)return "missing";
+  target.dispatchEvent(new flash.events.MouseEvent("click",true,false));
+  return "sent";
+ }
  static function foxScene(name:String):Bool {
   return name=="九尾入侵" || name=="九尾入侵的木叶";
  }
@@ -457,6 +487,16 @@ import flash.system.ApplicationDomain;
    // The official map can already be loaded during preparation while WBModel is stale.
    // Entry from outside still requires an open event. Actions inside verify the HUD.
    if(inside) {
+   if(!beast && (action=="leave:"+id+":retreat" || action=="leave:"+id+":end")){
+    if(self.isBattling || app.isFightLock)return "busy";
+    var manager=lookup("com.tencent.morefun.naruto.plugin.ui.layer.LayerManager");
+    if(manager==null)return "missing";
+    var stage:flash.display.Stage=manager.singleton.stage;
+    var hud=controls(stage,false,false,"controls");
+    if(hud!="fox0" && (action!="leave:"+id+":retreat" ||
+       (hud!="flash-click-foxOff1" && hud!="flash-mouseDown-foxOff1")))return "waiting";
+    return leaveFox(stage);
+   }
    if(beast && action=="leave:"+id && !self.isBattling && !app.isFightLock){
     if(beastControl(app,id,"inspect:"+id)!="map0")return "unknown";
     var exit=lookup("guildBeast.command.RequestLeaveGuildBeastDungeonCommand");

@@ -1,0 +1,64 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {phase,checkFox,eligible,awaitVillage,watchFox,dailyDay}=require('../app/src/main/fox-schedule');
+const {autoBattle}=require('../app/src/main/activity-battle');
+const {model}=require('../app/src/main/activity-modes');
+const {validate}=require('../app/src/main/timed-activities');
+const at=time=>Date.parse('2026-12-24T'+time+':00+08:00');
+test('Thursday Beijing probe and admission use different windows and the game resets at 05:00',()=>{
+ for(const [time,state] of Object.entries({'20:09':'closed','20:10':'probe','20:14':'probe','20:15':'enter','20:34':'enter','20:35':'closed'})){
+  assert.equal(phase(at(time)),state);
+  assert.equal(phase(at(time)+86400000),'closed');
+ }
+ assert.equal(dailyDay(at('04:59'))+1,dailyDay(at('05:00')));
+});
+function setup(mode){
+ const v=model({});
+ v.activities.fox.mode=mode;
+ const calls=[];
+ const b={priority:{live:()=>true},value:validate({...v,foxRetreat:true}),token:'t',
+  foxRecord:()=>null,fox:(...args)=>calls.push(args)};
+ const c={readyContexts:new Set([1]),api:{sendCommand:async(_,params)=>{
+  assert.match(params.expression,/"fox","query"/);
+  calls.push('query');return {result:{value:'open'}};
+ }}};
+ return {b,c,calls};
+}
+test('no timer for run-only, no early dispatch, manual pass keeps the saved retreat preference',async()=>{
+ const {b,c,calls}=setup('run');
+ watchFox(c,b,()=>true,{clearTimeout(){},setTimeout:assert.fail});
+ assert.equal(eligible(b,at('20:15'),false),false);
+ b.priority.pass={key:'fox'};
+ for(const t of ['20:10','20:15'])await checkFox(c,b,()=>true,true,()=>at(t));
+ assert.deepEqual(calls,['query','query',['t',true,true]]);
+ for(const status of ['completed','uncertain','stopped']){
+  b.foxRecord=()=>status;
+  assert.equal(eligible(b,at('20:21'),true),false);
+ }
+});
+test('late login admits an open fox once and role change removes the timer',async()=>{
+ const {b,c,calls}=setup('timed');
+ let timer;
+ watchFox(c,b,()=>true,{now:()=>at('20:22'),clearTimeout(){},setTimeout(fn){timer=fn;}});
+ await timer();assert.deepEqual(calls,['query',['t',true,false]]);
+ b.token='new';await timer();assert.equal(calls.length,2);
+});
+test('hold through preparation, leave once and require a verified village',async()=>{
+ const states=['busy','busy','ready','village'];
+ let leaves=0;
+ const p={ui:{read:async()=>states.shift()},sleep:async()=>{}};
+ assert.equal(await awaitVillage(p,()=>true,async()=>{leaves++;return 'sent';}),true);
+ assert.equal(leaves,1);
+ assert.equal(states.length,0);
+});
+test('scheduled full battle only presses the free Flash toggle, no fallback mouse or retreat',async()=>{
+ let view='foxOff2',time=0;
+ const events=[];
+ const args={kind:'fox',stay:true,flashOnly:true,read:async()=>({contextId:1,scene:2,battling:false,fighting:false}),
+  check(){},notify(){},now:()=>time,sleep:async ms=>{time+=ms;},click:assert.fail,frame:async()=>({view,flash:'click'}),
+  pressControl:async v=>{events.push(v);view='foxOn2';return 'sent';}};
+ assert.match(await autoBattle(args),/保持免费自动战斗/);
+ assert.deepEqual(events,['foxOff2']);
+ await assert.rejects(autoBattle({...args,frame:async()=>({view:'foxOff2',x:10,y:12,width:100,height:90})}),/Flash/);
+});

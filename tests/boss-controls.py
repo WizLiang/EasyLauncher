@@ -11,6 +11,8 @@ s=re.sub(r'untyped __global__\["flash.utils.getQualifiedClassName"\]\((\w+)\)',r
 s=re.sub(r'untyped __as__\((\w+),[\w.]+\)',r'\1',s)
 s=s.replace('untyped __in__(key,button)','Reflect.hasField(button,key)').replace('untyped button[key]','Reflect.field(button,key)').replace('untyped __typeof__(value)!="boolean"','!Std.isOfType(value,Bool)')
 s=s.replace('untyped __in__("enabled",candidate)','true').replace('untyped __in__("enabled",button)','true').replace('new flash.geom.Point(box.x+box.width/2,box.y+box.height/2)','{x:box.x+box.width/2,y:box.y+box.height/2}')
+s=s.replace('flash.text.TextFieldType.INPUT','"input"').replace('available(button)','button.enabled && button.mouseEnabled')
+s=s.replace('new flash.events.MouseEvent("click",true,false)','"click"')
 s=re.sub(r'flash.display.Stage|flash.display.InteractiveObject|DisplayObjectContainer|DisplayObject|TextField','Item',s)
 s=re.sub(r'new flash.events.MouseEvent\(eventType,[^)]*\)','eventType',s)
 s=s.replace('flash.display.Sprite','Item')
@@ -20,6 +22,7 @@ class Item {
  public var name="";
  public var cls="";
  public var text="";
+ public var type="dynamic";
  public var alpha:Float=1;
  public var visible=true;
  public var enabled=true;
@@ -248,6 +251,15 @@ class Smoke {
   verify("hud-multiple",true);
   if(!beastScene("抓捕文太（木叶）") || !beastScene("抓捕文太(木叶)") || !beastScene("抓捕万蛇") ||
      !beastScene("抓捕蛞蝓") || beastScene("木叶村") || beastScene("文太") || beastScene("九尾入侵的木叶")) throw "beast map";
+  var exits=new Item();
+  var leave=exits.add(new Item("button","","离开"));
+  var paid=exits.add(new Item("button","","鼓舞"));
+  leave.enabled=false;
+  if(leaveFox(exits)!="missing")throw "disabled exit";
+  leave.enabled=true;
+  if(leaveFox(exits)!="sent" || leave.clicks!=1 || paid.clicks!=0)throw "leave only";
+  exits.add(new Item("button","","离开"));
+  if(leaveFox(exits)!="missing" || leave.clicks!=1)throw "ambiguous exit";
   if(!foxScene("九尾入侵") || !foxScene("九尾入侵的木叶") || foxScene("木叶村") || foxScene("九尾入侵预告")) throw "fox map";
   for(density in [1,2]) {
    stage=new Item();

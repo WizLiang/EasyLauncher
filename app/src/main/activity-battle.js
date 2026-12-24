@@ -22,7 +22,7 @@ for(const [mode,label] of [['named','名称'],['layout','布局']]){
  }
 }
 
-async function autoBattle({kind,read,frame,check,click,pressControl,notify,sleep,now,untilStart=()=>0,layoutRevision=()=>0}){
+async function autoBattle({kind,stay=false,flashOnly=false,read,frame,check,click,pressControl,notify,sleep,now,untilStart=()=>0,layoutRevision=()=>0}){
  if(!['beast','fox'].includes(kind))throw Error('活动无效');
  let revision=layoutRevision();
  const initial=await read();
@@ -131,6 +131,7 @@ async function autoBattle({kind,read,frame,check,click,pressControl,notify,sleep
    if(view==='confirm')notify('已向撤退确认按钮发送点击，等待游戏返回');
    return;
   }
+  if(flashOnly)throw Error('未识别九尾 Flash 控件，未点击');
   const {x,y,width,height}=target;
   if(![x,y,width,height].every(Number.isFinite)||x<=0||y<=0||x>=width||y>=height)throw Error('活动控件位置无效，未点击');
   check();
@@ -175,6 +176,7 @@ async function autoBattle({kind,read,frame,check,click,pressControl,notify,sleep
      }
     }
    }
+   if(stay)return '已进入九尾，保持免费自动战斗，等待活动结束后回村';
    let delay=untilStart();
    if(delay>0)notify('九尾自动战斗已开启，等待 20:20 开战');
    while(delay>0){

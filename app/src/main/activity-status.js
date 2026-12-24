@@ -31,7 +31,7 @@ function monitor(b,state,now){
  let timedCount=0,next=null;
  for(const key of v.activityOrder){
   const mode=modeOf(v,key),start=starts[key],id=names[key];
-  const reason=key==='autoEscort'?state.escort.status:key==='beast'?state.captureStatus:
+  const reason=key==='fox'?b.foxMessage:key==='autoEscort'?state.escort.status:key==='beast'?state.captureStatus:
    key==='autoWar'||key==='autoCross'?warMessage(b.gvg,key,now):'';
   let code=start>now?'waiting':'ready';
   if(state.windows[key]?.finished||key==='autoEscort'&&state.escort.finished)code='completed';
@@ -39,6 +39,7 @@ function monitor(b,state,now){
   else if(state.windows[key]?.stopped||/手动停止/.test(reason))code='stopped';
   else if(/待确认|待核对/.test(reason))code='uncertain';
   else if(/异常|失败/.test(reason))code='skipped';
+  if(key==='fox')code=b.foxRecord?.(now)||code;
   if(mode==='off')code='off';
   if(p?.owner?.key===key)code=p.owner.manualStop?'stopped':'running';
   statuses[id]={mode,code,label:labels[code],start,reason:reason||''};

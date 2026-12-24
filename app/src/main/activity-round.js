@@ -86,7 +86,7 @@ class ActivityRounds {
  checkForeground(){
   for(const job of this.jobs.values())if(!job.valid())job.cancel('角色、标签或窗口状态变化，操作已停止');
  }
- async run({guest,controller,binding,service,valid,action,kind,notify,reserve,retreat=false,onEntered,focused=()=>true,backgroundFlash=false,layoutRevision}){
+ async run({guest,controller,binding,service,valid,action,kind,notify,reserve,retreat=false,scheduledFox=false,onEntered,focused=()=>true,backgroundFlash=false,layoutRevision}){
   if(!['fox','beast'].includes(kind)||!['enter','leave','once','native','auto'].includes(action)||
     (action==='native'&&kind!=='fox'))throw Error('活动操作无效');
   if(this.jobs.has(guest)||service.state(guest).mode!=='idle')throw Error('请先停止当前录制或回放');
@@ -141,8 +141,8 @@ class ActivityRounds {
      return reply;
     },now,sleep,notify,reserve,preparation,formation});
     if(entry.message)return entry.message;
-    onEntered?.();
-    if(kind==='fox'&&retreat!==true)return '已进入九尾。本轮仅进场，不会自动撤退或更改自动战斗';
+    onEntered?.(entry.scene);
+    if(kind==='fox'&&!scheduledFox&&retreat!==true)return '已进入九尾。本轮仅进场，不会自动撤退或更改自动战斗';
     const verifyMap=async()=>{
      if(await call('state')!=='inside:'+entry.scene)throw Error('活动地图已变化，已停止');
     };
@@ -162,7 +162,7 @@ class ActivityRounds {
      const result=await require('./beast-controls').capture({scene:entry.scene,call,read:readBoss,notify,now,sleep,check,enteredHere,policy:binding.value?.beastRetreat});
      if(result!==null)return result;
     }
-    return autoBattle({kind,read:readBoss,check:stable,sleep,now,notify,layoutRevision,
+    return autoBattle({kind,flashOnly:scheduledFox,stay:scheduledFox&&!retreat,read:readBoss,check:stable,sleep,now,notify,layoutRevision,
      untilStart:()=>foxDelay(Date.now()),
      frame:()=>call('controls'),
      pressControl(view,eventType){

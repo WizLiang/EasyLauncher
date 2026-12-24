@@ -533,6 +533,7 @@ function start({ app, paths, settings, resource }) {
             },notice=>{
               if(!guest.isDestroyed()&&!win.isDestroyed())win.webContents.send('gvg-status',guest.id,notice?.message);
             },()=>rounds.jobs.has(guest),{
+              fox:(token,retreat,manual)=>live()&&runActivity(win,guest.id,{kind:'fox',action:'auto',token,retreat},true,false,manual),
               plans:{readProfile:key=>{
                 dailyPlans=dailyPlans || new (require('./daily-plans').DailyPlans)(path.join(paths.root,'daily-plans.json'));
                 return dailyPlans.readProfile(key);
@@ -625,7 +626,7 @@ function start({ app, paths, settings, resource }) {
     win.loadFile(renderer('game.html'));
     return win;
   }
-  async function runActivity(win,id,options,scheduled=false,owned=false){
+  async function runActivity(win,id,options,scheduled=false,owned=false,manualPass=false){
       if(!games.has(win))throw Error('请在游戏窗口操作');
       const guest=[...(guests.get(win)||[])].find(item=>item.id===id&&!item.isDestroyed());
       if(!guest)throw Error('请先选择游戏标签');
@@ -650,7 +651,10 @@ function start({ app, paths, settings, resource }) {
         if(scheduled)return;
         throw Error('正在检查忍战或确认进场，请稍后再试');
       }
-      if(scheduled&&(!activities.canCapture(binding,Date.now())||rounds.jobs.has(guest)))return;
+      const fox=kind==='fox'&&scheduled;
+      const due=()=>!scheduled||(fox?require('./fox-schedule').eligible(binding,Date.now(),manualPass):
+        activities.canCapture(binding,Date.now()));
+      if(scheduled&&(!due()||rounds.jobs.has(guest)))return;
       const service=getRecorder();
       const capture=kind==='beast'&&action==='auto';
       const focused=()=>activeGuest()===id&&visibleGuests.get(win)===id;
@@ -684,19 +688,33 @@ function start({ app, paths, settings, resource }) {
         if(kind==='fox'&&require('./boss-entry').foxDelay(Date.now())===null)
           throw Error('九尾仅在北京时间周四 20:10–20:59 可启动');
         const priority=binding.priority;
-        const eligible=()=>current()&&(!scheduled||activities.canCapture(binding,Date.now()));
+        const eligible=()=>current()&&due();
         if(priority.owner||!eligible()||service.state(guest).mode!=='idle'){
           if(scheduled)return;
           throw Error('请确认角色空闲且没有其他限时活动运行');
         }
         if(capture&&!await confirmCapture(eligible))return;
         return priority.run(kind==='beast'?'组织通灵兽':'九尾',eligible,async alive=>{
-          const completed=await runActivity(win,id,options,scheduled,true);
+          const completed=await runActivity(win,id,options,scheduled,true,manualPass);
           if(!alive())return false;
+          if(fox&&binding.foxRecord(Date.now())){
+            const valid=()=>alive()&&current();
+            const check=()=>{if(!valid())throw Error('九尾已停止');};
+            const call=require('./boss-entry').adapter(controller,'fox',check);
+            // Never release during an unconfirmed map transition.
+            if(!completed){
+              priority.owner.unconfirmed=true;
+              if(priority.pass)priority.pass.uncertain=true;
+              return false;
+            }
+            const back=await require('./fox-schedule').awaitVillage(priority,valid,()=>call('leave:'+completed.scene+':'+(completed.leave?'retreat':'end')));
+            if(back&&valid())binding.markFox('completed');
+            return back;
+          }
           if(!completed){
             if(priority.pass){
               priority.pass.skipped=true;
-              controller.dailyQueue.add('通灵兽未确认完成，已跳过，请核对游戏结果','skipped');
+              controller.dailyQueue.add((fox?'九尾':'通灵兽')+'未确认完成，已跳过，请核对游戏结果','skipped');
             }
             return await priority.ui.read()==='village'&&alive();
           }
@@ -706,7 +724,7 @@ function start({ app, paths, settings, resource }) {
             await priority.sleep();
           }
           return false;
-        },{key:scheduled||capture&&priority.pass?'beast':undefined,confirm:capture?confirmCapture:undefined});
+        },{key:fox?'fox':scheduled||capture&&priority.pass?'beast':undefined,confirm:capture?confirmCapture:undefined});
       }
       const valid=()=>current() && (owned?!binding.priority?.owner?.manualStop:!binding.priority?.owner) &&
         (!controller.dailyQueue.active||(owned&&controller.dailyQueue.paused)) && !controller.dailyQueue.stopping && !controller.trusteeship?.active &&
@@ -720,14 +738,17 @@ function start({ app, paths, settings, resource }) {
         const next=win.getContentSize();
         if(next.some((n,i)=>n!==size[i])){size=next;revision++;}
       };
+      let entered=false,foxScene;
       try{
         if(action==='auto')win.on('resize',resizeBattle);
-        const reserve=kind==='beast'&&action==='auto'?()=>{
+        const reserve=fox?()=>{
+          if(!valid()||!due())throw Error('九尾进场窗口或角色已变化');
+          binding.markFox('uncertain');
+        }:kind==='beast'&&action==='auto'?()=>{
           if(!valid())throw Error('角色或配置已变化');
           return activities.reserveCapture(binding,scheduled);
         }:undefined;
         // A skipped entry must not hold the activity queue for a 30-minute map exit.
-        let entered=false;
         if(action==='auto'){
           backgroundRounds.add(guest);
           guest.setBackgroundThrottling(false);
@@ -735,11 +756,15 @@ function start({ app, paths, settings, resource }) {
         const result=await rounds.run({reserve,guest,controller,binding,service,valid,action,kind,
           backgroundFlash:action==='auto',focused,layoutRevision:()=>revision,
           notify:message=>notify(message,action==='auto'),
-          retreat:options.retreat===true,onEntered:()=>{entered=true;}});
+          scheduledFox:fox,retreat:options.retreat===true,onEntered:scene=>{entered=true;foxScene=scene;}});
         if(capture&&entered&&result.includes('剩余攻击次数为 0'))activities.finishCapture(binding);
         notify(result);
+        if(fox&&entered)return {scene:foxScene,leave:options.retreat===true};
         return action!=='auto'||entered;
-      }catch(error){notify(error.message);return false;}
+      }catch(error){
+        notify(error.message);
+        return fox&&entered?{scene:foxScene,leave:false}:false;
+      }
       finally{
         win.removeListener('resize',resizeBattle);
         if(action==='auto'&&backgroundRounds.delete(guest)&&!guest.isDestroyed())

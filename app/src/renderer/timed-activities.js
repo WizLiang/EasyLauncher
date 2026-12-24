@@ -63,8 +63,8 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
   ];
   const action={type:'button',class:'activity-auto','data-kind':k,'data-round':'auto'};
   if(k==='fox')return [
-   hint('默认只进场。勾选下方选项后，助手会尝试开启游戏自动战斗，撤退一次后尝试关回原先关闭的开关。'),
-   toggle('retreat','本次自动战斗，开战 3 秒后撤退一次'),
+   hint('周四 20:10 检测，20:15–20:35 可进场，20:20 开战。定时或开始运行会开启免费自动战斗，不使用元宝。手动入口未勾选撤退时仅进场。'),
+   toggle('retreat','开战 3 秒后撤退一次（可能影响奖励），不勾选则打完'),
    el('button',action,'进入九尾')
   ];
   if(k==='beast')return [
@@ -133,7 +133,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
    e.preventDefault();input.click();
   };
   input.onchange=()=>{modes[k]=input.checked?'run':'off';};
-  if(k==='fox')input.disabled=true;
+
  }
  let data,closed=false,interval,inFlight;
  form.elements.retreat.onchange=()=>{
@@ -213,7 +213,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
 
  form.addEventListener('change',event=>{
   const key=event.target.closest('[data-activity]')?.dataset.activity;
-  if(!data||!key||key==='fox')return;
+  if(!data||!key )return;
   dirty.add(key);
   showSchedule();
   sync(true);
@@ -256,6 +256,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
   const value={};
 
   if(save){
+   value.foxRetreat=form.elements.retreat.checked;
    value.order=order.map(idOf);
    value.activities=Object.fromEntries(keys.map(k=>[idOf(k),{mode:modes[k]}]));
    value.escortFormation=Number(form.elements.escortFormation.value);
@@ -275,6 +276,10 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
    if(value.beastCapture&&value.beastMode==='manual'&&(!/^(18|19|20|21|22):[0-5][0-9]$/.test(value.captureTime)||![1,2].includes(value.captureDays.length))){
     error.textContent='请选择 1–2 天，时间请填 18:00 至 22:59';
     status.textContent='通灵预约未保存';inFlight=null;draw();return;
+   }
+   if(modes.fox==='timed'&&data.model.activities.fox.mode!=='timed'&&
+      !window.confirm('周四 20:15 起自动进场并开启免费自动战斗，可能消耗活动次数。确认开启？')){
+    modes.fox=data.model.activities.fox.mode;dirty.delete('fox');inFlight=null;draw();return;
    }
    if(modes.beast==='timed'&&data.model.activities.beast.mode!=='timed'&&
       !window.confirm('保存后该角色会在活动开放时自动进场，用完剩余攻击次数。切换标签不会停止。请用「停止」结束本轮。确认开启？')){
@@ -305,6 +310,8 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
     form.elements.beastMode.value=next.value.beastMode||'auto';
     form.elements.captureTime.value=next.value.captureTime||'18:00';
     for(const el of reservations)el.checked=(next.value.captureDays||[]).includes(Number(el.dataset.day));
+    form.elements.retreat.checked=!!next.value.foxRetreat;
+    form.elements.retreat.onchange();
     showSchedule();
 
     if(save)status.textContent='';else if(status.textContent==='正在读取角色设置…')status.textContent='';

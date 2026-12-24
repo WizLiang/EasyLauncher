@@ -319,7 +319,7 @@
       window.confirm=()=>false;
       fox.click();
       check(!saved.action,'cancel does not start round');
-      get('[name=retreat]').click();
+      get('[name=retreat]').click();await tick();
       check(fox.textContent.includes('自动战斗一次'),'fox battle requires a one-time opt-in');
       let warning='';
       window.confirm=message=>{warning=message;return true;};

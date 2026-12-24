@@ -10,10 +10,10 @@ const {escortSettings,legacyEscort,watchEscort,escortState,escortWindow}=require
 const beijingDate=now=>new Date(now+28800000).toISOString().slice(0,10);
 const defaultOrder=['autoEscort','battlefield','arena','autoWar','autoCross','beast','fox'];
 const {decode,model,modeOf}=require('./activity-modes');
+const {watchFox,dailyDay}=require('./fox-schedule');
 const {monitor}=require('./activity-status');
 function validate(value){
  value=decode(value);
- if(modeOf(value,'fox')!=='off')throw Error('九尾暂仅支持手动进场');
  const order=value?.activityOrder??defaultOrder;
  if(!Array.isArray(order)||order.length!==defaultOrder.length||!defaultOrder.every(k=>order.includes(k)))
   throw Error('限时活动顺序无效');
@@ -29,7 +29,7 @@ function validate(value){
  const resultValue={...result,activityOrder:[...order],...schedule(value),...escortSettings(value)};
  if(!value.activities)return resultValue;
  if(modeOf(value,'beast')==='run')schedule({...value,beastCapture:true});
- return {...resultValue,...model(value)};
+ return {...resultValue,...model(value),foxRetreat:value.foxRetreat===true};
 }
 class Activities{
  constructor(file,legacy){
@@ -60,7 +60,7 @@ class Activities{
   if(value.activities){
    const entries=Object.keys(model({}).activities).map(id=>{
     const mode=value.activities[id]?.mode;
-    return [id,{mode:['run','timed'].includes(mode)&&id!=='fox'?mode:'off'}];
+    return [id,{mode:['run','timed'].includes(mode)?mode:'off'}];
    });
    value.activities=Object.fromEntries(entries);
   }
@@ -82,6 +82,22 @@ class Activities{
    }
    if(environment){
     const {ui,live,plans}=environment;
+    binding.fox=environment.fox;
+    binding.foxRecord=now=>{
+     const record=this.roles[key]?.foxRun;
+     return record?.day===dailyDay(now)?record.status:null;
+    };
+    binding.markFox=status=>{
+     if(this.bindings.get(controller)!==binding)throw Error('角色已变化');
+     const day=dailyDay(Date.now());
+     const current=binding.foxRecord(Date.now());
+     if(status==='uncertain'&&current)throw Error('今日九尾已启动或停止');
+     if(status==='completed'&&current!=='uncertain')return;
+     const role={...binding.value,...this.roles[key],foxRun:{day,status}};
+     const next={...this.roles,[key]:role};
+     this.roles=next;
+     atomicWrite(this.file,JSON.stringify(next));
+    };
     binding.escortReserved=day=>this.roles[key]?.escortDay===day;
     binding.recordEscort=day=>{
      const role={...this.roles[key],escortDay:day};
@@ -95,6 +111,7 @@ class Activities{
      atomicWrite(this.file,JSON.stringify(next));this.roles=next;
     };
     binding.priority=new ActivityPriority(controller,ui,live);
+    binding.priority.stopFox=()=>binding.markFox('stopped');
     binding.priority.foreground=environment.foreground||live;
     const pass=require('./activity-pass');
     binding.priority.hasTimed=()=>binding.value?.activityOrder.some(key=>pass.enabled(binding.value,key));
@@ -148,6 +165,7 @@ class Activities{
   const binding=this.bindings.get(controller);
   binding?.gvg?.stop();
   binding?.notify?.(null);
+  clearTimeout(binding?.foxTimer);
   clearTimeout(binding?.captureTimer);
   clearTimeout(binding?.escortTimer);
   binding?.priority?.close();
@@ -167,6 +185,7 @@ class Activities{
 
   binding.value=value;
   if(binding.priority)binding.priority.order=value.activityOrder;
+  watchFox(controller,binding,()=>this.bindings.get(controller)===binding);
   watchEscort(controller,binding,()=>this.bindings.get(controller)===binding);
   if(!value.autoEscort)binding.escortStatus='';
   binding.captureStatus='';
@@ -265,6 +284,7 @@ class Activities{
     break;
    case '九尾':
     cancelRoundJob();
+    try{b.markFox?.('stopped');}catch{controller.log?.('九尾停止记录保存失败');}
     break;
    }
   });
