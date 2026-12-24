@@ -17,7 +17,7 @@ async function checkFox(c,b,current,manual=false,now=Date.now){
  const p=b.priority,token=b.token;
  const valid=()=>current()&&token===b.token&&!p.closed&&!p.owner&&p.live()&&
   (manual?p.pass?.key==='fox':!p.pass)&&!b.foxRecord(now());
- if(!valid()||phase(now())==='closed')return;
+ if(!valid()||phase(now())==='closed'||modeOf(b.value,'fox')==='off'||!manual&&modeOf(b.value,'fox')!=='timed')return;
  const check=()=>{if(!valid())throw Error('九尾检查已停止');};
  const state=await adapter(c,'fox',check)('query');
  if(!valid())return;
@@ -49,14 +49,18 @@ function watchFox(c,b,current,clock={now:Date.now,setTimeout,clearTimeout}){
  b.foxTimer=clock.setTimeout(tick,1000);
 }
 async function awaitVillage(p,valid,leave){
- let sent=false;
+ let sent=false,checks=0;
  while(valid()){
   const scene=await p.ui.read();
   if(!valid())return false;
   if(scene==='village')return true;
-  if(leave&&!sent&&['ready','busy'].includes(scene)){
-   const result=await leave();
-   sent=result==='sent'||result==='missing';
+  if(leave&&!sent&&['ready','busy'].includes(scene)&&checks++%3===0){
+   // Retry only explicit no-click replies. Never repeat an ambiguous dispatch.
+   let result;
+   try{result=await leave();}catch{result='unknown';}
+   if(!valid())return false;
+   sent=!['waiting','busy','moving'].includes(result);
+   if(sent&&result!=='sent'&&result!=='missing')p.q.add('九尾回村未确认，请手动返回木叶','stopped');
    if(result==='missing')p.q.add('未找到九尾离开控件，请手动返回木叶','stopped');
   }
   await p.sleep();

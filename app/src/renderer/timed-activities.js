@@ -65,7 +65,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
   if(k==='fox')return [
    hint('周四 20:10 检测，20:15–20:35 可进场，20:20 开战。定时或开始运行会开启免费自动战斗，不使用元宝。手动入口未勾选撤退时仅进场。'),
    toggle('retreat','开战 3 秒后撤退一次（可能影响奖励），不勾选则打完'),
-   el('button',action,'进入九尾')
+   el('small',{'data-fox':''}),el('button',action,'进入九尾')
   ];
   if(k==='beast')return [
    hint('切换标签后仍在原角色后台运行。需要鼠标时请切回前台。未开放或查不到预约时，自动检查不会打断其他任务。进场后按剩余次数开战，直读血量后撤退并领奖，尝试开启自动战斗和二倍速。'),
@@ -213,7 +213,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
 
  form.addEventListener('change',event=>{
   const key=event.target.closest('[data-activity]')?.dataset.activity;
-  if(!data||!key )return;
+  if(!data||!key)return;
   dirty.add(key);
   showSchedule();
   sync(true);
@@ -240,6 +240,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
    state.title=s.reason;
    row.querySelector('[data-timing]').textContent=times[k];
    if(wars.includes(k))row.querySelector('[data-gvg]').textContent=s.reason;
+   if(k==='fox')row.querySelector('[data-fox]').textContent=mode==='off'?'':s.reason;
   }
   rows.autoEscort.querySelector('[data-escort]').textContent=data.escort.status||'';
   restartButton.hidden=!data.escort.canRestart||modes.autoEscort!=='timed'||dirty.size>0;

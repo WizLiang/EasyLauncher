@@ -62,3 +62,40 @@ test('scheduled full battle only presses the free Flash toggle, no fallback mous
  assert.deepEqual(events,['foxOff2']);
  await assert.rejects(autoBattle({...args,frame:async()=>({view:'foxOff2',x:10,y:12,width:100,height:90})}),/Flash/);
 });
+
+test('a late read cannot transfer admission to a different role',async()=>{
+ const {b,c,calls}=setup('timed');
+ c.api.sendCommand=async()=>{b.token='new';return {result:{value:'open'}};};
+ await assert.rejects(checkFox(c,b,()=>true,false,()=>at('20:15')),/停止/);
+ assert.deepEqual(calls,[]);
+});
+test('ambiguous leave reply is not repeated and cannot resume before village',async()=>{
+ let sends=0,reads=0;
+ const p={q:{add(){}},ui:{read:async()=>++reads>6?'village':'ready'},sleep:async()=>{}};
+ assert.equal(await awaitVillage(p,()=>true,async()=>{sends++;throw Error('timeout');}),true);
+ assert.equal(sends,1);assert.equal(reads,7);
+});
+test('reservation and manual stop persist across relaunch and expire at 05:00',t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+ const {Activities}=require('../app/src/main/timed-activities');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fox-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ t.mock.method(Date,'now',()=>at('20:15'));
+ const c={fairyActivity:{stop(){}},updateFairyActivity(){},hasAuthenticatedPlayer:()=>true,dailyQueue:{}};
+ const env={plans:{readProfile(){}},live:()=>true,ui:{}};
+ function bind(){
+  const a=new Activities(path.join(dir,'activities.json'),()=>false);
+  a.bind(c,'role',null,null,null,env);
+  t.after(()=>a.release(c));
+  return a.bindings.get(c);
+ }
+ const first=bind();
+ first.markFox('uncertain');
+ const second=bind();
+ assert.throws(()=>second.markFox('uncertain'),/今日九尾/);
+ second.markFox('stopped');
+ second.markFox('completed');
+ const third=bind();
+ assert.equal(third.foxRecord(at('04:59')+86400000),'stopped');
+ assert.equal(third.foxRecord(at('05:00')+86400000),null);
+});

@@ -700,15 +700,18 @@ function start({ app, paths, settings, resource }) {
           if(fox&&binding.foxRecord(Date.now())){
             const valid=()=>alive()&&current();
             const check=()=>{if(!valid())throw Error('九尾已停止');};
-            const call=require('./boss-entry').adapter(controller,'fox',check);
+            let call;
             // Never release during an unconfirmed map transition.
             if(!completed){
               priority.owner.unconfirmed=true;
               if(priority.pass)priority.pass.uncertain=true;
               return false;
             }
-            const back=await require('./fox-schedule').awaitVillage(priority,valid,()=>call('leave:'+completed.scene+':'+(completed.leave?'retreat':'end')));
-            if(back&&valid())binding.markFox('completed');
+            const back=await require('./fox-schedule').awaitVillage(priority,valid,()=>{
+              call=call||require('./boss-entry').adapter(controller,'fox',check);
+              return call('leave:'+completed.scene+':'+(completed.leave?'retreat':'end'));
+            });
+            if(back&&valid()&&!completed.uncertain)binding.markFox('completed');
             return back;
           }
           if(!completed){
@@ -763,7 +766,7 @@ function start({ app, paths, settings, resource }) {
         return action!=='auto'||entered;
       }catch(error){
         notify(error.message);
-        return fox&&entered?{scene:foxScene,leave:false}:false;
+        return fox&&entered?{scene:foxScene,leave:false,uncertain:true}:false;
       }
       finally{
         win.removeListener('resize',resizeBattle);
