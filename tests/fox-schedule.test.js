@@ -193,3 +193,32 @@ test('the panel distinguishes not ready, no bridge, unknown and closed without r
  assert.doesNotMatch(p.log.join(''),/PRIVATE/);
  assert.deepEqual(p.calls,['query','query','query','query','state','state','state']);
 });
+test('a timed-out Flash read holds its slot until settlement, never entering on late replies',async()=>{
+ const p=probe(['open']);
+ const send=p.c.api.sendCommand;
+ let finish,expire;
+ p.c.api.sendCommand=()=>new Promise(resolve=>{finish=resolve;});
+ const original=global.setTimeout;
+ try{
+  global.setTimeout=fn=>{expire=fn;};
+  const first=p.run();
+  expire();
+  await first;
+ }finally{global.setTimeout=original;}
+ assert.equal(p.b.foxMessage,'查询超时');
+ p.c.api.sendCommand=send;
+ await p.run();
+ assert.equal(p.b.foxMessage,'等待上次查询返回');
+ finish({result:{value:'open'}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(p.calls,[]);
+ await p.run();
+ assert.deepEqual(p.calls,['query',['t',true,false]]);
+});
+test('losing priority while reading Flash cancels quietly',async()=>{
+ const p=probe([]);
+ p.c.api.sendCommand=async()=>{p.b.priority.owner={};return {result:{value:'open'}};};
+ await p.run();
+ assert.deepEqual(p.log,[]);
+ assert.deepEqual(p.calls,[]);
+});

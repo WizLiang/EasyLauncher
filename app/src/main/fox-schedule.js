@@ -39,23 +39,36 @@ async function checkFox(c,b,current,manual=false,now=Date.now,sleep=ms=>new Prom
  }
  const check=()=>{if(!valid())throw Error('九尾检查已停止');};
  const call=adapter(c,'fox',check);
- let timer,state;
- // Only time out a status read. Never race an entry, battle or retreat command.
- const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve('timeout'),6000);});
+ // A timeout cannot cancel Runtime.evaluate. Keep the read occupied until
+ // it settles, but never let a stale page hold up a replacement context.
+ const context=c.readyContexts.values().next().value;
+ async function read(action){
+  if(b.foxRead?.context===context&&b.foxRead.token===token)return 'pending';
+  const slot=b.foxRead={context,token};
+  const request=call(action).finally(()=>{if(b.foxRead===slot)b.foxRead=null;});
+  let timer;
+  const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve('timeout'),action==='query'?6000:2000);});
+  try{return await Promise.race([request,timeout]);}
+  finally{clearTimeout(timer);}
+ }
+ let state;
  try{
-  state=await Promise.race([call('query'),timeout]);
+  state=await read('query');
   // The bridge returns the pre-query WBModel state. Read back the model
   // without dispatching more status requests while the response arrives.
   for(let n=0;n<3&&state==='closed';n++){
    await sleep(600);
    if(!valid())return;
-   state=await Promise.race([call('state'),timeout]);
+   state=await read('state');
   }
- }finally{clearTimeout(timer);}
+ }catch(error){
+  if(active()&&(p.owner||p.pass)&&!valid())return;
+  throw error;
+ }
  if(!valid())return;
  const inside=typeof state==='string'&&/^inside:[1-9][0-9]*$/.test(state);
  if(state!=='open'&&!inside){
-  const reason=state==='timeout'?'查询超时':reasons.get(state)||'未识别九尾状态';
+  const reason=state==='pending'?'等待上次查询返回':state==='timeout'?'查询超时':reasons.get(state)||'未识别九尾状态';
   report(c,b,reason);
   if(manual)c.dailyQueue.add('九尾：'+reason+'，本次不进场','skipped');
   return;
