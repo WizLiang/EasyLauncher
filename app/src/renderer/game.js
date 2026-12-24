@@ -563,6 +563,16 @@
       if (tab) tab._reentryCard = null;
       renderLoginBars();
     };
+    ipcRenderer.on('role-load-notice', (_event, id, step) => {
+      const tab = tabs.find(item => guestIdFor(item) === id);
+      if (!tab || tab._revoked || tab._authenticated || tab._loadError) return;
+      const messages = {
+        loadSlow:'角色加载较慢，仍在检测。请检查网络，先别连续刷新。',
+        loadTimeout:'角色还没加载完成。网络恢复后可在原标签刷新一次，无需清除登录。',
+        timeout:'角色已加载，身份尚未确认。请查看官方登录提示。'
+      };
+      showReminder(id, messages[step]);
+    });
     ipcRenderer.on('reentry-offer', (_event, id, cardId) => {
       const tab = tabs.find(item => guestIdFor(item) === id);
       if (!tab) return;
@@ -830,7 +840,7 @@
 
       if (tabs[idx]._pendingConfirmation && !window.confirm(tabs[idx]._officialOnly ?
         '官方尚未确认角色，关闭后可从账号卡重新尝试。仍要关闭吗？' :
-        '角色尚未重新确认。现在关闭会清除此角色记住的登录状态，仍要关闭吗？')) return;
+        '角色尚未确认。关闭后可能需要重新登录。若加载卡住，建议先在原标签重试。仍要关闭吗？')) return;
       const tab = tabs[idx];
       clearActivityReminders(guestIdFor(tab));
       tab.recovery?.dispose();

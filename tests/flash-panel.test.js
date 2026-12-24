@@ -22,11 +22,12 @@ test('manual Flash panel isolates tabs, filters and ignores a late refresh after
  vm.runInNewContext(fs.readFileSync(require.resolve('../app/src/renderer/flash-panel'),'utf8'),{window,document});
  assert.equal(pending.length,0);
  const open=nodes.flashToggle.onclick();
- const snapshot={flashTabs:[{tab:1,monitor:'ready',transferRecovery:[],resourceAdapters:{
+ const snapshot={flashTabs:[{tab:1,monitor:'ready',gameLoading:[{event:'loadSlow'},{event:'loadTimeout'}],transferRecovery:[],resourceAdapters:{
   A:{status:'loaded'},B:{status:'unsupported',originalContinued:true}}},
   {tab:2,closed:true,monitor:'failed',transferRecovery:[],resourceAdapters:{C:{status:'failed',reason:'timeout'}}}]};
  pending.shift()(snapshot);
  await open;
+ assert.match(nodes.flashSummary.textContent,/等待角色加载 → 角色加载超时/);
  assert.match(nodes.flashRows.textContent,/已加载A/);
  nodes.flashProblems.checked=true;
  nodes.flashProblems.onchange();

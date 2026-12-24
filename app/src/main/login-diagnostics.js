@@ -45,7 +45,8 @@ const stepLabels = Object.freeze({
   loginPage:'主页面打开官方登录页', loginFrame:'加载了内嵌官方登录页',
   selectionPage:'加载了选区页', hallPage:'加载了游戏大厅', homePage:'返回游戏官网首页',
   qqMismatch:'账号不符', zoneMismatch:'区服不符', retry:'未确认就关闭，可重试',
-  rejected:'角色未通过验证', timeout:'确认超时', failed:'加载失败',
+  loadSlow:'仍在等待角色加载', loadTimeout:'未检测到角色加载完成',
+  rejected:'角色未通过验证', timeout:'角色已加载，身份确认超时', failed:'加载失败',
   ambiguous:'身份信息不一致', checkFailed:'登录检查失败', missingIdentity:'未确认登录身份'
 });
 function known(labels,key) {
