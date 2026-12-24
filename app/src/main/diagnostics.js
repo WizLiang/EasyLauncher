@@ -16,6 +16,8 @@ function diagnostics(){
     if(!['plugin','renderer','load','daily','trust','ui','loginPrepare','loginRejected','loginTimeout','loginCheck','loginCleanup'].includes(type))return;
     const event={type,code:['renderer','load'].includes(type)&&Number.isSafeInteger(code)?code:null};
     if(type==='daily'&&catalog.get(task))event.task=task;
+    if(type==='plugin'&&['beast','escort','trust','daily','idle','timed'].includes(task))event.phase=task;
+    if(type==='trust'&&['start','wait'].includes(task))event.phase=task;
     events.push(event);
     if(events.length>10)events.shift();
   }

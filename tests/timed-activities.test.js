@@ -174,3 +174,22 @@ test('capture ignores idle fairy timers but respects live events, quiz and stopp
  task.stopCount=1;
  assert.equal(a.busy(c,monday),true);
 });
+
+test('an entry reservation is not completion, confirmed zero attacks survives a restart',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'capture-status-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'state.json');
+ const c={fairyActivity:{stop(){}},hasAuthenticatedPlayer:()=>true,updateFairyActivity(){}};
+ const a=new Activities(file,()=>false);
+ a.bind(c,'one');
+ const b=a.bindings.get(c);
+ a.reserveCapture(b,false);
+ assert.match(a.state(c).captureStatus,/待确认/);
+ assert.equal(a.state(c).captureFinished,false);
+ a.finishCapture(b);
+ const restored=new Activities(file,()=>false);
+ restored.bind(c,'one');
+ assert.equal(restored.state(c).captureFinished,true);
+ restored.bind(c,'two');
+ assert.equal(restored.state(c).captureFinished,false);
+});

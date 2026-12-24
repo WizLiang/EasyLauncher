@@ -229,3 +229,23 @@ test('beast uses the movie offset, stage scale and Electron zoom on a 3:2 viewpo
  await assert.rejects(runner.run({...args,action:'auto',notify(){}}),/停止/);
  assert.deepEqual(clicks,['mouseDown','mouseUp'].map(type=>({type,x:350,y:138,button:'left',clickCount:1})));
 });
+
+test('background beast capture checks Flash without focus or pointer input',async t=>{
+ const {args,runner,movie}=mock(t);
+ movie.easyBossActivity=(_,action)=>action==='state'?'inside:42':'map0';
+ args.guest.sendInputEvent=()=>assert.fail('background mouse input');
+ const result=await runner.run({...args,action:'auto',backgroundFlash:true,focused:()=>false,notify(){}});
+ assert.match(result,/剩余攻击次数为 0/);
+});
+test('background auto fallback dispatches only the verified original movie control',async t=>{
+ const {args,runner,movie}=mock(t);
+ const sent=[];
+ args.guest.sendInputEvent=()=>assert.fail('background mouse input');
+ movie.easyBossActivity=(_,action)=>{
+  if(action==='controls')return 'flash-click-map1';
+  if(action.startsWith('press-')){sent.push(action);runner.cancel(args.guest);return 'sent';}
+  return 'inside:42';
+ };
+ await assert.rejects(runner.run({...args,action:'auto',backgroundFlash:true,focused:()=>false,notify(){}}),/停止/);
+ assert.deepEqual(sent,['press-map1-click:42']);
+});

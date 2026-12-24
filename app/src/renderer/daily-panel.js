@@ -31,7 +31,7 @@ window.EasyDailyPanel=(()=>{
      </div>
      <div class="task-scroll">
       <section class="queue-section">
-       <h4 class="task-heading">日常任务 <span class="queue-count"></span><small>点击「开始运行」按顺序执行</small></h4>
+       <h4 class="task-heading">日常任务 <span class="queue-count"></span><small>先检查已开启的限时活动，再按顺序执行日常</small></h4>
        <div class="queue-options">
      <label class="daily-trust-option" title="按角色记录本机完成进度，每天北京时间 05:00 重置。封印忍者跨配置共用当天进度。按奖励次数的组队副本会重新核对友情资格。全部跳过时仍按下方托管开关执行。"><input type="checkbox" class="daily-skip"> 跳过今日已完成的任务</label>
      <label class="daily-trust-option" title="普通运行即使全跳过也会进入托管，仅重试失败任务时除外。使用游戏内已配置的托管项目，当日首次托管可能消耗1张已有托管卡，不自动购买。"><input type="checkbox" class="daily-trust"> 完成后进入游戏托管</label>
@@ -53,7 +53,7 @@ window.EasyDailyPanel=(()=>{
      <div class="daily-feed" role="log" aria-live="polite" aria-label="运行动态"></div>
     </aside>
    </div>
-   <footer class="daily-footer">关闭面板不会停止日常。限时活动单独保存，不计入今日进度。请选中角色标签，保持游戏窗口可见且不最小化。</footer>
+   <footer class="daily-footer">关闭面板不会停止日常。限时活动单独保存，不计入今日进度。切换标签后活动继续在原角色运行，需停止时请点「停止」。</footer>
   </section>`;
   const query=s=>overlay.querySelector(s),list=query('.daily-list'),shelf=query('.daily-shelf');
   const shelfCards=query('.daily-shelf-cards'),error=query('.daily-error'),feed=query('.daily-feed');
@@ -93,7 +93,7 @@ window.EasyDailyPanel=(()=>{
    const running=state?.active||state?.queued;
    query('.daily-run').textContent=running?'正在运行':'▷ 开始运行';
    query('.daily-stop').textContent='停止';
-   query('.daily-run').disabled=!canEdit || !guestId || !!timed?.stopping || !items.some(item=>item.enabled);
+   query('.daily-run').disabled=!canEdit || !guestId || !!timed?.stopping || (!state?.hasTimed&&!items.some(item=>item.enabled));
    query('.daily-stop').disabled=pending || !!state?.stopping || (!running&&(!timed||timed.stopping));
    query('.daily-clear').disabled=pending || !state?.activity.length;
    let summary=state?.configurationId?state.summary:state?'请先进入角色':guestId?'正在读取队列…':'请先选择游戏标签页';
@@ -516,8 +516,8 @@ window.EasyDailyPanel=(()=>{
    query('.daily-run').hidden=true;
    query('.task-scroll').insertBefore(controls,query('.activity-view'));
    query('#dailyTitle').textContent='限时活动';
-   query('.daily-header p').textContent='自动日常已关闭。选中角色标签并保持游戏窗口可见且不最小化，仍会检查已开启的限时活动。';
-   query('.daily-footer').textContent='通灵兽自动抓捕仅在当前角色处于前台且空闲时运行。切换标签可停止。';
+   query('.daily-header p').textContent='自动日常已关闭。仍会在各角色标签检查已开启的限时活动。';
+   query('.daily-footer').textContent='切换标签不会停止活动，请用「停止」结束。';
   }
   const activity=window.mountTimedActivities(query('.activity-view'),invoke,guestId,
    query('.timed-shelf-cards'),query('.timed-overview'),revealActivity,

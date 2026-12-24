@@ -38,7 +38,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
    el('button',action,'进入九尾')
   ];
   if(k==='beast')return [
-   hint('先确认本组织的抓捕已开始。未开放或查不到预约时，自动检查不会打断其他任务。进场后按剩余次数开战，直读血量后撤退并领奖，尝试开启自动战斗和二倍速。'),
+   hint('切换标签后仍在原角色后台运行。需要鼠标时请切回前台。未开放或查不到预约时，自动检查不会打断其他任务。进场后按剩余次数开战，直读血量后撤退并领奖，尝试开启自动战斗和二倍速。'),
    toggle('beastCapture','自动抓捕组织通灵兽'),
    el('label',{},'进场编队',el('select',{name:'beastFormation'},...Array.from({length:9},(_,i)=>option(i,i?'编队 '+i:'当前编队')))),
    el('label',{},'撤退条件',el('select',{name:'beastRetreat'},option('damage','掉血即撤'),option('below447','低于满血同位数的 447 开头阈值'))),
@@ -70,7 +70,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
  }
  const status=el('p',{role:'status'},'正在读取角色设置…');
  const fields=el('fieldset',{disabled:''},
-  hint('拖动 ⠿ 或展开后点上移、下移。越靠上优先级越高。请保持角色标签可见。当前日常结束后暂停队列，可能退出托管、温泉和家园，离开温泉会失去加成。'),
+  hint('拖动 ⠿ 或展开后点上移、下移。越靠上优先级越高。切换标签不影响原角色的活动。当前日常结束后暂停队列，可能退出托管、温泉和家园，离开温泉会失去加成。'),
   ...keys.map(row),el('div',{class:'timed-save'},status,el('button',{type:'submit'},'保存限时设置')));
  const form=el('form',{},fields);
  root.textContent='';
@@ -98,7 +98,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   form.querySelector('[data-schedule]').hidden=!form.elements.beastCapture.checked;
   form.querySelector('[data-reservation]').hidden=!manual;
   form.querySelector('[data-policy]').textContent=(manual?'每周选 1–2 天，预约时间起至 23:00':'每天 18:00–23:00（北京时间）')+
-   '，角色在前台且空闲时每分钟检查。保存后生效，自动消耗剩余次数。';
+   '，角色空闲时每分钟检查，窗口可隐藏。保存后生效，自动消耗剩余次数。';
  }
  form.elements.beastCapture.onchange=showSchedule;
  for(const mode of form.querySelectorAll('[name=beastMode]'))mode.onchange=showSchedule;
@@ -215,9 +215,9 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   const time=manual?value.captureTime:'18:00';
   const [hour,minute]=time.split(':').map(Number);
   const label=manual&&week.length?week.map(d=>'周'+'日一二三四五六'[d]).join('、')+' '+time:'每天 18:00–23:00 检查';
-  const reserved=data.captureStatus==='今日已启动，不再自动重试';
+  const reserved=data.captureFinished;
   const start=next(week,hour,minute,23);
-  display('beast',label,start,value.beastCapture,data.captureStatus||'等待前台检查',reserved&&start<=now);
+  display('beast',label,start,value.beastCapture,data.captureStatus||'等待检查',reserved&&start<=now);
   const fox=next([4],20,10,21);
   display('fox','周四 20:10 进场 · 20:20 开战',fox,false,now<fox+600000?'开战前 '+countdown(fox+600000-now):'手动启动');
   upcoming.sort((a,b)=>Math.max(now,a.start)-Math.max(now,b.start)||order.indexOf(a.k)-order.indexOf(b.k));
@@ -246,7 +246,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
     value.captureDays=data.value.captureDays||[];
    }
    if(value.beastCapture&&!data.value.beastCapture&&
-      !window.confirm('保存后该角色会在活动开放时自动进场，用完剩余攻击次数。切换标签可停止，当天不会自动重试。确认开启？')){
+      !window.confirm('保存后该角色会在活动开放时自动进场，用完剩余攻击次数。切换标签不会停止。请用「停止」结束本轮。确认开启？')){
     inFlight=null;return;
    }
    dismissChoices();
@@ -287,7 +287,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
    const retreat=kind==='fox'&&form.elements.retreat.checked;
    const message=kind==='beast'?'活动开放时会进场并用完剩余攻击次数（最多两次），直读血量后撤退并领奖，尝试开启自动战斗和二倍速。':
     retreat?'九尾自动流程待实服验证。将尝试开启游戏自动战斗，战斗持续 3 秒后撤退一次。撤退算战败，可能影响奖励。游戏可能继续消耗次数，停止后请核对开关。':'本次仅进场，不会更改自动战斗或撤退。';
-   if(!window.confirm(message+'切换标签可停止。未保存的设置会丢失。确定继续？'))return;
+   if(!window.confirm(message+'切换标签不会停止，请用「停止」结束。未保存的设置会丢失。确定继续？'))return;
    const token=data.token;
    window.EasyDailyPanel.close();
    invoke('activity-round',id,{action,kind,token,retreat}).catch(e=>window.alert(e.message));

@@ -79,6 +79,25 @@ class Activities{
     };
     binding.priority=new ActivityPriority(controller,ui,live);
     binding.priority.foreground=environment.foreground||live;
+    const pass=require('./activity-pass');
+    binding.priority.hasTimed=()=>binding.value?.activityOrder.some(key=>pass.enabled(binding.value,key));
+    binding.priority.runPass=valid=>pass.runPass(controller,binding,()=>valid()&&this.bindings.get(controller)===binding);
+    binding.retryStoppedEscort=async valid=>{
+     const slot=escortWindow(Date.now());
+     const stop=this.roles[key]?.stops;
+     if(!slot.active||binding.escortStoppedUntil!==slot.end)return true;
+     const idle=()=>valid()&&live()&&this.roles[key]?.stops===stop&&stop?.escortUntil===slot.end&&
+      stop.day===beijingDate(Date.now())&&Date.now()<slot.end&&
+      (!this.roles[key].escortDay||stop.escortRunDay===this.roles[key].escortDay)&&
+      ![...this.bindings].some(([c,b])=>b.key===key&&(b.priority?.owner||c.escort?.active||c.escort?.stopCount));
+     if(!idle()||!ui.checkEscort)return false;
+     const state=await ui.checkEscort(idle);
+     if(!idle()||!/^(ongoing|empty|(?:free|coins):[1-3])$/.test(state))return false;
+     binding.recordEscort(null);
+     for(const b of this.bindings.values())if(b.key===key)delete b.escortStoppedUntil;
+     if(state==='empty')binding.exhaustedDay=controller.dailyQueue.day();
+     return true;
+    };
     binding.priority.allowDaily=environment.allowDaily;
     controller.fairyActivity.priority=binding.priority;
     if(this.roles[key]?.autoEscort===undefined){
@@ -197,6 +216,7 @@ class Activities{
      other.escortStoppedUntil=owner.slot;
      other.escortStatus='已手动停止，本时段不再自动押镖';
     }
+    if(owner.escortStarted)owner.unconfirmed=true;
     if(owner.escortStarted)await controller.escort.stop('已手动停止自动押镖，请核对已接任务');
     break;
    case '仙界':
@@ -214,6 +234,15 @@ class Activities{
     break;
    }
   });
+ }
+ captureFinished(binding){
+  return this.roles?.[binding.key]?.captureFinished===beijingDate(Date.now());
+ }
+ finishCapture(binding){
+  const key=binding.key,day=beijingDate(Date.now());
+  if(this.roles[key]?.captureDate!==day||![...this.bindings.values()].includes(binding))return;
+  const next={...this.roles,[key]:{...this.roles[key],captureFinished:day}};
+  atomicWrite(this.file,JSON.stringify(next));this.roles=next;
  }
  canCapture(binding,now){
   return binding.captureStopped!==beijingDate(now)&&due(binding.value,now)&&this.roles?.[binding.key]?.captureDate!==beijingDate(now);
@@ -287,9 +316,10 @@ class Activities{
   }
   const escort=escortState(controller.dailyQueue,binding,now);
   escort.canRestart=stopped() && !escort.finished;
-  const captureStatus=binding.captureStopped===beijingDate(now)?'已手动停止，今天不再自动抓捕':
-   this.roles[key]?.captureDate===beijingDate(now)?'今日已启动，不再自动重试':binding.captureStatus;
-  return {token:binding.token,value,control:controller.dailyQueue?.controlState?.(),windows,escort,captureStatus,gvg:binding.gvg?.message||'自动进场未开启'};
+  const captureFinished=this.captureFinished(binding);
+  const captureStatus=captureFinished?'今日通灵兽攻击次数已用完':binding.captureStopped===beijingDate(now)?'已手动停止，可点「检查并抓捕」核对剩余次数':
+   this.roles[key]?.captureDate===beijingDate(now)?'今日已启动，结果待确认，不自动重试':binding.captureStatus;
+  return {token:binding.token,value,control:controller.dailyQueue?.controlState?.(),windows,escort,captureStatus,captureFinished,gvg:binding.gvg?.message||'自动进场未开启'};
  }
 }
 module.exports={Activities,validate};

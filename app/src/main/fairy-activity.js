@@ -104,6 +104,17 @@ class FairyActivity {
     this.timer = this.clock.setTimeout(() => { this.timer = null; this.tick(); }, Math.max(0, delay));
   }
   async tick() {
+    this.answered=false;
+    const check=this.checking={};
+    try { return await this.checkActivity(); }
+    finally {
+      if(this.checking===check){
+        this.checking=null;
+        this.checkCount=(this.checkCount||0)+1;
+      }
+    }
+  }
+  async checkActivity() {
     if (!this.active) return;
     const epoch = this.epoch, now = this.clock.now(), window = activityWindow(now);
     if (this.allowed && !this.allowed(window.kind)) {
@@ -186,6 +197,7 @@ class FairyActivity {
       const state = result.state;
       if (!validState(state)) return this.retry(window);
       this.failures = 0;
+      this.answered=true;
       this.lastPhase = state.phase;
       progress.mayAutoEnter=state.player===1&&state.auto&&(state.phase===1||state.phase===2);
       if (state.phase === 1 && progress.mayAutoEnter) progress.autoArmed = true;
@@ -249,6 +261,7 @@ class FairyActivity {
     this.progressFor(window.key).mayAutoEnter=false;
     this.log('仙界自动参加：' + (window.kind === 'arena' ? '仙界竞技场，' : '仙界战场，') + reason);
     if(!entered)this.priority?.finish('仙界','idle');
+    this.answered=true;
     this.completed.add(window.key); this.request = null; this.nextAction = 'query'; this.lastPhase = 0;
     this.schedule(activityWindow(window.end).start - this.clock.now() + 1500);
   }

@@ -48,7 +48,7 @@ class Gvg {
     this.clock.clearTimeout(this.timer);
   }
   schedule(ms) {
-    if(!this.stopped)this.timer=this.clock.setTimeout(()=>this.tick(),ms);
+    if(!this.stopped)this.timer=this.clock.setTimeout(()=>{this.timer=null;return this.tick();},ms);
   }
   finish(entry,reason) {
     this.attempt=null;
@@ -66,6 +66,17 @@ class Gvg {
     this.message=entry.message;
   }
   async tick() {
+    this.answered=false;
+    const check=this.checking={};
+    try { return await this.checkActivity(); }
+    finally {
+      if(this.checking===check){
+        this.checking=null;
+        this.checkCount=(this.checkCount||0)+1;
+      }
+    }
+  }
+  async checkActivity() {
     const c=this.controller, w=windowAt(this.clock.now(),this.mode);
     if(this.stopped)return;
     if(!w.active || !c.hasAuthenticatedPlayer() || c.readyContexts.size!==1) {
@@ -151,6 +162,7 @@ class Gvg {
         this.message=result==='busy'?'角色忙碌，暂停进入':result==='loading'?'等待忍战模块加载':'未确认忍战状态，稍后重试';
         return;
       }
+      this.answered=true;
       const [,round,war,cross]=ready;
       if(this.lateEntry?.round!==round)this.lateEntry=null;
       // A delayed entry for either battlefield must not race the other one.
@@ -160,7 +172,7 @@ class Gvg {
         return;
       }
       const order=this.priority?.order||['autoCross','autoWar'];
-      const candidates=order.filter(k=>(k==='autoCross'&&w.mode!=='war'&&cross==='1')||
+      const candidates=order.filter(k=>!this.priority?.pass||this.priority.pass.key===k).filter(k=>(k==='autoCross'&&w.mode!=='war'&&cross==='1')||
         (k==='autoWar'&&w.mode!=='cross'&&war==='1'));
       // A manual skip only covers the selected event. Never retry an ambiguous
       // dispatch or a confirmed admission through the other battlefield.

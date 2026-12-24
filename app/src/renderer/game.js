@@ -119,7 +119,8 @@
       const toast=document.createElement('button');
       toast.className='activity-toast';
       toast.dataset.guest=String(id);
-      toast.textContent=message+(running?' · 点击停止':' · 点击关闭');
+      const source=tabs.find(t=>guestIdFor(t)===id);
+      toast.textContent=(source&&tabs.length>1?source.name+' · ':'')+message+(running?' · 点击停止':' · 点击关闭');
       function dismiss(){
         clearTimeout(timer);
         if(roundToasts.get(id)===dismiss)roundToasts.delete(id);
