@@ -1,6 +1,7 @@
 'use strict';
 const {randomBytes} = require('crypto');
 
+const {supportWindow,cheer}=require('./war-support');
 const MAX_RETRIES=3;
 const RETRY_MS=20000;
 const CONFIRM_MS=10000;
@@ -55,10 +56,22 @@ class Gvg {
     this.lateEntry=null;
     this.priority?.finish('忍战',reason==='inside'?'entered':reason==='full'?'idle':'unknown');
     const label=(entry.kind==='cross'?'跨服忍战':'忍界大战')+'第 '+entry.round+' 轮';
+    if(reason==='full'&&entry.kind==='war'){
+      if(this.fullAction==='retry'){
+        // Capacity is confirmed, so this is not an ambiguous admission.
+        entry.count=0;
+        this.message=label+'人满，约 20 秒后重新检查空位';
+        return;
+      }
+      if(this.fullAction==='inspire'&&(entry.support=supportWindow(entry.at))){
+        this.message=entry.message=label+'人满，等待开战后助威';
+        return;
+      }
+    }
     if(reason==='inside') {
       entry.message=label+'已进入';
     } else {
-      entry.message=label+(reason==='full'?'人满，退出本轮自动进场，请手动鼓舞。目前鼓舞未开发。':
+      entry.message=label+(reason==='full'?'人满，退出本轮自动进场，请手动鼓舞。':
         '进场失败，重试 '+MAX_RETRIES+' 次后仍未确认进场，已停止本轮尝试。请手动检查战场。');
       this.controller.log?.(entry.message);
       this.notify?.({message:entry.message});
@@ -140,6 +153,12 @@ class Gvg {
       if(result==='inside:cross'||result==='inside:war') {
         this.priority?.finish('忍战','entered');
         const kind=result.slice(7);
+        for(const item of this.history.values()){
+          if(item.kind===kind&&item.support&&!item.supportStarted){
+            delete item.support;
+            item.message='战场已打开，本轮不再助威';
+          }
+        }
         const late=this.lateEntry;
         if(late?.kind===kind && late.contextId===contextId && !late.message &&
            this.history.get(kind+':'+late.round)===late)return this.finish(late,'inside');
@@ -167,6 +186,17 @@ class Gvg {
       const chosen=candidates.find(k=>!this.history.get((k==='autoCross'?'cross:':'war:')+round)?.stopped)||candidates[0];
       const kind=chosen==='autoCross'?'cross':chosen==='autoWar'?'war':null;
       const key=kind+':'+round;
+      const full=this.history.get('war:'+round);
+      if((!kind||kind==='war')&&w.mode!=='cross'&&full?.support&&!full.supportStarted&&
+          full.contextId===contextId&&this.fullAction==='inspire'&&this.clock.now()>=full.support.opens){
+        if(this.clock.now()<full.support.end){
+          await cheer(this,full,valid);
+          delay=3000;
+          return;
+        }
+        full.message='本轮助威时间已过';
+        delete full.support;
+      }
       if(!kind){this.priority?.finish('忍战','idle');this.message='当前不可进入';return;}
       const entry=this.history.get(key) || {kind,round,day:w.day,count:0};
       if(entry.message){this.priority?.finish('忍战','idle');this.message=entry.message;return;}

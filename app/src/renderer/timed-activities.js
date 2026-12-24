@@ -28,7 +28,12 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   ];
   if(wars.includes(k))return [
    toggle(k,'有资格时自动进场 · 实验性'),
-   hint('普通忍战周三、周六 19:30–23:00 检查，跨服忍战每天 19:00–23:00 检查，可能打开组织页面。两项均可进场时按列表顺序选择。请自行报名和战斗。识别人满就停止本轮，请手动鼓舞（自动鼓舞待开发）。未确认进场最多重试 3 次。'),
+   hint('普通忍战周三、周六 19:30–23:00 检查，跨服忍战每天 19:00–23:00 检查，可能打开组织页面。两项均可进场时按列表顺序选择。请自行报名和战斗。跨服忍战人满后停止本轮。未确认进场最多重试 3 次。'),
+   ...(k==='autoWar'?[
+    el('label',{},'人满后',el('select',{name:'warFull'},option('stop','停止本轮'),
+     option('retry','约每 20 秒重试进场'),option('inspire','开战后加油助威'))),
+    hint('助威待实服验证。仅在明确人满后尝试，每轮最多确认一次默认祝福。请自行核对结果并返回木叶。')
+   ]:[]),
    el('small',{'data-gvg':''})
   ];
   const action={type:'button',class:'activity-auto','data-kind':k,'data-round':'auto'};
@@ -234,6 +239,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
   if(save){
    value.activityOrder=order.slice();
    value.escortFormation=Number(form.elements.escortFormation.value);
+   value.warFull=form.elements.warFull.value;
    value.escortAfterFree=form.elements.escortAfterFree.value;
    value.beastFormation=Number(form.elements.beastFormation.value);
    value.beastRetreat=form.elements.beastRetreat.value;
@@ -264,6 +270,7 @@ window.mountTimedActivities=function(root,invoke,id,shelf,overview,reveal,onCont
     restartEscort=false;
     arrange(next.value.activityOrder||keys);
     form.elements.escortFormation.value=String(next.value.escortFormation||0);
+    form.elements.warFull.value=next.value.warFull||'stop';
     form.elements.escortAfterFree.value=next.value.escortAfterFree||'stop';
     form.elements.beastFormation.value=String(next.value.beastFormation||0);
     form.elements.beastRetreat.value=next.value.beastRetreat||'damage';

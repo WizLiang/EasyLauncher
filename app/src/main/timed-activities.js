@@ -22,6 +22,8 @@ function validate(value){
   if(value[key]!==undefined && typeof value[key]!=='boolean')throw Error('忍战开关无效');
   result[key]=value[key]===true;
  }
+ if(value.warFull!==undefined&&!['stop','retry','inspire'].includes(value.warFull))throw Error('忍战人满策略无效');
+ result.warFull=value.warFull??'stop';
  return {...result,activityOrder:[...order],...schedule(value),...escortSettings(value)};
 }
 class Activities{
@@ -131,7 +133,11 @@ class Activities{
      binding.gvg.skipRound(key,windowAt(now).day,Array.isArray(stops.pendingRounds)&&stops.pendingRounds.includes(key));
    }
   }
-  if(binding.gvg)binding.gvg.priority=binding.priority;
+  if(binding.gvg){
+   binding.gvg.priority=binding.priority;
+   binding.gvg.fullAction=value.warFull;
+   binding.gvg.reserveSupport=entry=>this.reserveSupport(binding.key,entry);
+  }
   watchEscort(controller,binding,()=>this.bindings.get(controller)===binding);
   if(!value.autoEscort)binding.escortStatus='';
   binding.captureStatus='';
@@ -214,6 +220,17 @@ class Activities{
     break;
    }
   });
+ }
+ // Persist before clicking confirm. A lost reply must not send the blessing twice.
+ reserveSupport(key,entry){
+  const role=this.roles[key],day=windowAt(Date.now()).day;
+  if(!role?.autoWar||role.warFull!=='inspire'||entry.day!==day)return false;
+  const rounds=role.inspired?.day===day?role.inspired.rounds:[];
+  if(!Array.isArray(rounds)||rounds.includes(entry.round))return false;
+  const next={...this.roles,[key]:{...role,inspired:{day,rounds:[...rounds,entry.round]}}};
+  atomicWrite(this.file,JSON.stringify(next));
+  this.roles=next;
+  return true;
  }
  canCapture(binding,now){
   return binding.captureStopped!==beijingDate(now)&&due(binding.value,now)&&this.roles?.[binding.key]?.captureDate!==beijingDate(now);

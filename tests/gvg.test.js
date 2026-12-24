@@ -16,7 +16,11 @@ function fixture(mode='both',history) {
   async function step(...replies) {
     now+=delay;
     const expected=events.length+replies.length;
-    const movie={easyGvg(action,id,kind){
+    const movie={easyWarScreen(action){
+      events.push({action,now});
+      const result=replies.shift();
+      return typeof result==='function'?result():result;
+    },easyGvg(action,id,kind){
       events.push({action,id,kind,now});
       const result=replies.shift();
       return typeof result==='function'?result():result;
@@ -27,7 +31,7 @@ function fixture(mode='both',history) {
     assert.equal(events.length,expected);
     assert.equal(replies.length,0);
   }
-  return {events,c,g,step,logs,toasts};
+  return {events,c,g,step,logs,toasts,advance:ms=>{now+=ms;}};
 }
 test('Beijing 19:30–23:00 only, legacy reminder settings never enable auto-entry',()=>{
   assert.equal(windowAt(start-1).active,false);
@@ -112,7 +116,7 @@ test('full tip stops the round, logs and notifies once, even after rebinding',as
     await step('ready:1:11');
     assert.equal(logs.length,1);
     assert.deepEqual(toasts,logs);
-    assert.match(logs[0],/人满.*请手动鼓舞.*目前鼓舞未开发/);
+    assert.match(logs[0],/人满.*请手动鼓舞/);
     const rebound=fixture(kind,history);
     await rebound.step('pending');
     await rebound.step('ready:1:11');
@@ -378,4 +382,107 @@ test('stopping an in-flight admission never mistakes the pre-entry village for a
   assert.deepEqual(actions,[]);
   g.stop();
  }
+});
+
+test('ordinary full retries keep the cooldown and leave ambiguous entry limits intact',async()=>{
+  const {g,step,events}=fixture('war');
+  g.fullAction='retry';
+  for(let n=0;n<5;n++){
+    await step('pending');
+    await step('ready:1:10','full');
+  }
+  await step('pending');
+  await step('ready:1:10','inside:war');
+  await step('pending');
+  await step('ready:1:10');
+  const entries=events.filter(e=>e.action==='enter');
+  assert.equal(entries.length,6);
+  assert.ok(entries.slice(1).every((e,i)=>e.now-entries[i].now>=20000));
+});
+
+async function supportFixture(){
+  const f=fixture('war');
+  f.g.fullAction='inspire';
+  await f.step('pending');
+  await f.step('ready:1:10','sent');
+  await f.step('full');
+  const owner={ready:true,slot:'war:1'};
+  f.g.priority={claim(){f.claimed=true;return true;},owner,live:()=>true,sleep:async()=>{},
+    finish(label,outcome){f.outcome=outcome;}};
+  f.g.reserveSupport=()=>{f.reserved=true;return true;};
+  return f;
+}
+
+test('capacity releases the queue until combat, then sends the default blessing once',async()=>{
+  const f=await supportFixture();
+  await f.step('pending');
+  await f.step('ready:1:10');
+  assert.equal(f.claimed,undefined);
+  f.advance(600000);
+  await f.step('pending');
+  let reservedAtClick;
+  await f.step('ready:1:00','opening','clicked','wait','clicked','default',()=>{
+    reservedAtClick=f.reserved;return 'clicked';
+  });
+  assert.equal(reservedAtClick,true);
+  assert.equal(f.outcome,'entered');
+  await f.step('pending');
+  await f.step('ready:1:10');
+  assert.deepEqual(f.events.slice(-8,-2).map(e=>e.action),['page','open','drum','drum','check','send']);
+});
+test('no cheer on admission, manual stop, blocked UI, edited input or failed reservation',async()=>{
+  for(const reason of ['inside','stop','blocked','edited','duplicate','context']){
+    const f=await supportFixture();
+    f.advance(600000);
+    if(reason==='inside')await f.step('inside:war');
+    if(reason==='stop')f.g.skipRound('war:1');
+    if(reason==='duplicate')f.g.reserveSupport=()=>false;
+    if(reason==='context')f.c.readyContexts=new Set([8]);
+    await f.step('pending');
+    const replies={blocked:['blocked'],edited:['ready','clicked','clicked','blocked'],
+      duplicate:['opening','clicked','clicked','default']};
+    await f.step('ready:1:10',...replies[reason]||[]);
+    assert.equal(f.events.some(e=>e.action==='send'),false);
+    assert.equal(f.reserved,undefined);
+  }
+});
+test('stopping after opening support prevents all further actions',async()=>{
+  const f=await supportFixture();
+  f.advance(600000);
+  await f.step('pending');
+  await f.step('ready:1:10',()=>{f.g.skipRound('war:1');return 'opening';});
+  assert.equal(f.g.history.get('war:1').stopped,true);
+  assert.equal(f.reserved,undefined);
+});
+test('each preparation window opens ten minutes after the scheduled start',()=>{
+  const {supportWindow}=require('../app/src/main/war-support');
+  for(let i=0;i<3;i++){
+    const at=start+i*45*60000;
+    assert.deepEqual(supportWindow(at+500000),{opens:at+600000,end:at+2700000});
+  }
+  assert.equal(supportWindow(start-1),null);
+  assert.equal(supportWindow(start+3*2700000),null);
+});
+test('support is opt-in and its role/round reservation survives restart',t=>{
+  const fs=require('fs'),path=require('path');
+  const dir=fs.mkdtempSync(path.join(require('os').tmpdir(),'war-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const file=path.join(dir,'roles.json');
+  const a=new Activities(file,()=>false),old=a.read('one');
+  assert.equal(old.warFull,'stop');
+  assert.throws(()=>validate({...old,warFull:'bad'}),/人满/);
+  a.roles.one=a.roles.two=validate({...old,autoWar:true,warFull:'inspire'});
+  const entry={day:windowAt(Date.now()).day,round:'1'};
+  assert.equal(a.reserveSupport('one',entry),true);
+  const b=new Activities(file,()=>false);
+  assert.equal(b.read('one').warFull,'inspire');
+  assert.equal(b.reserveSupport('one',entry),false);
+  assert.equal(b.reserveSupport('two',entry),true);
+  assert.equal(b.reserveSupport('one',{...entry,round:'2'}),true);
+});
+test('war Flash adapter matches its source and exposes the fixed callback',()=>{
+  const source=require('fs').readFileSync(require.resolve('../scripts/war/EasyWar.hx'));
+  const adapter=require('../app/src/main/war-adapter.json');
+  assert.equal(require('crypto').createHash('sha256').update(source).digest('hex'),adapter.source);
+  assert.ok(Buffer.from(adapter.abc,'base64').includes('easyWarScreen'));
 });
