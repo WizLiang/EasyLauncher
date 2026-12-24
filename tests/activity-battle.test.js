@@ -33,8 +33,19 @@ function simulation({kind='beast',left=2,freeze,change,stop,modify,mutate,delaye
    else if(view==='confirm')view='reward';
    else if(view==='reward'){view='map'+(--left);pending=delayed;}
   }};
- return {clicks,receipts,run:overrides=>autoBattle({...api,...overrides})};
+ return {clicks,receipts,advance:()=>api.click(),run:overrides=>autoBattle({...api,...overrides})};
 }
+test('background beast completes retreat, confirmation and reward via Flash only',async()=>{
+ const f=simulation({left:1,modify:({view})=>({view,flash:'click'})});
+ const sent=[];
+ await f.run({click:assert.fail,pressControl:async(view,event)=>{
+  assert.equal(event,'click');
+  sent.push(view);
+  f.advance();
+  return 'sent';
+ }});
+ assert.deepEqual(sent,['map1','fight','confirm','reward']);
+});
 test('Flash portrait dispatch never falls through to a mouse click or repeats on ambiguous result',async()=>{
  for(const result of ['sent','unknown']){
   const f=simulation({left:1,modify:p=>({...p,direct:'mouseDown'})});

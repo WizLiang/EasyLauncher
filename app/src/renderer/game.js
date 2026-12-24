@@ -549,8 +549,7 @@
       if (existing) {
         switchTab(existing.id);
         if (existing._loadError && existing._webview) {
-          watchGameLoad(existing);
-          existing._webview.reload();
+          existing.recovery?.refresh();
         }
       } else {
         const next = addTab(accountTabName(card), card, { reentryGuest });
@@ -762,8 +761,10 @@
             tab._refreshPending=true;
             const started=tab._loadSerial;
             ipcRenderer.invoke('refresh-game',guestIdFor(tab)).then(result=>{
-              if(!tabs.includes(tab)||tab._webview!==webview||tab._loadSerial!==started)return;
+              if(!tabs.includes(tab)||tab._webview!==webview||tab._revoked)return;
+              if(result!=='loading'&&tab._loadSerial!==started)return;
               if(result==='frame'||result==='outer')watchGameLoad(tab);
+              else if(result==='loading')showReminder(guestIdFor(tab),'刚刚已刷新，请等待角色加载。若进度不动，距上次刷新 10 秒后可重试。');
               else if(result==='uncertain')tab.recovery.notice('未确认内页已刷新。请检查游戏画面，必要时再试。');
               else if(result==='cancel')tab.recovery.notice('页面已变化，请重新选择标签后再试。');
             }).catch(()=>{
