@@ -39,10 +39,12 @@ function monitor(b,state,now){
   else if(state.windows[key]?.stopped||/手动停止/.test(reason))code='stopped';
   else if(/待确认|待核对/.test(reason))code='uncertain';
   else if(/异常|失败/.test(reason))code='skipped';
-  if(key==='fox')code=b.foxRecord?.(now)||code;
+  if(key==='fox')code=b.foxRecord?.(now)||(start<=now?'ready':'waiting');
   if(mode==='off')code='off';
   if(p?.owner?.key===key)code=p.owner.manualStop?'stopped':'running';
-  statuses[id]={mode,code,label:labels[code],start,reason:reason||''};
+  const checking=key==='fox'&&mode==='timed'&&code==='ready';
+  const label=checking?(reason||'等待首次检查'):labels[code];
+  statuses[id]={mode,code,label,start,reason:reason||''};
   if(mode!=='timed')continue;
   timedCount++;
   if(start!=null&&['waiting','ready'].includes(code)&&(!next||Math.max(start,now)<Math.max(next.start,now)))next={key,start};

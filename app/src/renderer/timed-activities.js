@@ -280,8 +280,13 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
   restartButton.hidden=!data.escort.canRestart||modes.autoEscort!=='timed'||dirty.size>0;
   const next=data.next;
   overview.classList.toggle('listening',data.timedCount>0);
-  overview.textContent=data.timedCount?'定时监听 '+data.timedCount+' 项'+
-   (next?' · '+(next.start>Date.now()?'下次 '+clock(next.start):'检测中')+' '+events[next.key]:''):'未开启定时监听';
+  let preview='';
+  if(next){
+   if(next.start>Date.now())preview='下次 '+clock(next.start)+' '+events[next.key];
+   else if(next.key==='fox')preview=events.fox+' · '+data.statuses.fox.label;
+   else preview='检测中 '+events[next.key];
+  }
+  overview.textContent=data.timedCount?'定时监听 '+data.timedCount+' 项'+(preview?' · '+preview:''):'未开启定时监听';
   overview.title=data.lastTriggered?'最近触发 '+clock(data.lastTriggered.at)+' '+events[data.lastTriggered.key]:'';
  }
  async function sync(save,restart=false){

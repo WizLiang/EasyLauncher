@@ -133,3 +133,63 @@ test('fox uses the two battle controls once, three seconds from confirmed combat
   }});
  assert.deepEqual(seen,[['fight','click'],['confirm','click']]);
 });
+
+function probe(replies){
+ const {c,b,calls}=setup('timed');
+ const log=[];
+ c.log=message=>log.push(message);
+ c.api.sendCommand=async(_,params)=>{
+  const action=/"fox","(query|state)"\)$/.exec(params.expression)?.[1];
+  assert.ok(action);
+  calls.push(action);
+  return {result:{value:replies.shift()}};
+ };
+ const run=(time='20:15',sleep=async()=>{})=>checkFox(c,b,()=>true,false,()=>at(time),sleep);
+ return {c,b,calls,run,log};
+}
+test('delayed open reads the same Flash model without repeating the request',async()=>{
+ const p=probe(['closed','closed','open']);
+ await p.run();
+ assert.deepEqual(p.calls,['query','state','state',['t',true,false]]);
+});
+test('manual map entry while waiting is handed to the existing battle flow, but never before 20:15',async()=>{
+ const p=probe(['inside:42','closed','inside:42']);
+ await p.run('20:14');
+ assert.deepEqual(p.calls,['query']);
+ assert.match(p.b.foxMessage,/已在九尾地图/);
+ await p.run();
+ assert.deepEqual(p.calls,['query','query','state',['t',true,false]]);
+});
+test('late status cannot start an activity after a role change, stop or window end',async()=>{
+ for(const why of ['role','stop','end']){
+  const p=probe(['closed','open']);
+  let time=at('20:34');
+  await checkFox(p.c,p.b,()=>true,false,()=>time,async()=>{
+   if(why==='role')p.b.token='new';
+   if(why==='stop')p.b.foxRecord=()=> 'stopped';
+   if(why==='end')time=at('20:35');
+  });
+  assert.deepEqual(p.calls,['query']);
+ }
+});
+test('the panel distinguishes not ready, no bridge, unknown and closed without raw Flash text',async()=>{
+ const p=probe(['missing','missing','PRIVATE','closed','closed','closed','closed']);
+ const status=()=>require('../app/src/main/activity-status').monitor(p.b,
+  {escort:{},windows:{arena:{},battlefield:{}}},at('20:15')).statuses.fox;
+ assert.equal(status().label,'等待首次检查');
+ p.b.priority.live=()=>false;
+ await p.run();
+ assert.equal(status().label,'等待角色就绪');
+ assert.deepEqual(p.calls,[]);
+ p.b.priority.live=()=>true;
+ await p.run();
+ await p.run();
+ assert.match(status().label,/未找到九尾/);
+ assert.equal(p.log.length,2);
+ await p.run();
+ assert.equal(status().label,'未识别九尾状态');
+ await p.run();
+ assert.equal(status().label,'尚未确认开放');
+ assert.doesNotMatch(p.log.join(''),/PRIVATE/);
+ assert.deepEqual(p.calls,['query','query','query','query','state','state','state']);
+});
