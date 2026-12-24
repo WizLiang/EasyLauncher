@@ -477,3 +477,27 @@ test('one direct 1.4.1 upgrade distinguishes a pending role, missing login and m
  assert.match(missing.originalLoginReason,/原版账号库中未匹配/);
  assert.ok(stored.originalLoginReason);
 });
+
+test('card hints use only the individual reason, with a neutral fallback and no HTML injection',()=>{
+ const render=card=>groupHtml(groups,[{...cards[0],...card}],new Map());
+ const title=html=>html.match(/class="credential-status" title="([^"]*)"/)[1];
+ const plain=render({});
+ assert.match(plain,/需扫码登录/);
+ assert.match(title(plain),/其他登录方式/);
+ assert.doesNotMatch(title(plain),/过期|删除|未匹配/);
+ for(const code of ['localNoRecord','localOtherZone','localInactive']){
+  const reason=require('../app/src/main/login-diagnostics').localStatusLabel(code);
+  assert.ok(title(render({originalLoginReason:reason})).includes(reason));
+ }
+ const reason='区服未匹配"><b>test</b>';
+ const list=groupHtml(groups,[{...cards[0],originalLoginReason:reason},
+  {...cards[1],canVerifyLegacy:true,originalLoginReason:'旧记录身份无法确认'}],new Map());
+ const hints=[...list.matchAll(/class="credential-status" title="([^"]*)"/g)].map(m=>m[1]);
+ assert.equal(hints.filter(h=>h.includes('旧记录身份无法确认')).length,1);
+ assert.equal(hints.filter(h=>h.includes('区服未匹配&quot;&gt;&lt;b&gt;')).length,1);
+ assert.doesNotMatch(list,/<b>test/);
+ for(const state of [{deviceRemembered:true},{loginNeedsReview:true},{canVerifyLegacy:true,canContinueLocal:true}]){
+  const html=render({...state,originalLoginReason:reason});
+  assert.doesNotMatch(html,/需扫码登录|区服未匹配/);
+ }
+});
