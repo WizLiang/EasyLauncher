@@ -1,8 +1,8 @@
 'use strict';
 (function () {
   const escape = value => String(value || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const labels = { local:'点「验证并进入」尝试续用原设备上的本角色登录。最终以官方验证为准。', stored:'旧记录仍在本机加密库中，未找到可直接使用的区服会话。请通过官方页面登录。', legacy:'已找到旧版记录，是否需要扫码由官方页面决定。', review:'官方页面尚未确认角色。请在原标签继续登录，加载失败可重试。', saved:'再次进入会打开这个区服原有的浏览器会话，是否需要登录由官方页面决定', missing:'此角色没有可直接使用的本机登录记录，请在官方页面登录。' };
-  const statusNames = { local:'本机待续登', stored:'旧记录保留', legacy:'旧版待验证', review:'登录待确认', saved:'已记住此设备', missing:'官方登录' };
+  const labels = { local:'点「验证并进入」尝试续用原设备上的本角色登录。最终以官方验证为准。', stored:'旧记录仍在本机加密库中，未找到可直接使用的区服会话。请通过官方页面登录。', legacy:'已找到旧版记录，是否需要扫码由官方页面决定。', review:'官方页面尚未确认角色。请在原标签继续登录，加载失败可重试。', saved:'再次进入会打开这个区服原有的浏览器会话，是否需要登录由官方页面决定', missing:'此角色没有可直接使用的本机登录记录。请在官方页面扫码，也可选择页面提供的其他登录方式。' };
+  const statusNames = { local:'本机待续登', stored:'旧记录保留', legacy:'旧版待验证', review:'登录待确认', saved:'已记住此设备', missing:'需扫码登录' };
   const qq = value => String(value || '').replace(/^o?0*(?=\d+$)/i,'');
   function findTab(tabs, account) {
     return tabs.find(tab => {
@@ -46,6 +46,8 @@
         current && !resume ? 'disabled' : 'data-open-id="' + key + '" data-open-zone="' + zone + '"';
       const power = zone && window.EasyWeeklyPower.label(a.weeklyPower);
       const status = a.loginNeedsReview ? 'review' : a.deviceRemembered ? 'saved' : a.canVerifyLegacy ? (a.canContinueLocal ? 'local' : 'legacy') : a.originalLoginStored ? 'stored' : 'missing';
+      const reason = ['stored','legacy','missing'].includes(status) && a.originalLoginReason;
+      const hint = reason ? reason + '。' + labels[status] : labels[status];
       const title = a.zoneName || (a.zoneId ? a.zoneId + '区' : '未绑定区服');
       return '<div class="account-sidebar-item" draggable="true" data-account-id="' + key + '">' +
         '<div class="account-card-heading"><span class="account-sidebar-win-name" title="' + escape(title) + '">' + escape(title) + '</span>' +
@@ -55,10 +57,10 @@
         '<span class="account-drag-handle" title="拖动卡片排序" aria-label="拖动卡片排序">⠿</span></div>' +
         (a.windowName ? '<div class="account-card-alias" title="' + escape(a.windowName) + '">' + escape(a.windowName) + '</div>' : '') +
         '<div class="account-card-details"><span class="account-sidebar-qq">QQ ' + escape(a.qq) + '</span>' +
-        '<span class="credential-status" title="' + escape(labels[status] || labels.missing) + '"><span class="credential-dot ' + escape(status) + '" aria-hidden="true"></span>' + escape(statusNames[status] || statusNames.missing) + '</span></div>' +
+        '<span class="credential-status" title="' + escape(hint) + '" tabindex="0" role="note" aria-label="' + escape(statusNames[status] + '。' + hint) + '"><span class="credential-dot ' + escape(status) + '" aria-hidden="true"></span>' + escape(statusNames[status] || statusNames.missing) + '</span></div>' +
         (a.lastLoginAt ? '<div class="account-card-alias">最近登录 ' + escape(new Date(a.lastLoginAt).toLocaleString('zh-CN')) + '</div>' : '') +
         ((status==='legacy'||status==='missing') ? '<div class="account-login-hint">' + labels[status] + '</div>' : '') +
-        (['stored','legacy','missing'].includes(status) && a.originalLoginReason ? '<div class="account-login-hint">' + escape(a.originalLoginReason) + '</div>' : '') +
+        (reason ? '<div class="account-login-hint">' + escape(reason) + '</div>' : '') +
         (a.loginNeedsReview ? '<div class="account-card-alias">请先在原标签完成官方登录。关闭原标签后可重新进入，无需先手动清理。</div>' : '') +
         (power ? '<button class="weekly-power" title="查看或清除战力记录" data-power-id="' + key + '">' +
           escape(power) + '</button>' : '') +
@@ -149,7 +151,10 @@
         node.remove();
         continue;
       }
+      const status = node.matches('span.credential-status');
       for (const attr of Array.from(node.attributes)) {
+        if (status && ((attr.name === 'tabindex' && attr.value === '0') ||
+            (attr.name === 'role' && attr.value === 'note'))) continue;
         if (!/^(?:class|id|title|type|draggable|checked|disabled|hidden|(?:aria|data)-[a-z-]+)$/.test(attr.name))
           node.removeAttribute(attr.name);
       }
