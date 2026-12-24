@@ -12,7 +12,7 @@
     const panel = window.EasyDailyPanel;
     const result = document.getElementById('result');
     const state = {configurationId: 'default', configurations: [{id:'default', name:'测试'}],
-      planRevision: 1, items: ['double-arena', 'wanted', 'survival', 'team-dungeon'].map(type => ({type, enabled: true,
+      report:{success:2,already:1,error:0,waiting:8,today:3,tracked:4,total:4},planRevision: 1, items: ['double-arena', 'wanted', 'survival', 'team-dungeon'].map(type => ({type, enabled: true,
         options: window.EasyDailyTasks.normalize(type)})), results: {}, activity: []};
     let saves = 0, timedSaves = 0, deletion, stopped;
     const ids=['escort','battlefield','arena','war','cross','beast','fox'];
@@ -32,7 +32,7 @@
           prefs=id.value;
           timedSaves++;
         }
-        return {token:'mixed',escort:{status:'<b>剩余 0/3</b>'},...timed(prefs)};
+        return {token:'mixed',roleLabel:'194区 · <b>测试</b>',escort:{status:'<b>剩余 0/3</b>'},...timed(prefs)};
       }
       if (action === 'stop') stopped = payload;
       if (action === 'start' && state.timed) state.queued = true;
@@ -53,7 +53,7 @@
     function checkAction(selector, enabled) {
       const button = get(selector);
       const style = getComputedStyle(button);
-      const expected = style.getPropertyValue(enabled ? '--accent' : '--sub').trim();
+      const expected = style.getPropertyValue(enabled && selector!=='.daily-remove' ? '--accent' : '--sub').trim();
       const rgb = expected.slice(1).match(/../g).map(hex => parseInt(hex,16));
       check(button.matches(enabled ? ':enabled' : ':disabled'), selector + ' availability');
       check(style.color === 'rgb(' + rgb.join(', ') + ')', selector + ' color ' + style.color);
@@ -68,6 +68,17 @@
       for (const selector of ['.daily-config-create','.daily-config-rename','.daily-copy','.daily-info-button','.daily-remove','.daily-drag']) {
         checkAction(selector, true);
       }
+      check(get('.daily-report').children[1].textContent==='本轮完成 2 · 已做跳过 1','hide zero counts');
+      for(const [selector,px] of [['.task-heading',16],['.daily-configurations h3',16],['.daily-row-main strong',14],['.timed-row summary strong',14],['.daily-item-summary',12]]){
+        check(getComputedStyle(get(selector)).fontSize===px+'px','size '+selector);
+      }
+      check(get('.daily-role').textContent==='194区 · <b>测试</b>'&&!get('.daily-role b'),'local role label as text');
+      check(get('.config-menu').hidden,'config menu starts closed');
+      get('.config-more').click();
+      check(!get('.config-menu').hidden,'config menu opens');
+      key(get('.config-more'),'Escape');
+      check(get('.config-menu').hidden&&document.activeElement===get('.config-more'),'escape closes only menu');
+      get('.config-more').click();
       checkAction('.daily-config-delete', false);
       checkAction('.daily-clear', false);
       checkAction('.daily-stop', false);
@@ -90,6 +101,9 @@
       checkAction(dialogClose, true);
       get(dialogClose).click();
       check(document.querySelectorAll('.timed-row').length===7&&!get('[data-library]'),'fixed role activities');
+      check(document.querySelectorAll('.timed-row:not([hidden])').length===1,'only enabled rows visible');
+      get('.activity-fold').click();
+      check(!get('[data-activity=autoEscort]').hidden,'all activities accessible');
       check(get('.timed-overview').textContent.includes('定时监听 1 项'),'separate timed count');
       check(get('[data-escort]').textContent==='<b>剩余 0/3</b>'&&!get('[data-escort] b'),'game messages are plain text');
       async function chooseTimed(name,index){
@@ -109,6 +123,10 @@
       check(prefs.activities.escort.mode==='run','first click opts in only to run');
       get('[data-activity=autoEscort] .mode-pill').click();await tick();
       check(prefs.activities.escort.mode==='timed','explicit automation');
+      get('[name=autoEscort]').click();await tick();
+      check(prefs.activities.escort.mode==='off'&&prefs.activities.escort.lastMode==='timed','remember disabled mode');
+      get('[name=autoEscort]').click();await tick();
+      check(prefs.activities.escort.mode==='timed','restore timer');
       await chooseTimed('escortFormation',2);
       get('[data-activity=autoEscort] .choice-field span').click();await tick();
       check(prefs.escortFormation===2,'clicking the caption cannot select the first item');
@@ -334,6 +352,18 @@
       fox.click();
       check(warning.includes('撤退算战败')&&warning.includes('消耗次数'),'fox warning before dispatch');
       check(saved.id===1&&saved.kind==='fox'&&saved.action==='auto'&&saved.retreat===true&&saved.token==='one','retreat tied to original tab');
+      panel.close();
+      let reads=0;
+      panel.open({guestId:null,invoke:async()=>{reads++;}});
+      await tick();
+      check(!reads&&!get('.timed-row').getClientRects().length,'no activity lookup without guest');
+      panel.close();
+      panel.open({guestId:1,invoke:async(channel,...args)=>{
+        if(channel==='timed-activities')throw Error("Uncaught Error: Error invoking remote method 'timed-activities': Error: 请先进入游戏角色");
+        return invoke(channel,...args);
+      }});
+      await tick();
+      check(get('.activity-view p').textContent==='请先进入游戏角色'&&!get('.timed-row').getClientRects().length,'concise pending role');
       result.textContent = 'passed';
     } catch (error) {
       result.textContent = String(error.stack||error);

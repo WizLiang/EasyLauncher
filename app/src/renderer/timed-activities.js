@@ -4,7 +4,8 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
  const wars=['autoWar','autoCross'];
  const ids={autoEscort:'escort',autoWar:'war',autoCross:'cross'};
  const idOf=k=>ids[k]||k;
- const modes={};
+ const modes={},lastModes={};
+ let showAll=!!onControl;
  const days=[1,2,3,4,5,6,0];
  const keys=Object.keys(events);
  // Build controls without parsing markup. Settings and game replies are text only.
@@ -101,14 +102,21 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
    el('div',{class:'timed-options'},el('div',{class:'timed-order'},el('span',{}),
     moveButton(-1,'上移'),moveButton(1,'下移')),...options(k)));
  }
- const status=el('p',{role:'status'},'正在读取角色设置…');
- const fields=el('fieldset',{disabled:''},
-  hint('拖动 ⠿ 或展开后点上移、下移。越靠上优先级越高。切换标签不影响原角色的活动。当前日常结束后暂停队列，可能退出托管、温泉和家园，离开温泉会失去加成。'),
+ const status=el('p',{role:'status'},id?'正在读取角色设置…':'请先选择游戏标签页');
+ root.classList.add('is-waiting');
+ const message=e=>String(e?.message||'操作失败，请重试').replace(/^.*?Error invoking remote method '[^']+':\s*(?:Error:\s*)?/,'');
+ const tip=hint('拖动 ⠿ 排序，越靠上越优先。触发时会暂停日常，可能退出托管、家园或温泉并失去温泉加成。');
+ const fold=el('button',{type:'button',class:'activity-fold',hidden:''});
+ const fields=el('fieldset',{disabled:''},tip,
   ...keys.map(row),status);
  const form=el('form',{},fields);
  root.textContent='';
- root.append(el('h4',{class:'task-heading'},'限时活动 ',el('span',{},keys.length+' 项'),el('small',{},'按角色共用 · 优先于日常 · 北京时间')),form);
+ root.append(el('h4',{class:'task-heading'},'限时活动 ',el('span',{},keys.length+' 项'),el('small',{},'按角色共用 · 北京时间'),fold),form);
  const rows={};
+ fold.onclick=()=>{
+  showAll=!showAll;
+  if(data)draw();
+ };
  function dismissChoices(focus=false){
   const choice=root.querySelector('.daily-choice[open]');
   if(!choice)return false;
@@ -132,8 +140,11 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
    if(e.target===input){e.stopPropagation();return;}
    e.preventDefault();input.click();
   };
-  input.onchange=()=>{modes[k]=input.checked?'run':'off';};
-
+  input.onchange=()=>{
+   if(!input.checked)lastModes[k]=modes[k];
+   modes[k]=input.checked?lastModes[k]:'off';
+   if(!input.checked)showAll=true;
+  };
  }
  let data,closed=false,interval,inFlight;
  form.elements.retreat.onchange=()=>{
@@ -154,12 +165,17 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
 
  restartButton.onclick=()=>{if(data?.escort?.canRestart&&!dirty.size)sync(true,true);};
  let order=keys.slice(),dragging;
+ function stepIndex(key,step){
+  let to=order.indexOf(key)+step;
+  while(order[to]&&rows[order[to]].hidden)to+=step;
+  return to;
+ }
  function arrange(next){
   order=next.slice();
   for(const [index,key] of order.entries()){
    rows[key].querySelector('.timed-order span').textContent='优先级 '+(index+1)+' / '+order.length;
    for(const button of rows[key].querySelectorAll('[data-timed-step]')){
-    const to=index+Number(button.dataset.timedStep);
+    const to=stepIndex(key,Number(button.dataset.timedStep));
     button.disabled=to<0||to>=order.length;
    }
    if(fields.querySelectorAll('.timed-row')[index]!==rows[key])fields.insertBefore(rows[key],fields.querySelectorAll('.timed-row')[index]||status);
@@ -189,7 +205,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
   };
   for(const button of row.querySelectorAll('[data-timed-step]')){
    button.onclick=()=>{
-    move(key,order.indexOf(key)+Number(button.dataset.timedStep));
+    move(key,stepIndex(key,Number(button.dataset.timedStep)));
     (button.disabled?grip:button).focus();
    };
   }
@@ -206,7 +222,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
   };
   grip.onkeydown=e=>{
    if(e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)){
-    e.preventDefault();move(key,order.indexOf(key)+(e.key==='ArrowUp'?-1:1));grip.focus();
+    e.preventDefault();move(key,stepIndex(key,e.key==='ArrowUp'?-1:1));grip.focus();
    }
   };
  }
@@ -224,33 +240,52 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
  const clock=at=>new Date(at+28800000).toISOString().slice(11,16);
  function draw(){
   const v=data.value;
+  const off=keys.filter(k=>modes[k]==='off').length;
+  fold.hidden=!off;
+  fold.textContent=showAll?'收起未启用 ('+off+')':off===keys.length?'均未启用 · 展开':'显示未启用 ('+off+')';
+  fold.setAttribute('aria-expanded',String(showAll));
+  tip.hidden=!showAll&&off===keys.length;
+  let visibilityChanged=false;
   const times={autoEscort:'每天 11:00 / 18:00',battlefield:'周二、日 19:30',arena:'周六 15:30',
    autoWar:'周三、六 19:30',autoCross:'每天 19:00',fox:'周四 20:15 进场',
    beast:v.beastMode==='manual'?v.captureDays.map(d=>'周'+'日一二三四五六'[d]).join('、')+' '+v.captureTime:'自动识别 · 18:00–23:00'};
   for(const k of keys){
    const row=rows[k],mode=modes[k],s=data.statuses[idOf(k)];
+   const hidden=!showAll&&mode==='off';
+   if(row.hidden!==hidden){
+    if(hidden)row.open=false;
+    row.hidden=hidden;
+    visibilityChanged=true;
+   }
+   const input=row.querySelector('summary input');
+   input.checked=mode!=='off';
+   input.title=input.disabled?'仅支持手动进场':input.checked?'关闭'+events[k]:'开启后'+(lastModes[k]==='timed'?'到点自动':'仅点运行')+'，可切换模式';
    row.classList.toggle('is-enabled',mode!=='off');
    const pill=row.querySelector('.mode-pill');
    pill.hidden=mode==='off';
-   pill.textContent=mode==='timed'?'到点自动':'仅点运行';
-   pill.setAttribute('aria-label',events[k]+'，'+pill.textContent);
+   pill.textContent=mode==='timed'?'◷ 到点自动':'▷ 仅点运行';
+   pill.title=mode==='timed'?'切换为仅点运行':'切换为到点自动';
+   pill.setAttribute('aria-label',events[k]+'，'+pill.textContent+'，点击'+pill.title);
    pill.setAttribute('aria-pressed',String(mode==='timed'));
    const state=row.querySelector('[data-state]');
    state.textContent=dirty.has(k)?'未保存':s.label;
-   state.title=s.reason;
+   state.title=mode==='off'?input.title:s.reason;
+   if(mode==='off'&&s.label==='未启用'&&!input.disabled&&!dirty.has(k))state.textContent='未启用 · '+(lastModes[k]==='timed'?'到点自动':'仅点运行');
    row.querySelector('[data-timing]').textContent=times[k];
    if(wars.includes(k))row.querySelector('[data-gvg]').textContent=s.reason;
    if(k==='fox')row.querySelector('[data-fox]').textContent=mode==='off'?'':s.reason;
   }
+  if(visibilityChanged)arrange(order);
   rows.autoEscort.querySelector('[data-escort]').textContent=data.escort.status||'';
   restartButton.hidden=!data.escort.canRestart||modes.autoEscort!=='timed'||dirty.size>0;
   const next=data.next;
+  overview.classList.toggle('listening',data.timedCount>0);
   overview.textContent=data.timedCount?'定时监听 '+data.timedCount+' 项'+
    (next?' · '+(next.start>Date.now()?'下次 '+clock(next.start):'检测中')+' '+events[next.key]:''):'未开启定时监听';
   overview.title=data.lastTriggered?'最近触发 '+clock(data.lastTriggered.at)+' '+events[data.lastTriggered.key]:'';
  }
  async function sync(save,restart=false){
-  if(closed || (inFlight && (!save || inFlight.save)))return;
+  if(!id || closed || (inFlight && (!save || inFlight.save)))return;
   // A user write supersedes a pending poll. Ignore its late response and cleanup.
   const focus=save&&form.contains(document.activeElement)?document.activeElement:null;
   const request={save};
@@ -260,7 +295,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
   if(save){
    value.foxRetreat=form.elements.retreat.checked;
    value.order=order.map(idOf);
-   value.activities=Object.fromEntries(keys.map(k=>[idOf(k),{mode:modes[k]}]));
+   value.activities=Object.fromEntries(keys.map(k=>[idOf(k),{mode:modes[k],lastMode:lastModes[k]}]));
    value.escortFormation=Number(form.elements.escortFormation.value);
    value.escortAfterFree=form.elements.escortAfterFree.value;
    value.beastFormation=Number(form.elements.beastFormation.value);
@@ -285,7 +320,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
    }
    if(modes.beast==='timed'&&data.model.activities.beast.mode!=='timed'&&
       !window.confirm('保存后该角色会在活动开放时自动进场，用完剩余攻击次数。切换标签不会停止。请用「停止」结束本轮。确认开启？')){
-    modes.beast=data.model.activities.beast.mode;dirty.delete('beast');inFlight=null;draw();return;
+    modes.beast=data.model.activities.beast.mode;dirty.delete('beast');inFlight=null;draw();showSchedule();return;
    }
    dismissChoices();
    fields.disabled=true;
@@ -295,6 +330,8 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
    if(save && modes.autoEscort==='timed' && restart)payload.restartEscort=data.escort.end;
    const next=await invoke('timed-activities',id,payload);
    if(closed||inFlight!==request)return;
+   const role=root.closest('.daily-page')?.querySelector('.daily-role');
+   if(role)role.textContent=data&&data.token!==next.token?'':next.roleLabel||'';
    if(!save&&data&&data.token!==next.token){dismissChoices();status.textContent='角色或配置已变化，请重新打开活动页';clearInterval(interval);overview.textContent='限时设置已变化，请重新打开';data=null;return;}
    form.querySelector('[data-capture]').textContent=next.captureStatus||'';
    if(!data||save){
@@ -306,7 +343,9 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
     choices.beastFormation(String(next.value.beastFormation||0));
     choices.beastRetreat(next.value.beastRetreat||'damage');
     for(const k of keys){
-     modes[k]=next.model.activities[idOf(k)].mode;
+     const entry=next.model.activities[idOf(k)];
+     modes[k]=entry.mode;
+     lastModes[k]=entry.mode==='timed'||(entry.mode==='off'&&entry.lastMode==='timed')?'timed':'run';
      rows[k].querySelector('summary input').checked=modes[k]!=='off';
     }
     form.elements.beastMode.value=next.value.beastMode||'auto';
@@ -318,9 +357,24 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
 
     if(save)status.textContent='';else if(status.textContent==='正在读取角色设置…')status.textContent='';
    }
+   if(root.classList.contains('is-waiting'))status.textContent='';
+   root.classList.remove('is-waiting');
    data=next;draw();
    if(onControl&&next.control)onControl(next.control);
-  }catch(e){if(!closed&&inFlight===request){status.textContent=e.message;if(save){data=null;inFlight=null;sync(false);}}}
+  }catch(e){
+   if(closed||inFlight!==request)return;
+   const reason=message(e);
+   if(reason==='请先进入游戏角色'||reason==='请先选择游戏标签'){
+    root.classList.add('is-waiting');
+    const role=root.closest('.daily-page')?.querySelector('.daily-role');
+    if(role)role.textContent='';
+    overview.textContent='';
+    data=null;
+    fields.disabled=true;
+   }
+   status.textContent=reason;
+   if(save){data=null;inFlight=null;sync(false);}
+  }
   finally{
    if(inFlight===request){
     inFlight=null;fields.disabled=!data;
@@ -338,7 +392,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
    if(!window.confirm(message+'切换标签不会停止，请用「停止」结束。未保存的设置会丢失。确定继续？'))return;
    const token=data.token;
    window.EasyDailyPanel.close();
-   invoke('activity-round',id,{action,kind,token,retreat}).catch(e=>window.alert(e.message));
+   invoke('activity-round',id,{action,kind,token,retreat}).catch(e=>window.alert(message(e)));
   };
  }
  form.onsubmit=e=>{e.preventDefault();if(data)sync(true);};

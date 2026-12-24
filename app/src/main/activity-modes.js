@@ -11,7 +11,8 @@ function model(v){
  for(const k of keys){
   const mode=modeOf(v,k);
   if(!['off','run','timed'].includes(mode))throw Error('限时活动模式无效');
-  activities[names[k]]={mode};
+  const last=v.activities?.[names[k]]?.lastMode;
+  activities[names[k]]=mode==='off'&&last==='timed'?{mode,lastMode:last}:{mode};
  }
  return {activities,order:(v.activityOrder??keys).map(k=>names[k])};
 }
