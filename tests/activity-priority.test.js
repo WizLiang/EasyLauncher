@@ -1005,9 +1005,15 @@ test('start checks due activities in saved order once before daily tasks, skippi
  const {runPass}=require('../app/src/main/activity-pass');
  const {q,priority,c,tasks,log}=fixture();
  t.mock.method(Date,'now',()=>Date.parse('2026-12-23T20:00:00+08:00'));
+ let tick,queried=false;
  const b={priority,token:'a',value:{activityOrder:['beast','autoWar','fox','arena'],beastCapture:true,beastMode:'auto',autoWar:true,arena:true},
   capture(){log.push('beast');throw Error('failure');},
-  gvg:{timer:1,clock:{clearTimeout(){}},schedule(){log.push('war');this.checkCount=1;}}};
+  gvg:new (require('../app/src/main/gvg').Gvg)(c,'war',{
+   now:Date.now,setTimeout(fn){tick=fn;return 1;},clearTimeout(){}
+  })};
+ c.readyContexts=new Set([1]);
+ c.api={async sendCommand(){if(!queried){queried=true;log.push('war');return {result:{value:'pending'}};}return {result:{value:'ready:1:00'}};}};
+ priority.sleep=async()=>tick();
  priority.hasTimed=()=>true;
  priority.runPass=valid=>runPass(c,b,valid);
  q.start();
@@ -1061,4 +1067,49 @@ test('late trust failure does not stop a replacement or dispatch two cancellatio
  await trust.stop();
  reject(Error('stale'));
  await replacement;
+});
+test('pending or in-flight war queries and unsafe no-op scenes cannot release daily start',async t=>{
+ const {runPass}=require('../app/src/main/activity-pass');
+ t.mock.method(Date,'now',()=>hour(20));
+ for(const state of ['request','checking','unknown']){
+  const {c,priority,ui}=fixture();
+  const gvg={checkCount:0,answered:true};
+  let reads=0;
+  ui.read=async()=>{reads++;return state==='unknown'?'busy':'village';};
+  priority.sleep=async()=>{gvg.checkCount++;gvg[state]={};};
+  const b={priority,value:{activityOrder:['autoWar'],autoWar:true},gvg};
+  assert.equal(await runPass(c,b,()=>true),false);
+  assert.equal(reads,1);
+ }
+});
+test('ambiguous escort dispatch keeps the reservation and stops daily even in village',async()=>{
+ const {q,c,priority}=fixture();
+ q.profile={key:'a',store:{hasCompleted:()=>false}};
+ let reserved;
+ const b={priority,key:'a',value:escortSettings({autoEscort:true}),escortReserved:d=>reserved===d,recordEscort:d=>{reserved=d;}};
+ priority.pass={key:'autoEscort'};
+ c.escort={start(){throw Error('lost receipt');}};
+ await assert.rejects(runEscort(c,b,()=>true,()=>hour(12)),/lost receipt/);
+ assert.equal(priority.pass.uncertain,true);
+ assert.equal(reserved,q.day());
+});
+test('manual pass rechecks stopped escort before permitting resume, never clears unknown results',async t=>{
+ const dir=fs.mkdtempSync(require('path').join(require('os').tmpdir(),'el-resume-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const a=new Activities(dir+'/a.json',()=>false),{c,q,ui}=fixture();
+ t.mock.method(Date,'now',()=>hour(12));
+ c.fairyActivity={stop(){}};
+ c.updateFairyActivity=()=>{};
+ a.bind(c,'a',null,null,null,{ui,live:()=>true,plans:{readProfile:()=>null}});
+ t.after(()=>a.release(c));
+ const b=a.bindings.get(c);
+ b.recordEscort(q.day());
+ b.escortStoppedUntil=escortWindow(hour(12)).end;
+ a.rememberStop(b,{label:'押镖',slot:b.escortStoppedUntil,escortStarted:true},c);
+ ui.checkEscort=async()=>'unknown';
+ assert.equal(await b.retryStoppedEscort(()=>true),false);
+ assert.ok(b.escortReserved(q.day()));
+ ui.checkEscort=async()=>'ongoing';
+ assert.equal(await b.retryStoppedEscort(()=>true),true);
+ assert.equal(b.escortStoppedUntil,undefined);
 });

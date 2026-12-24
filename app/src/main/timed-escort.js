@@ -127,6 +127,8 @@ async function runEscort(c,b,valid,now=Date.now){
     b.escortStatus='押镖模块未就绪，稍后重试';
     return true;
    }
+   b.priority.owner.unconfirmed=true;
+   b.escortStatus='押镖结果待核对，请检查在途任务';
    throw error;
   }
   while(c.escort.active||c.escort.stopCount){
@@ -147,7 +149,7 @@ async function runEscort(c,b,valid,now=Date.now){
   const {summary:reason,remaining}=c.escort.state();
   b.escortStatus=reason;
   if(reason===CLOSED){b.recordEscort(null);return true;}
-  if(reason!==COMPLETED){q.add('押镖：'+reason,'stopped');return false;}
+  if(reason!==COMPLETED){b.priority.owner.unconfirmed=true;q.add('押镖：'+reason,'stopped');return false;}
   store.markCompleted(key,day,item);
   store.markCompleted(key,day,{type:'escort',options:{}});
   const count=Number.isInteger(remaining)&&remaining>=0&&remaining<=3?'，剩余 '+remaining+'/3':'';
@@ -166,7 +168,7 @@ function watchEscort(c,b,current,clock={now:Date.now,setTimeout,clearTimeout}){
  const valid=()=>current()&&token===b.token;
  async function tick(){
   if(!valid())return;
-  try{await runEscort(c,b,valid,clock.now);}
+  try{if(!b.priority.pass)await runEscort(c,b,valid,clock.now);}
   catch{b.escortStatus='押镖异常，请检查游戏和完成记录';c.log?.(b.escortStatus);}
   finally{
    if(valid()){

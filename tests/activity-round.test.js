@@ -237,3 +237,15 @@ test('background beast capture checks Flash without focus or pointer input',asyn
  const result=await runner.run({...args,action:'auto',backgroundFlash:true,focused:()=>false,notify(){}});
  assert.match(result,/剩余攻击次数为 0/);
 });
+test('background auto fallback dispatches only the verified original movie control',async t=>{
+ const {args,runner,movie}=mock(t);
+ const sent=[];
+ args.guest.sendInputEvent=()=>assert.fail('background mouse input');
+ movie.easyBossActivity=(_,action)=>{
+  if(action==='controls')return 'flash-click-map1';
+  if(action.startsWith('press-')){sent.push(action);runner.cancel(args.guest);return 'sent';}
+  return 'inside:42';
+ };
+ await assert.rejects(runner.run({...args,action:'auto',backgroundFlash:true,focused:()=>false,notify(){}}),/停止/);
+ assert.deepEqual(sent,['press-map1-click:42']);
+});

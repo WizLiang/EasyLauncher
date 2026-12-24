@@ -219,11 +219,11 @@ class ActivityPriority {
    if(owner.id)q.add('开始执行'+title,'running');
    try{safe=await work(alive)&&alive();}
    catch(error){
-    if(!pass||!['押镖','组织通灵兽'].includes(label))throw error;
+    if(!pass||owner.escortStarted||!['押镖','组织通灵兽'].includes(label))throw error;
     if(Object.values(q.services).some(s=>s.active||s.stopCount))throw error;
     safe=false;
    }
-   if(!safe&&pass&&alive()&&!owner.unconfirmed&&!['unknown','entered'].includes(owner.outcome)&&
+   if(!safe&&pass&&!owner.escortStarted&&alive()&&!owner.unconfirmed&&!['unknown','entered'].includes(owner.outcome)&&
       ['押镖','组织通灵兽'].includes(label)&&await resumableScene()==='village'){
     safe=true;
     pass.skipped=true;
@@ -246,6 +246,7 @@ class ActivityPriority {
    }
    return safe;
   }finally{
+   if(pass&&!safe&&owner.escortStarted)pass.uncertain=true;
    await this.release(owner,epoch,safe,sameRole);
   }
  }
@@ -269,7 +270,7 @@ class ActivityPriority {
    try{
     await owner.cleanup;
     if(owner.unconfirmed){
-     owner.stopReason=owner.label==='仙界'?
+     owner.stopReason=owner.label==='押镖'?'押镖已停止，请核对在途任务后重新运行':owner.label==='仙界'?
       owner.title+'仍可能自动进场，请核对游戏内「自动进入」和战场状态后重新运行日常':
       owner.title+'进场请求已发送，结果未确认，请检查战场后重新运行日常';
      q.add(owner.stopReason,'stopped');

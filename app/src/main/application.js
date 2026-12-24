@@ -275,6 +275,7 @@ function start({ app, paths, settings, resource }) {
             win.webContents.send('game-authenticated', guest.id, null, false, true);
           return;
         }
+        rounds.cancel(guest,'角色已重置，活动已停止');
         roleActive = false;
         clearTicketRefresh();
         stopPower?.();
@@ -448,7 +449,7 @@ function start({ app, paths, settings, resource }) {
       };
       replayController.battleReplays=new (require('./battle-replay-capture').BattleReplayCapture)(replayController,replayStore,()=>settings.get('battleReplayCapture'),log);
       guest.once('destroyed', () => qualityControllers.delete(guest));
-      guest.once('destroyed', () => {activities.release(replayController);visibilityControllers.delete(guest);});
+      guest.once('destroyed', () => {rounds.cancel(guest);activities.release(replayController);visibilityControllers.delete(guest);});
       const cookieEvents = loginContext.remembered && !loginContext.legacyBrowser &&
         !loginContext.switchingZone && guest.session?.cookies;
       if (cookieEvents?.on) {
@@ -526,9 +527,9 @@ function start({ app, paths, settings, resource }) {
               loginContext.qq===qq&&loginContext.zone===zoneId&&!guest.isDestroyed()&&!win.isDestroyed()&&
               guests.get(win)?.has(guest)&&visibilityControllers.get(guest)===controller&&controller.hasAuthenticatedPlayer()&&
               require('./ninja-awakening').officialGuest(guest);
-            activities.bind(controller,qq+':'+zoneId,token=>{
+            activities.bind(controller,qq+':'+zoneId,(token,retry=false)=>{
               if(!live())return;
-              return runActivity(win,guest.id,{kind:'beast',action:'auto',token},true);
+              return runActivity(win,guest.id,{kind:'beast',action:'auto',token},!retry);
             },notice=>{
               if(!guest.isDestroyed()&&!win.isDestroyed())win.webContents.send('gvg-status',guest.id,notice?.message);
             },()=>rounds.jobs.has(guest),{
@@ -652,10 +653,10 @@ function start({ app, paths, settings, resource }) {
       if(scheduled&&(!activities.canCapture(binding,Date.now())||rounds.jobs.has(guest)))return;
       const service=getRecorder();
       const capture=kind==='beast'&&action==='auto';
-      const focused=()=>activeGuest()===id;
+      const focused=()=>activeGuest()===id&&visibleGuests.get(win)===id;
       const current=()=>recorder===service && !guest.isDestroyed() && !win.isDestroyed() &&
         guests.get(win)?.has(guest) && visibilityControllers.get(guest)===controller &&
-        (action==='auto'?binding.priority?.foreground():focused()&&visibleGuests.get(win)===id) &&
+        (action==='auto'?binding.priority?.foreground():focused()) &&
         activities.bindings.get(controller)===binding && binding.token===token && controller.hasAuthenticatedPlayer();
       const notify=(message,running=false)=>{
         if(capture&&/^[\u4e00-\u9fff0-9 ，。、：]+$/.test(message))log('组织通灵兽：'+message);
@@ -705,7 +706,7 @@ function start({ app, paths, settings, resource }) {
             await priority.sleep();
           }
           return false;
-        },{key:scheduled?'beast':undefined,confirm:capture?confirmCapture:undefined});
+        },{key:scheduled||capture&&priority.pass?'beast':undefined,confirm:capture?confirmCapture:undefined});
       }
       const valid=()=>current() && (owned?!binding.priority?.owner?.manualStop:!binding.priority?.owner) &&
         (!controller.dailyQueue.active||(owned&&controller.dailyQueue.paused)) && !controller.dailyQueue.stopping && !controller.trusteeship?.active &&

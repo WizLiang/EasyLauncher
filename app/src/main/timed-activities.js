@@ -82,6 +82,22 @@ class Activities{
     const pass=require('./activity-pass');
     binding.priority.hasTimed=()=>binding.value?.activityOrder.some(key=>pass.enabled(binding.value,key));
     binding.priority.runPass=valid=>pass.runPass(controller,binding,()=>valid()&&this.bindings.get(controller)===binding);
+    binding.retryStoppedEscort=async valid=>{
+     const slot=escortWindow(Date.now());
+     const stop=this.roles[key]?.stops;
+     if(!slot.active||binding.escortStoppedUntil!==slot.end)return true;
+     const idle=()=>valid()&&live()&&this.roles[key]?.stops===stop&&stop?.escortUntil===slot.end&&
+      stop.day===beijingDate(Date.now())&&Date.now()<slot.end&&
+      (!this.roles[key].escortDay||stop.escortRunDay===this.roles[key].escortDay)&&
+      ![...this.bindings].some(([c,b])=>b.key===key&&(b.priority?.owner||c.escort?.active||c.escort?.stopCount));
+     if(!idle()||!ui.checkEscort)return false;
+     const state=await ui.checkEscort(idle);
+     if(!idle()||!/^(ongoing|empty|(?:free|coins):[1-3])$/.test(state))return false;
+     binding.recordEscort(null);
+     for(const b of this.bindings.values())if(b.key===key)delete b.escortStoppedUntil;
+     if(state==='empty')binding.exhaustedDay=controller.dailyQueue.day();
+     return true;
+    };
     binding.priority.allowDaily=environment.allowDaily;
     controller.fairyActivity.priority=binding.priority;
     if(this.roles[key]?.autoEscort===undefined){
@@ -200,6 +216,7 @@ class Activities{
      other.escortStoppedUntil=owner.slot;
      other.escortStatus='已手动停止，本时段不再自动押镖';
     }
+    if(owner.escortStarted)owner.unconfirmed=true;
     if(owner.escortStarted)await controller.escort.stop('已手动停止自动押镖，请核对已接任务');
     break;
    case '仙界':

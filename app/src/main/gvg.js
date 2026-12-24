@@ -66,7 +66,17 @@ class Gvg {
     this.message=entry.message;
   }
   async tick() {
-    this.checkCount=(this.checkCount||0)+1;
+    this.answered=false;
+    const check=this.checking={};
+    try { return await this.checkActivity(); }
+    finally {
+      if(this.checking===check){
+        this.checking=null;
+        this.checkCount=(this.checkCount||0)+1;
+      }
+    }
+  }
+  async checkActivity() {
     const c=this.controller, w=windowAt(this.clock.now(),this.mode);
     if(this.stopped)return;
     if(!w.active || !c.hasAuthenticatedPlayer() || c.readyContexts.size!==1) {
@@ -152,6 +162,7 @@ class Gvg {
         this.message=result==='busy'?'角色忙碌，暂停进入':result==='loading'?'等待忍战模块加载':'未确认忍战状态，稍后重试';
         return;
       }
+      this.answered=true;
       const [,round,war,cross]=ready;
       if(this.lateEntry?.round!==round)this.lateEntry=null;
       // A delayed entry for either battlefield must not race the other one.
