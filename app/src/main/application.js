@@ -349,6 +349,7 @@ function start({ app, paths, settings, resource }) {
       guest.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
         if (isMainFrame && code !== -3) {
           flash.step('failed');
+          if ([-7,-21,-101,-102,-105,-106,-118].includes(code)) flash.step('networkError');
           diagnostic.record('load',code);
           if (!roleActive && !loginContext.revoked) diagnostic.loginStep('failed');
         }
@@ -491,8 +492,18 @@ function start({ app, paths, settings, resource }) {
         return confirmed;
       }, log, {
         confirmLogin: () => { const controller = visibilityControllers.get(guest); return !!controller && !loginContext.revoked && controller.hasPlayerModel(); },
+        probePlayer: () => {
+          if (!loginContext.revoked && !replayController.hasPlayerModel() && !replayController.busy)
+            replayController.scheduleCheck(0);
+        },
         onLoginIssue: diagnostic.record,
-        onLoginStep: step=>{flash.step(step);diagnostic.loginStep(step);},
+        onLoginStep: step=>{
+          flash.step(step);
+          diagnostic.loginStep(step);
+          if (['loadSlow','loadTimeout','timeout'].includes(step) && !loginContext.revoked &&
+              !win.isDestroyed() && !win.webContents.isDestroyed() && !guest.isDestroyed())
+            win.webContents.send('role-load-notice',guest.id,step);
+        },
         requirePrimaryIdentity: loginContext.legacyBrowser || loginContext.sameAccount,
         onLoginSaved: () => {
           if (loginContext.remembered && !loginContext.switchingZone && !loginContext.revoked && loginContext.qq) {

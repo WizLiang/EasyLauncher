@@ -61,7 +61,7 @@
         (a.lastLoginAt ? '<div class="account-card-alias">最近登录 ' + escape(new Date(a.lastLoginAt).toLocaleString('zh-CN')) + '</div>' : '') +
         ((status==='legacy'||status==='missing') ? '<div class="account-login-hint">' + labels[status] + '</div>' : '') +
         (reason ? '<div class="account-login-hint">' + escape(reason) + '</div>' : '') +
-        (a.loginNeedsReview ? '<div class="account-card-alias">请先在原标签完成官方登录。关闭原标签后可重新进入，无需先手动清理。</div>' : '') +
+        (a.loginNeedsReview ? '<div class="account-card-alias">原标签还在时，请先在原页重试。若已关闭，请重新进入并按官方提示登录，无需手动清理。</div>' : '') +
         (power ? '<button class="weekly-power" title="查看或清除战力记录" data-power-id="' + key + '">' +
           escape(power) + '</button>' : '') +
         '<div class="account-sidebar-actions' + (status !== 'missing' ? '' : ' without-credential') + '">' +

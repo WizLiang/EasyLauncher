@@ -7,6 +7,11 @@
   interrupted:'已中断',disabled:'已关闭',notTriggered:'尚未触发',unknown:'未采集'};
  const reasons={response:'资源响应异常',oversize:'资源过大',timeout:'处理超时',missingAsset:'缺少组件',
   exception:'处理异常',resumeFailed:'放行原版失败'};
+ const stages={game:'游戏入口已加载',player:'已检测到角色',confirmed:'角色已确认',
+  loadSlow:'等待角色加载',loadTimeout:'角色加载超时',timeout:'身份确认超时',
+  loginPage:'官方登录页',loginFrame:'内嵌登录页',homePage:'返回官网',selectionPage:'选区页',hallPage:'游戏大厅',
+  failed:'网页加载失败',networkError:'网络异常',pluginCrash:'插件异常退出',rendererExit:'页面进程退出',
+  missingIdentity:'身份待确认',ambiguous:'身份信息不一致',checkFailed:'检查失败'};
  const steps={refreshRequested:'请求原页刷新',returnedHome:'返回官网',reentryStarted:'手动重进',reentryConfirmed:'重进已确认'};
  let list=[],selected=null,revision=0;
  function add(parent,tag,text){
@@ -47,6 +52,8 @@
   if(!rows.childElementCount)add(rows,'div','本页没有已记录的异常。');
   const monitor={ready:'监测就绪',failed:'监测初始化失败',unknown:'监测未就绪'};
   summary.textContent=[monitor[current.monitor],...versions,...Object.entries(counts).map(([k,v])=>k+' '+v)].join(' · ');
+  const progress=(current.gameLoading||[]).map(s=>stages[s.event]).filter(Boolean);
+  if(progress.length)add(summary,'div','最近加载 · '+progress.slice(-4).join(' → '));
   if(current.previousCrew){
    const item=current.previousCrew;
    add(summary,'div',['此前转职适配',states[item.status],item.version,reasons[item.reason],

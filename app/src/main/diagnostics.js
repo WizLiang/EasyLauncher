@@ -13,7 +13,7 @@ function diagnostics(){
   const flash=require('./flash-diagnostics').flashDiagnostics();
   const history=require('./login-diagnostics').loginHistory();
   function record(type,code,task){
-    if(!['plugin','renderer','load','daily','trust','ui','loginPrepare','loginRejected','loginTimeout','loginCheck','loginCleanup'].includes(type))return;
+    if(!['plugin','renderer','load','daily','trust','ui','loginPrepare','loginRejected','loadTimeout','loginTimeout','loginCheck','loginCleanup'].includes(type))return;
     const event={type,code:['renderer','load'].includes(type)&&Number.isSafeInteger(code)?code:null};
     if(type==='daily'&&catalog.get(task))event.task=task;
     if(type==='plugin'&&['beast','escort','trust','daily','idle','timed'].includes(task))event.phase=task;

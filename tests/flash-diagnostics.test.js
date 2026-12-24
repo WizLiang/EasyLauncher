@@ -108,7 +108,7 @@ test('late completions cannot resurrect evicted tabs, but closing one records in
 });
 test('diagnostic timeline includes fixed confirmation failures',()=>{
   const d=flashDiagnostics(),tab=d.attach(new EventEmitter());
-  const steps=['ambiguous','missingIdentity','checkFailed'];
+  const steps=['ambiguous','missingIdentity','checkFailed','loadSlow','loadTimeout','networkError'];
   steps.forEach(tab.step);
   assert.deepEqual(d.report(settings).flashTabs[0].gameLoading.map(x=>x.event),steps);
 });

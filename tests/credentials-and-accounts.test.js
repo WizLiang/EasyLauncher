@@ -1554,7 +1554,7 @@ test('role confirmation diagnostics distinguish rejection from timeout without i
       confirmLogin:()=>ready,delay:0,maxAttempts:1,onLoginIssue:(...args)=>resolve(args)
     }));
     guest.emit('did-navigate',{},'https://game.huoying.qq.com/main.html?sServerID=1');
-    assert.deepEqual(await issue,[ready?'loginRejected':'loginTimeout']);
+    assert.deepEqual(await issue,[ready?'loginRejected':'loadTimeout']);
     guest.emit('destroyed');
   }
 });
