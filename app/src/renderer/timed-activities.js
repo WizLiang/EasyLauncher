@@ -102,7 +102,9 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
    el('div',{class:'timed-options'},el('div',{class:'timed-order'},el('span',{}),
     moveButton(-1,'上移'),moveButton(1,'下移')),...options(k)));
  }
- const status=el('p',{role:'status'},'正在读取角色设置…');
+ const status=el('p',{role:'status'},id?'正在读取角色设置…':'请先选择游戏标签页');
+ root.classList.add('is-waiting');
+ const message=e=>String(e?.message||'操作失败，请重试').replace(/^.*?Error invoking remote method '[^']+':\s*(?:Error:\s*)?/,'');
  const tip=hint('拖动 ⠿ 排序，越靠上越优先。触发时会暂停日常，可能退出托管、家园或温泉并失去温泉加成。');
  const fold=el('button',{type:'button',class:'activity-fold',hidden:''});
  const fields=el('fieldset',{disabled:''},tip,
@@ -283,7 +285,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
   overview.title=data.lastTriggered?'最近触发 '+clock(data.lastTriggered.at)+' '+events[data.lastTriggered.key]:'';
  }
  async function sync(save,restart=false){
-  if(closed || (inFlight && (!save || inFlight.save)))return;
+  if(!id || closed || (inFlight && (!save || inFlight.save)))return;
   // A user write supersedes a pending poll. Ignore its late response and cleanup.
   const request={save};
   inFlight=request;
@@ -347,9 +349,24 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
 
     if(save)status.textContent='';else if(status.textContent==='正在读取角色设置…')status.textContent='';
    }
+   if(root.classList.contains('is-waiting'))status.textContent='';
+   root.classList.remove('is-waiting');
    data=next;draw();
    if(onControl&&next.control)onControl(next.control);
-  }catch(e){if(!closed&&inFlight===request){status.textContent=e.message;if(save){data=null;inFlight=null;sync(false);}}}
+  }catch(e){
+   if(closed||inFlight!==request)return;
+   const reason=message(e);
+   if(reason==='请先进入游戏角色'||reason==='请先选择游戏标签'){
+    root.classList.add('is-waiting');
+    const role=root.closest('.daily-page')?.querySelector('.daily-role');
+    if(role)role.textContent='';
+    overview.textContent='';
+    data=null;
+    fields.disabled=true;
+   }
+   status.textContent=reason;
+   if(save){data=null;inFlight=null;sync(false);}
+  }
   finally{if(inFlight===request){inFlight=null;fields.disabled=!data;}}
  }
  for(const button of form.querySelectorAll('[data-round]')){
@@ -362,7 +379,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
    if(!window.confirm(message+'切换标签不会停止，请用「停止」结束。未保存的设置会丢失。确定继续？'))return;
    const token=data.token;
    window.EasyDailyPanel.close();
-   invoke('activity-round',id,{action,kind,token,retreat}).catch(e=>window.alert(e.message));
+   invoke('activity-round',id,{action,kind,token,retreat}).catch(e=>window.alert(message(e)));
   };
  }
  form.onsubmit=e=>{e.preventDefault();if(data)sync(true);};

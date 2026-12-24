@@ -71,7 +71,7 @@ window.EasyDailyPanel=(()=>{
    query('.daily-trust').checked=!!state?.trustAfter;query('.daily-trust').disabled=!canEdit;
 
    query('.queue-count').textContent=items.length+' 项';
-   const add=query('.daily-add-toggle');add.disabled=false;
+   const add=query('.daily-add-toggle');add.disabled=!state?.configurationId;
    add.textContent=shelfOpen?'收起':'＋ 选择任务';add.setAttribute('aria-expanded',String(shelfOpen));shelf.hidden=!shelfOpen;
    const nextShelfKey=JSON.stringify([items.map(item=>item.type),canEdit]);
    if(shelfKey!==nextShelfKey){shelfKey=nextShelfKey;shelfCards.innerHTML=catalog.tasks.map(task=>`<button type="button" class="daily-available" data-add="${task.type}" ${canEdit?'':'disabled'}>${task.label}<span>${items.some(item=>item.type===task.type)?'已添加':'＋'}</span></button>`).join('');}
@@ -81,7 +81,7 @@ window.EasyDailyPanel=(()=>{
    if(counts){
     report.children[0].textContent=counts.unavailable?'今日完成记录暂不可用，请核对后运行':'今日日常已完成 '+counts.today+' / '+counts.tracked+(counts.tracked<counts.total?'（按奖励组队另计）':'');
     const metrics={本轮完成:counts.success,未完成:counts.incomplete,已做跳过:counts.already,条件跳过:counts.skipped,
-     失败:counts.error,停止:counts.stopped,待执行:counts.waiting,运行中:counts.running};
+     失败:counts.error,停止:counts.stopped,待执行:state.active||state.queued?counts.waiting:0,运行中:counts.running};
     report.children[1].textContent=Object.entries(metrics).filter(([,n])=>n>0).map(([label,n])=>label+' '+n).join(' · ');
     report.children[1].hidden=!report.children[1].textContent;
     const notice=query('.daily-incomplete');
