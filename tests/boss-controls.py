@@ -252,14 +252,20 @@ class Smoke {
   if(!beastScene("抓捕文太（木叶）") || !beastScene("抓捕文太(木叶)") || !beastScene("抓捕万蛇") ||
      !beastScene("抓捕蛞蝓") || beastScene("木叶村") || beastScene("文太") || beastScene("九尾入侵的木叶")) throw "beast map";
   var exits=new Item();
-  var leave=exits.add(new Item("button","","离开"));
-  var paid=exits.add(new Item("button","","鼓舞"));
-  leave.enabled=false;
-  if(leaveFox(exits)!="missing")throw "disabled exit";
-  leave.enabled=true;
-  if(leaveFox(exits)!="sent" || leave.clicks!=1 || paid.clicks!=0)throw "leave only";
+  var main=exits.add(new Item());
   exits.add(new Item("button","","离开"));
-  if(leaveFox(exits)!="missing" || leave.clicks!=1)throw "ambiguous exit";
+  var leave=main.add(new Item("button","","离开"));
+  var paid=exits.add(new Item("button","","鼓舞"));
+  exits.top=leave;
+  exits.overlay=paid;
+  if(leaveFox(exits,main)!="waiting" || leave.clicks!=0)throw "covered exit";
+  exits.overlay=null;
+  leave.enabled=false;
+  if(leaveFox(exits,main)!="missing")throw "disabled exit";
+  leave.enabled=true;
+  if(leaveFox(exits,main)!="sent" || leave.clicks!=1 || paid.clicks!=0)throw "leave only";
+  main.add(new Item("button","","离开"));
+  if(leaveFox(exits,main)!="missing" || leave.clicks!=1)throw "ambiguous exit";
   if(!foxScene("九尾入侵") || !foxScene("九尾入侵的木叶") || foxScene("木叶村") || foxScene("九尾入侵预告")) throw "fox map";
   for(density in [1,2]) {
    stage=new Item();

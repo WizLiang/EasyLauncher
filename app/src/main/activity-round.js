@@ -164,6 +164,7 @@ class ActivityRounds {
     }
     return autoBattle({kind,flashOnly:scheduledFox,stay:scheduledFox&&!retreat,read:readBoss,check:stable,sleep,now,notify,layoutRevision,
      untilStart:()=>foxDelay(Date.now()),
+     enableBattle:()=>call('auto:'+entry.scene),
      frame:()=>call('controls'),
      pressControl(view,eventType){
       stable();

@@ -22,7 +22,7 @@ for(const [mode,label] of [['named','名称'],['layout','布局']]){
  }
 }
 
-async function autoBattle({kind,stay=false,flashOnly=false,read,frame,check,click,pressControl,notify,sleep,now,untilStart=()=>0,layoutRevision=()=>0}){
+async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,frame,check,click,pressControl,notify,sleep,now,untilStart=()=>0,layoutRevision=()=>0}){
  if(!['beast','fox'].includes(kind))throw Error('活动无效');
  let revision=layoutRevision();
  const initial=await read();
@@ -160,7 +160,7 @@ async function autoBattle({kind,stay=false,flashOnly=false,read,frame,check,clic
  if(!beast){
   // The game keeps auto-battle enabled after retreat. Restore only a switch
   // turned on by this run, and only after a verified decrease in attempts.
-  let changed=false,attempts=0;
+  let changed=false,attempts=0,mapAuto=false;
   try{
    if(!initial.battling&&!initial.fighting){
     notify('已进入九尾，正在核对自动战斗和剩余次数');
@@ -174,7 +174,15 @@ async function autoBattle({kind,stay=false,flashOnly=false,read,frame,check,clic
       changed=true;
       await waitFor(['foxOn'+attempts,'fight'],4000);
      }
+     mapAuto=true;
     }
+   }
+   if(stay&&!mapAuto){
+    const current=await read();
+    check();
+    if(!matches(current,true)||!enableBattle||await enableBattle()!=='sent')
+     throw Error('未确认九尾战斗自动设置，请在游戏中核对');
+    return '九尾已在战斗中，已请求开启免费自动战斗，等待回村';
    }
    if(stay)return '已进入九尾，保持免费自动战斗，等待活动结束后回村';
    let delay=untilStart();

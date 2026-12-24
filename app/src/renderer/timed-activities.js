@@ -252,6 +252,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
  async function sync(save,restart=false){
   if(closed || (inFlight && (!save || inFlight.save)))return;
   // A user write supersedes a pending poll. Ignore its late response and cleanup.
+  const focus=save&&form.contains(document.activeElement)?document.activeElement:null;
   const request={save};
   inFlight=request;
   const value={};
@@ -320,7 +321,12 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
    data=next;draw();
    if(onControl&&next.control)onControl(next.control);
   }catch(e){if(!closed&&inFlight===request){status.textContent=e.message;if(save){data=null;inFlight=null;sync(false);}}}
-  finally{if(inFlight===request){inFlight=null;fields.disabled=!data;}}
+  finally{
+   if(inFlight===request){
+    inFlight=null;fields.disabled=!data;
+    if(focus&&data&&!closed&&document.activeElement===document.body)focus.focus({preventScroll:true});
+   }
+  }
  }
  for(const button of form.querySelectorAll('[data-round]')){
   button.onclick=()=>{

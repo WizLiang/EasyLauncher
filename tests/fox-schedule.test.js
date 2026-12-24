@@ -57,9 +57,9 @@ test('scheduled full battle only presses the free Flash toggle, no fallback mous
  const events=[];
  const args={kind:'fox',stay:true,flashOnly:true,read:async()=>({contextId:1,scene:2,battling:false,fighting:false}),
   check(){},notify(){},now:()=>time,sleep:async ms=>{time+=ms;},click:assert.fail,frame:async()=>({view,flash:'click'}),
-  pressControl:async v=>{events.push(v);view='foxOn2';return 'sent';}};
+  pressControl:async (v,event)=>{events.push([v,event]);view='foxOn2';return 'sent';}};
  assert.match(await autoBattle(args),/保持免费自动战斗/);
- assert.deepEqual(events,['foxOff2']);
+ assert.deepEqual(events,[['foxOff2','click']]);
  await assert.rejects(autoBattle({...args,frame:async()=>({view:'foxOff2',x:10,y:12,width:100,height:90})}),/Flash/);
 });
 
@@ -101,4 +101,27 @@ test('reservation and manual stop persist across relaunch and expire at 05:00',t
  const third=bind();
  assert.equal(third.foxRecord(at('04:59')+86400000),'stopped');
  assert.equal(third.foxRecord(at('05:00')+86400000),null);
+});
+
+test('joining an ongoing fight requests free auto once without retreat or mouse',async()=>{
+ const events=[];
+ const args={kind:'fox',stay:true,flashOnly:true,check(){},notify(){},click:assert.fail,pressControl:assert.fail,
+  read:async()=>({contextId:1,scene:42,battling:true,fighting:true,type:37}),
+  enableBattle:async()=>{events.push('auto');return 'sent';}};
+ assert.match(await autoBattle(args),/请求开启/);
+ assert.deepEqual(events,['auto']);
+ await assert.rejects(autoBattle({...args,enableBattle:async()=>'missing'}),/未确认/);
+});
+test('fox uses the two battle controls once, three seconds from confirmed combat',async()=>{
+ let time=0,view='foxOn2',start;
+ const seen=[];
+ await autoBattle({kind:'fox',flashOnly:true,check(){},notify(){},click:assert.fail,
+  sleep:async ms=>{time+=ms;if(time>=1000&&!start){view='fight';start=time;}},now:()=>time,
+  read:async()=>({contextId:1,scene:42,battling:!!start,fighting:!!start,type:37}),
+  frame:async()=>({view,flash:'click'}),
+  pressControl:async (v,e)=>{
+   assert.equal(v,view);assert.ok(time-start>=3000);
+   seen.push([v,e]);view=v==='fight'?'confirm':'done';return 'sent';
+  }});
+ assert.deepEqual(seen,[['fight','click'],['confirm','click']]);
 });

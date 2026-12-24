@@ -95,8 +95,9 @@ class Activities{
      if(status==='completed'&&current!=='uncertain')return;
      const role={...binding.value,...this.roles[key],foxRun:{day,status}};
      const next={...this.roles,[key]:role};
-     this.roles=next;
+     if(status==='stopped')this.roles=next;
      atomicWrite(this.file,JSON.stringify(next));
+     this.roles=next;
     };
     binding.escortReserved=day=>this.roles[key]?.escortDay===day;
     binding.recordEscort=day=>{
