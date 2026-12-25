@@ -35,7 +35,7 @@
         <div class="menu-popover speed-menu" id="speedMenu" role="menu" aria-label="游戏倍速"></div>
       </div>
       <button class="tbtn" id="btn-accounts" title="账号管理"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></button>
-      <button class="tbtn" id="btn-more" title="更多">&#8943;</button>
+      <button class="tbtn" id="btn-more" title="更多">&#8943;<span class="more-unread-dot" id="moreUnreadDot" hidden></span></button>
       <div class="menu-backdrop" id="moreBackdrop"></div>
       <div class="menu-popover" id="moreMenu">
         <div class="mi" data-act="tabmode" id="miTabMode">标签栏：顶栏</div>
@@ -44,6 +44,7 @@
         <div class="mi" data-act="fps" id="miFps">显示帧率</div>
         <div class="mi" data-act="meow-quiz" id="miMeowQuiz" hidden>喵问答辅助</div>
         <!-- 旧截图觉醒入口保留供回退，当前使用游戏内忍者觉醒面板。 -->
+        <div class="mi" data-act="cdn-preview" id="miCdnPreview">周三更新前瞻</div>
         <div class="mi" data-act="udon-wiki">乌冬wiki</div>
         <div class="mi-sep"></div>
         <div class="mi" data-act="fullscreen">全屏</div>
@@ -61,6 +62,12 @@
     <span role="status"></span>
     <button type="button" id="reentry-now" title="在新标签重进，成功后自动关闭原登录页">立即重进</button>
     <button type="button" id="reentry-later">暂不处理</button>
+  </section>
+  <section id="preview-notice-bar" aria-label="周三更新前瞻提醒" hidden>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 5.3L19.5 10l-5.3 1.7L12 17l-2.2-5.3L4.5 10l5.3-1.7L12 3z"/></svg>
+    <span id="preview-notice-text" role="status"></span>
+    <button type="button" id="preview-notice-open">查看详情</button>
+    <button type="button" id="preview-notice-close" aria-label="关闭前瞻提醒" title="关闭前瞻提醒">×</button>
   </section>
   <div class="login-safety-region" aria-live="polite" aria-atomic="true">
     <section id="login-safety-bar" aria-label="扫码提醒" hidden>

@@ -41,9 +41,13 @@ async function buildVerifiedApp(archivePath) {
       '/src/main/awaken-bridge.json',
       '/src/main/break-attrs-bridge.json',
       '/src/main/update-check.js',
+      '/src/main/cdn-preview.js',
       '/src/preload/bridge.js',
       '/src/renderer/launcher.html',
       '/src/renderer/game.html',
+      '/src/renderer/preview-dialog.html',
+      '/src/renderer/preview-dialog.js',
+      '/src/renderer/preview-dialog.css',
       '/node_modules/lzma-purejs/package.json',
       '/node_modules/yauzl/package.json'
     ];

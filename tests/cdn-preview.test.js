@@ -1,0 +1,479 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const zlib = require('zlib');
+const lzma = require(require.resolve('lzma-purejs', { paths: [path.join(__dirname, '..', 'app')] }));
+
+const {
+  CdnPreviewService,
+  parseResourceCfg,
+  decodeMaybeZlibText,
+  parseVersionJs,
+  parseGameVersion,
+  compareGameVersion,
+  parseTemplateActivityIds,
+  cleanGameRichText,
+  diffActivitySchedules,
+  diffNewNinjasAndSkills,
+  diffItems,
+  isWednesdayBeijing,
+  isWednesdayProbeWindow,
+  validateAllowedUrl,
+  isSafeCdnImageUrl
+} = require('../app/src/main/cdn-preview');
+const { Settings, defaults } = require('../app/src/main/settings');
+const { reloadSettings } = require('../app/src/main/game-page-settings');
+
+function encodeU29(value) {
+  if (value < 0x80) return Buffer.from([value]);
+  if (value < 0x4000) return Buffer.from([((value >> 7) & 0x7f) | 0x80, value & 0x7f]);
+  throw new Error('test helper supports small u29 only');
+}
+
+function encodeAmf3String(str) {
+  const bytes = Buffer.from(str, 'utf8');
+  return Buffer.concat([encodeU29((bytes.length << 1) | 1), bytes]);
+}
+
+// Build a valid LZMA-compressed resource.cfg containing an AMF3 Dictionary of { path: { tag } }.
+function buildTestResourceCfg(entries) {
+  const keys = Object.keys(entries);
+  const parts = [Buffer.from([0x11]), encodeU29((keys.length << 1) | 1), Buffer.from([0x00])];
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const tag = entries[k];
+    // key: string
+    parts.push(Buffer.from([0x06]), encodeAmf3String(k));
+    // value: dynamic object { tag } (trait: inline, dynamic, 0 sealed members -> (0 << 4) | 0x0b = 0x0b)
+    parts.push(Buffer.from([0x0a]));
+    if (i === 0) {
+      parts.push(encodeU29(0x0b), encodeAmf3String(''));
+    } else {
+      // reuse trait ref 0 -> (0 << 2) | 0x01 = 0x01
+      parts.push(encodeU29(0x01));
+    }
+    parts.push(encodeAmf3String('tag'), Buffer.from([0x06]), encodeAmf3String(tag), encodeAmf3String(''));
+  }
+  const amf = Buffer.concat(parts);
+  const header = Buffer.alloc(4);
+  header.writeUInt32BE(amf.length, 0);
+  const payload = Buffer.concat([header, amf, Buffer.from([0x00])]);
+  return Buffer.from(lzma.compressFile(payload));
+}
+
+test('URL allowlist and image validator enforce strict HTTPS QQ CDN boundaries', () => {
+  assert.ok(validateAllowedUrl('https://game.huoying.qq.com/version.js?t=123'));
+  assert.ok(validateAllowedUrl('https://res.huoying.qq.com/NarutoBeta11.43Build300/resource.cfg'));
+  assert.ok(validateAllowedUrl('https://res.huoying.qq.com/NarutoBeta11.43Build300/config/operatingActivity/ActivityTimeCFG.xml'));
+  assert.equal(validateAllowedUrl('http://res.huoying.qq.com/NarutoBeta11.43Build300/resource.cfg'), null);
+  assert.equal(validateAllowedUrl('https://evil.example/NarutoBeta11.43Build300/resource.cfg'), null);
+  assert.equal(validateAllowedUrl('https://res.huoying.qq.com:8443/NarutoBeta11.43Build300/resource.cfg'), null);
+  assert.equal(validateAllowedUrl('https://user:pass@res.huoying.qq.com/NarutoBeta11.43Build300/resource.cfg'), null);
+  assert.equal(validateAllowedUrl('https://res.huoying.qq.com/NarutoBeta11.43Build300/../secret'), null);
+
+  assert.equal(isSafeCdnImageUrl('https://res.huoying.qq.com/NarutoBeta11.43Build300/assets/operatingActivity/poster/800382.jpg'), true);
+  assert.equal(isSafeCdnImageUrl('https://res.huoying.qq.com/NarutoBeta11.43Build300/assets/operatingActivity/poster/800382.jpg?x=1'), false);
+  assert.equal(isSafeCdnImageUrl('https://res.huoying.qq.com/NarutoBeta11.43Build300/config/foo.xml'), false);
+  assert.equal(isSafeCdnImageUrl('javascript:alert(1)'), false);
+});
+
+test('Beijing Wednesday schedule detection and version parsing work accurately', () => {
+  const tue = Date.parse('2026-12-15T12:00:00+08:00');
+  const wedEarly = Date.parse('2026-12-16T08:29:00+08:00');
+  const wedStart = Date.parse('2026-12-16T08:30:00+08:00');
+  const wedEnd = Date.parse('2026-12-16T22:30:00+08:00');
+  const wedLate = Date.parse('2026-12-16T22:31:00+08:00');
+  const thu = Date.parse('2026-12-17T09:00:00+08:00');
+
+  assert.equal(isWednesdayBeijing(tue), false);
+  assert.equal(isWednesdayBeijing(wedEarly), true);
+  assert.equal(isWednesdayProbeWindow(wedEarly), false);
+  assert.equal(isWednesdayProbeWindow(wedStart), true);
+  assert.equal(isWednesdayProbeWindow(wedEnd), true);
+  assert.equal(isWednesdayProbeWindow(wedLate), false);
+  assert.equal(isWednesdayBeijing(thu), false);
+
+  const parsedJs = parseVersionJs('var config = "NarutoBeta11.42Build302";\nvar version = "NarutoBeta11.42Build302";');
+  assert.equal(parsedJs.version, 'NarutoBeta11.42Build302');
+  assert.deepEqual(parseGameVersion('NarutoBeta11.42Build302'), {
+    raw: 'NarutoBeta11.42Build302',
+    prefix: 'NarutoBeta',
+    major: 11,
+    minor: 42,
+    build: 302
+  });
+  assert.equal(parseGameVersion('../bad'), null);
+});
+
+test('parseResourceCfg decodes LZMA+AMF3 manifest and rejects oversized headers', () => {
+  const cfg = buildTestResourceCfg({
+    'config/operatingActivity/ActivityTimeCFG.xml': 'NarutoBeta11.43Build300',
+    'assets/loading/297.jpg': 'NarutoBeta11.43Build300'
+  });
+  const map = parseResourceCfg(cfg);
+  assert.equal(map['config/operatingActivity/ActivityTimeCFG.xml'].tag, 'NarutoBeta11.43Build300');
+  assert.equal(map['assets/loading/297.jpg'].tag, 'NarutoBeta11.43Build300');
+
+  // Craft a fake 13-byte LZMA header declaring 64 MiB output (> 32 MiB cap)
+  const bomb = Buffer.alloc(16);
+  bomb[0] = 0x5d;
+  bomb.writeUInt32LE(64 * 1024 * 1024, 5);
+  assert.throws(() => parseResourceCfg(bomb), /安全上限/);
+  assert.throws(() => parseResourceCfg(Buffer.from([1, 2, 3])), /头部无效/);
+});
+
+test('diff engines clean CDATA rich text, extract all 5 categories, and filter noise', () => {
+  assert.equal(
+    cleanGameRichText('<![CDATA[攻击<font color="#4dc831">1</font>体<br/>造成倒地]]>'),
+    '攻击1体\n造成倒地'
+  );
+
+  const oldAct = '<items><row><id>800065</id><name>限时忍者招募</name><beginTime>1795035600</beginTime><endTime>1795622399</endTime></row></items>';
+  const newAct = '<items><row><id>800065</id><name>限时忍者招募</name><beginTime>1797454800</beginTime><endTime>1798041599</endTime></row></items>';
+  const acts = diffActivitySchedules(oldAct, newAct);
+  assert.equal(acts.length, 1);
+  assert.equal(acts[0].name, '限时忍者招募');
+  assert.equal(acts[0].durationDays, 7);
+  assert.equal(acts[0].isNew, false);
+
+  const vmap = {
+    'assets/user/ninja/ninjaBigImg/11017701.png': { tag: 'NarutoBeta11.43Build300' },
+    'assets/skill/40/21017707.png': { tag: 'NarutoBeta11.43Build300' },
+    'assets/bag/item/10800051.png': { tag: 'NarutoBeta11.43Build300' }
+  };
+  const parsedNS = diffNewNinjasAndSkills({
+    oldNinjaXml: '<items></items>',
+    newNinjaXml: '<items><row><id>11017701</id><name>阿三老师</name><type>0</type><starLevel>3</starLevel><property>3</property></row></items>',
+    newCardXml: '<items><row><id>20400510</id><name>阿三老师</name><ninja>11017701</ninja><cardFragNum>80</cardFragNum><desc>招募材料</desc></row></items>',
+    newIntroXml: '<items><row><id>11017701</id><desc>与{猿飞日斩}配合</desc><words>演绎歌曲！</words></row></items>',
+    newNinjaSkillXml: '<items><row><id>11017701</id><specials>21017707</specials><normals></normals><skills></skills></row></items>',
+    oldSkillXml: '<items><row><id>21000001</id><name>老技能A</name><displayType>11</displayType><desc>描述不变</desc><mp>20</mp><cd>2</cd><enterCd>1</enterCd><isImmediately>0</isImmediately></row></items>',
+    newSkillXml: '<items>' +
+      '<row><id>21000001</id><name>老技能A</name><displayType>12</displayType><desc>描述不变</desc><mp>20</mp><cd>2</cd><enterCd>1</enterCd><isImmediately>0</isImmediately></row>' +
+      '<row><id>21017707</id><name>热情的合奏！</name><displayType>2</displayType><iconId>21017707</iconId><showIcon>1</showIcon><mp>20</mp><cd>2</cd><enterCd>1</enterCd><isImmediately>1</isImmediately><desc><![CDATA[无视<font color="#4dc831">护盾</font>]]></desc></row>' +
+      '</items>',
+    // Simulate official row insert shifting IDs for unchanged keyword "十尾人柱力"
+    oldKeyDescXml: '<items><row><id>458</id><keys>破甲</keys><desc>旧破甲说明</desc></row><row><id>459</id><keys>十尾人柱力</keys><desc>不变说明</desc></row></items>',
+    newKeyDescXml: '<items><row><id>458</id><keys>破甲</keys><desc>新破甲说明</desc></row><row><id>460</id><keys>十尾人柱力</keys><desc>不变说明</desc></row></items>',
+    newVmap: vmap,
+    aheadVersion: 'NarutoBeta11.43Build300'
+  });
+
+  assert.equal(parsedNS.newNinjas.length, 1);
+  assert.equal(parsedNS.newNinjas[0].element, '风');
+  assert.equal(parsedNS.newNinjas[0].fragNum, 80);
+  assert.equal(parsedNS.newNinjas[0].skills[0].desc, '无视护盾');
+  assert.equal(parsedNS.skillChanges.modifiedSkills.length, 0); // displayType-only noise filtered
+  assert.equal(parsedNS.skillChanges.keywordChanges.length, 1); // ID-shifted unchanged keyword filtered
+  assert.equal(parsedNS.skillChanges.keywordChanges[0].key, '破甲');
+
+  const items = diffItems({
+    oldCommonXml: '<items><row><id>10800051</id><name>宝箱钥匙</name><expireTime>1795622399</expireTime><desc>限时招募用</desc></row></items>',
+    newCommonXml: '<items><row><id>10800051</id><name>宝箱钥匙</name><expireTime>1798041599</expireTime><desc>限时招募用</desc></row></items>',
+    oldCardXml: '<items></items>',
+    newCardXml: '<items><row><id>20400510</id><name>阿三老师</name><cardFragNum>80</cardFragNum><desc>招募材料</desc></row></items>',
+    newVmap: vmap,
+    aheadVersion: 'NarutoBeta11.43Build300'
+  });
+  assert.equal(items.length, 2);
+  assert.equal(items[0].name, '宝箱钥匙');
+  assert.equal(items[1].name, '阿三老师（忍者碎片）');
+});
+
+test('CdnPreviewService deduplicates Wednesday login & realtime notifications, persists state, and sanitizes cached URLs', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdn-preview-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const stateFile = path.join(dir, 'cdn-preview.json');
+
+  const oldCfg = buildTestResourceCfg({ 'config/operatingActivity/ActivityTimeCFG.xml': 'NarutoBeta11.42Build301' });
+  const newCfg300 = buildTestResourceCfg({
+    'config/operatingActivity/ActivityTimeCFG.xml': 'NarutoBeta11.43Build300',
+    'assets/loading/297.jpg': 'NarutoBeta11.43Build300'
+  });
+  const newCfg301 = buildTestResourceCfg({
+    'config/operatingActivity/ActivityTimeCFG.xml': 'NarutoBeta11.43Build301',
+    'assets/loading/297.jpg': 'NarutoBeta11.43Build300'
+  });
+  const oldActBuf = zlib.deflateSync(Buffer.from('<items><row><id>800065</id><name>限时忍者招募</name><beginTime>1795035600</beginTime><endTime>1795622399</endTime></row></items>'));
+  const newActBuf = zlib.deflateSync(Buffer.from('<items><row><id>800065</id><name>限时忍者招募</name><beginTime>1797454800</beginTime><endTime>1798041599</endTime></row></items>'));
+
+  let liveVersion = 'NarutoBeta11.42Build302';
+  let has301 = false;
+  let nowMs = Date.parse('2026-12-16T10:30:00+08:00'); // Wednesday
+
+  const mockRequest = async (url, opts = {}) => {
+    if (url.startsWith('https://game.huoying.qq.com/version.js')) {
+      return { statusCode: 200, headers: {}, body: Buffer.from('var version = "' + liveVersion + '";') };
+    }
+    if (opts.method === 'HEAD') {
+      if (url.includes('NarutoBeta11.43Build300/resource.cfg')) {
+        return { statusCode: 200, headers: { 'last-modified': 'Wed, 16 Dec 2026 01:09:55 GMT' }, body: Buffer.alloc(0) };
+      }
+      if (has301 && url.includes('NarutoBeta11.43Build301/resource.cfg')) {
+        return { statusCode: 200, headers: { 'last-modified': 'Wed, 16 Dec 2026 09:20:00 GMT' }, body: Buffer.alloc(0) };
+      }
+      return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+    }
+    if (url.includes('NarutoBeta11.42Build302/resource.cfg')) return { statusCode: 200, headers: {}, body: oldCfg };
+    if (url.includes('NarutoBeta11.43Build300/resource.cfg')) return { statusCode: 200, headers: {}, body: newCfg300 };
+    if (url.includes('NarutoBeta11.43Build301/resource.cfg')) return { statusCode: 200, headers: {}, body: newCfg301 };
+    if (url.includes('NarutoBeta11.42Build301/config/operatingActivity/ActivityTimeCFG.xml')) return { statusCode: 200, headers: {}, body: oldActBuf };
+    if (url.includes('ActivityTimeCFG.xml')) return { statusCode: 200, headers: {}, body: newActBuf };
+    return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+  };
+
+  const notifications = [];
+  const svc = new CdnPreviewService({ stateFile, request: mockRequest, now: () => nowMs });
+  svc.on('notify', ev => notifications.push(ev));
+
+  // 1) Wednesday login check -> finds 11.43Build300 and emits once
+  const r1 = await svc.checkNow({ manual: false, reason: 'wednesday-login' });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.found, true);
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].reason, 'wednesday-login');
+  assert.equal(svc.hasUnread(), true);
+  assert.equal(r1.snapshot.report.media.loadingImages.length, 1);
+
+  // 2) Duplicate Wednesday login check on same day does NOT re-notify
+  await svc.checkNow({ manual: false, reason: 'wednesday-login' });
+  assert.equal(notifications.length, 1);
+
+  // 3) Marking read clears unread and persists across restart
+  svc.markRead();
+  assert.equal(svc.hasUnread(), false);
+
+  // Inject an unsafe URL into cached JSON on disk to confirm reload sanitizer strips it
+  const tampered = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  tampered.report.media.loadingImages.push({ name: 'evil.png', imageUrl: 'https://evil.example/a.png' });
+  fs.writeFileSync(stateFile, JSON.stringify(tampered));
+
+  const svc2 = new CdnPreviewService({ stateFile, request: mockRequest, now: () => nowMs });
+  assert.equal(svc2.hasUnread(), false);
+  assert.equal(svc2.snapshot().report.media.loadingImages[1].imageUrl, '');
+
+  // 4) Afternoon revision Build301 triggers a fresh realtime notification
+  const n2 = [];
+  svc2.on('notify', ev => n2.push(ev));
+  has301 = true;
+  nowMs = Date.parse('2026-12-16T17:30:00+08:00');
+  await svc2.checkNow({ manual: false, reason: 'realtime' });
+  assert.equal(n2.length, 1);
+  assert.equal(n2[0].reason, 'realtime');
+  assert.equal(n2[0].aheadVersion, 'NarutoBeta11.43Build301');
+
+  // 5) Once live catches up to aheadVersion, unread & hasAhead clear automatically
+  liveVersion = 'NarutoBeta11.43Build301';
+  await svc2.checkNow({ manual: true });
+  assert.equal(svc2.isAheadActive(), false);
+  assert.equal(svc2.hasUnread(), false);
+
+  // 6) Disabling blocks automatic checks while still permitting explicit manual check
+  svc2.setEnabled(false);
+  const autoBlocked = await svc2.checkNow({ manual: false, reason: 'realtime' });
+  assert.equal(autoBlocked.disabled, true);
+  const manualAllowed = await svc2.checkNow({ manual: true });
+  assert.equal(manualAllowed.ok, true);
+  svc2.stop();
+});
+
+test('setEnabled(false) cancels in-flight automatic check cleanly without emitting notify', async () => {
+  let resolveReq;
+  const svc = new CdnPreviewService({
+    now: () => Date.parse('2026-12-16T10:00:00+08:00'),
+    request: () => new Promise(resolve => { resolveReq = resolve; })
+  });
+  let notified = false;
+  svc.on('notify', () => { notified = true; });
+  const pending = svc.checkNow({ manual: false, reason: 'realtime' });
+  assert.equal(svc.checking, true);
+  svc.setEnabled(false);
+  resolveReq({ statusCode: 200, headers: {}, body: Buffer.from('var version = "NarutoBeta11.42Build302";') });
+  const res = await pending;
+  assert.equal(res.cancelled, true);
+  assert.equal(svc.checking, false);
+  assert.equal(notified, false);
+});
+
+test('wednesdayCdnPreview setting defaults to true, persists atomically, and is runtime-toggleable', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdn-preview-settings-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.equal(defaults.wednesdayCdnPreview, true);
+  assert.equal(reloadSettings.includes('wednesdayCdnPreview'), false);
+  const file = path.join(dir, 'settings.json');
+  const s = new Settings(file);
+  assert.equal(s.get('wednesdayCdnPreview'), true);
+  s.set('wednesdayCdnPreview', false);
+  assert.equal(new Settings(file).get('wednesdayCdnPreview'), false);
+});
+
+test('streaming zlib inflate enforces output byte cap without falling back to binary text', async () => {
+  const plain = '<root>hello</root>';
+  const zipped = zlib.deflateSync(Buffer.from(plain, 'utf8'));
+  assert.equal(await decodeMaybeZlibText(zipped, 1024), plain);
+  assert.equal(await decodeMaybeZlibText(Buffer.from(plain, 'utf8'), 1024), plain);
+
+  const bomb = zlib.deflateSync(Buffer.alloc(4096, 'A'));
+  await assert.rejects(() => decodeMaybeZlibText(bomb, 512), /安全上限/);
+});
+
+test('parseResourceCfg rejects oversized LZMA dictSize and malformed AMF3 payloads', () => {
+  // Valid propsByte (93) and small output size (64), but huge dictSize (64 MiB > 32 MiB cap)
+  const hugeDict = Buffer.alloc(16);
+  hugeDict[0] = 93;
+  hugeDict.writeUInt32LE(64 * 1024 * 1024, 1);
+  hugeDict.writeUInt32LE(64, 5);
+  assert.throws(() => parseResourceCfg(hugeDict), /字典超出安全上限/);
+
+  const compressAmf = amfBuf => {
+    const hdr = Buffer.alloc(4);
+    hdr.writeUInt32BE(amfBuf.length, 0);
+    const pad = amfBuf.length < 4 ? Buffer.alloc(4 - amfBuf.length) : Buffer.alloc(0);
+    return Buffer.from(lzma.compressFile(Buffer.concat([hdr, amfBuf, pad])));
+  };
+  // Out-of-bounds objRef in Dictionary (marker 0x11, ref 0x00 -> index 0 when objRefs is empty)
+  assert.throws(() => parseResourceCfg(compressAmf(Buffer.from([0x11, 0x00]))), /对象引用越界/);
+  // Unknown AMF3 marker
+  assert.throws(() => parseResourceCfg(compressAmf(Buffer.from([0x7f]))), /不支持的 AMF3 类型标记/);
+  // Externalizable object flag (marker 0x0a, ref = 0b0111 = 7 -> inline obj, inline trait, externalizable=1)
+  assert.throws(() => parseResourceCfg(compressAmf(Buffer.from([0x0a, 0x07]))), /Externalizable/);
+});
+
+test('rich text preserves numeric comparisons & hex entities; template XML handles single quotes and non-self-closing tags', () => {
+  assert.equal(
+    cleanGameRichText('<![CDATA[<font color="#ff0">生命&lt;30%且伤害&gt;20%&#x21;</font><br/>换行]]>'),
+    '生命<30%且伤害>20%!\n换行'
+  );
+  const tpl = parseTemplateActivityIds(
+    "<root><activity id='901' config='config/a.xml' asset='assets/a.jpg'><child/></activity></root>"
+  );
+  assert.equal(tpl['901'].config, 'config/a.xml');
+  assert.equal(tpl['901'].asset, 'assets/a.jpg');
+});
+
+test('partial old XML fetch failure aborts cleanly without fabricating fake diffs or notifying', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdn-preview-partial-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const stateFile = path.join(dir, 'cdn-preview.json');
+
+  const oldCfg = buildTestResourceCfg({ 'config/operatingActivity/ActivityTimeCFG.xml': 'NarutoBeta11.42Build301' });
+  const newCfg = buildTestResourceCfg({ 'config/operatingActivity/ActivityTimeCFG.xml': 'NarutoBeta11.43Build300' });
+  const newActBuf = zlib.deflateSync(Buffer.from('<root><row><id>1</id><name>旧活动</name><beginTime>1797454800</beginTime><endTime>1798041599</endTime></row></root>'));
+
+  const notifications = [];
+  const svc = new CdnPreviewService({
+    stateFile,
+    now: () => Date.parse('2026-12-16T10:00:00+08:00'),
+    request: async (url, opts) => {
+      if (url.startsWith('https://game.huoying.qq.com/version.js')) {
+        return { statusCode: 200, headers: {}, body: Buffer.from('var version = "NarutoBeta11.42Build302";') };
+      }
+      if (opts.method === 'HEAD' && url.includes('NarutoBeta11.43Build300/resource.cfg')) {
+        return { statusCode: 200, headers: { 'last-modified': 'Wed, 16 Dec 2026 02:00:00 GMT' }, body: Buffer.alloc(0) };
+      }
+      if (opts.method === 'HEAD') return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+      if (url.includes('NarutoBeta11.42Build302/resource.cfg')) return { statusCode: 200, headers: {}, body: oldCfg };
+      if (url.includes('NarutoBeta11.43Build300/resource.cfg')) return { statusCode: 200, headers: {}, body: newCfg };
+      if (url.includes('NarutoBeta11.42Build301/config/operatingActivity/ActivityTimeCFG.xml')) {
+        return { statusCode: 502, headers: {}, body: Buffer.alloc(0) };
+      }
+      if (url.includes('ActivityTimeCFG.xml')) return { statusCode: 200, headers: {}, body: newActBuf };
+      return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+    }
+  });
+  svc.on('notify', ev => notifications.push(ev));
+
+  const res = await svc.checkNow({ manual: false, reason: 'realtime' });
+  assert.equal(res.ok, false);
+  assert.equal(notifications.length, 0);
+  assert.equal(svc.snapshot().report, null);
+});
+
+test('probe resilience: retains Build300 on Build301 network error, finds Build301 if Build300 skipped, and clears unread when live surpasses ahead', async () => {
+  assert.ok(compareGameVersion('NarutoBeta11.43Build300', 'NarutoBeta11.43Build301') < 0);
+  assert.ok(compareGameVersion('NarutoBeta11.44Build300', 'NarutoBeta11.43Build301') > 0);
+
+  // Case A: Build300 exists, Build301 throws transient error -> keeps Build300
+  const svcA = new CdnPreviewService({
+    request: async url => {
+      if (url.includes('NarutoBeta11.43Build300/resource.cfg')) {
+        return { statusCode: 200, headers: { 'last-modified': 'Wed, 16 Dec 2026 02:00:00 GMT' }, body: Buffer.alloc(0) };
+      }
+      if (url.includes('NarutoBeta11.43Build301/resource.cfg')) throw new Error('ECONNRESET');
+      return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+    }
+  });
+  const hitA = await svcA._probeAheadBuild('NarutoBeta11.42Build302');
+  assert.equal(hitA?.version, 'NarutoBeta11.43Build300');
+
+  // Case B: Build300 is 404, Build301 exists -> still discovers Build301
+  const svcB = new CdnPreviewService({
+    request: async url => {
+      if (url.includes('NarutoBeta11.43Build301/resource.cfg')) {
+        return { statusCode: 200, headers: { 'last-modified': 'Wed, 16 Dec 2026 02:10:00 GMT' }, body: Buffer.alloc(0) };
+      }
+      return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+    }
+  });
+  const hitB = await svcB._probeAheadBuild('NarutoBeta11.42Build302');
+  assert.equal(hitB?.version, 'NarutoBeta11.43Build301');
+
+  // Case C: live advances past cached aheadVersion (11.43Build301 > 11.43Build300) -> unread & hasAhead clear
+  svcA.state.report = { aheadVersion: 'NarutoBeta11.43Build300', uploadedAtRaw: 't1' };
+  svcA.state.liveVersion = 'NarutoBeta11.42Build302';
+  assert.equal(svcA.isAheadActive(), true);
+  assert.equal(svcA.hasUnread(), true);
+  svcA.state.liveVersion = 'NarutoBeta11.43Build301';
+  assert.equal(svcA.isAheadActive(), false);
+  assert.equal(svcA.hasUnread(), false);
+});
+
+test('cancellation ignores in-flight rejection after stop/disable and concurrent checkNow returns busy', async () => {
+  let rejectReq;
+  let destroyed = false;
+  const svc = new CdnPreviewService({
+    now: () => Date.parse('2026-12-16T10:00:00+08:00'),
+    request: (_url, opts) => new Promise((_resolve, reject) => {
+      rejectReq = reject;
+      opts.onRequest?.({ destroy: () => { destroyed = true; reject(new Error('aborted')); } });
+    })
+  });
+  const p1 = svc.checkNow({ manual: false, reason: 'realtime' });
+  const p2 = await svc.checkNow({ manual: true });
+  assert.equal(p2.busy, true);
+  svc.setEnabled(false);
+  assert.equal(destroyed, true);
+  rejectReq(new Error('aborted'));
+  const r1 = await p1;
+  assert.equal(r1.cancelled, true);
+  assert.equal(svc.snapshot().lastError, '');
+  assert.equal(svc.checking, false);
+});
+
+test('corrupted cached sub-structures are sanitized cleanly on reload', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdn-preview-corrupt-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const stateFile = path.join(dir, 'cdn-preview.json');
+  fs.writeFileSync(stateFile, JSON.stringify({
+    liveVersion: 'NarutoBeta11.42Build302',
+    report: {
+      aheadVersion: 'NarutoBeta11.43Build300',
+      activities: [null, { id: '1', name: '活动A' }],
+      newNinjas: [null, { id: '100', skills: [null, { id: '2', iconUrl: 'javascript:alert(1)' }] }],
+      skillChanges: { modifiedSkills: [null, { id: '3', name: '旧技', changes: 'not-array' }], keywordChanges: [null] },
+      items: [null, { id: '5', name: '道具', iconUrl: 'http://res.huoying.qq.com/x.png' }]
+    }
+  }));
+  const svc = new CdnPreviewService({ stateFile });
+  const snap = svc.snapshot();
+  assert.equal(snap.report.activities.length, 1);
+  assert.equal(snap.report.newNinjas.length, 1);
+  assert.equal(snap.report.newNinjas[0].skills[0].iconUrl, '');
+  assert.deepEqual(snap.report.skillChanges.modifiedSkills[0].changes, []);
+  assert.equal(snap.report.items[0].iconUrl, '');
+  assert.ok(snap.summaryText.includes('1 项活动档期'));
+});

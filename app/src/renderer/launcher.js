@@ -245,6 +245,41 @@ async function initialize() {
   if (state.runningInWine) closeChoices = window.enableSettingChoices();
   applyTheme(state.appearance);
   if(state.bossError)showError(state.bossError);
+  const previewLink = document.getElementById('previewLink');
+  const previewDot = document.getElementById('previewDot');
+  const previewBanner = document.getElementById('previewBanner');
+  const previewBannerTitle = document.getElementById('previewBannerTitle');
+  const previewBannerSummary = document.getElementById('previewBannerSummary');
+  const previewToggle = document.getElementById('wednesdayCdnPreview');
+  function syncPreviewState(snap) {
+    if (!snap || typeof snap !== 'object') return;
+    previewDot.hidden = !snap.unread;
+    previewLink.title = snap.hasAhead && snap.report
+      ? ('周三更新前瞻：' + snap.report.aheadVersion.replace(/^NarutoBeta/, '') + '（' + snap.summaryText + '）')
+      : '查看周三更新前瞻（腾讯公开 CDN 增量对比）';
+    if (previewToggle && !saving.has(previewToggle)) {
+      state.settings.wednesdayCdnPreview = snap.enabled !== false;
+      previewToggle.checked = state.settings.wednesdayCdnPreview;
+    }
+    if (!snap.unread) previewBanner.hidden = true;
+  }
+  function showPreviewBanner(payload) {
+    if (!payload || typeof payload !== 'object') return;
+    const shortVer = String(payload.aheadVersion || '').replace(/^NarutoBeta/, '');
+    previewBannerTitle.textContent = (payload.reason === 'realtime' ? '实时捕获下周前瞻' : '周三更新前瞻') + (shortVer ? (' · ' + shortVer) : '');
+    previewBannerSummary.textContent = payload.summaryText || '发现领先正式服的新版本资源，点击查看详情';
+    previewBanner.hidden = false;
+  }
+  previewLink.onclick = () => { previewBanner.hidden = true; api.invoke('cdn-preview', 'open').catch(showError); };
+  document.getElementById('previewBannerOpen').onclick = () => { previewBanner.hidden = true; api.invoke('cdn-preview', 'open').catch(showError); };
+  document.getElementById('previewBannerClose').onclick = () => { previewBanner.hidden = true; };
+  api.on('cdn-preview-state', (_event, snap) => syncPreviewState(snap));
+  api.on('cdn-preview-notify', (_event, payload) => {
+    if (payload?.snapshot) syncPreviewState(payload.snapshot);
+    if (payload?.snapshot && payload.snapshot.unread === false) return;
+    showPreviewBanner(payload);
+  });
+  api.invoke('cdn-preview', 'state').then(syncPreviewState).catch(() => {});
   api.invoke('check-for-update').then(update => {
     if (!update) return;
     const notice = '发现新版本 v' + update.latest;

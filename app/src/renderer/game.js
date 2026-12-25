@@ -1678,6 +1678,8 @@
         miFps.textContent = enabled ? '隐藏帧率' : '显示帧率';
         showFps(null);
         ipcRenderer.send('show-game-fps', enabled);
+      } else if (act === 'cdn-preview') {
+        ipcRenderer.invoke('cdn-preview', 'open').catch(() => alert('无法打开周三更新前瞻，请重试'));
       } else if (act === 'udon-wiki') {
         ipcRenderer.invoke('open-udon-wiki').catch(() => alert('无法打开乌冬wiki，请重试'));
       } else if (act === 'fullscreen') {
@@ -1801,6 +1803,37 @@
     ipcRenderer.on('theme-update', (event, colors) => {
       applyTheme(colors);
     });
+
+    const previewNoticeBar = document.getElementById('preview-notice-bar');
+    const previewNoticeText = document.getElementById('preview-notice-text');
+    const moreUnreadDot = document.getElementById('moreUnreadDot');
+    const miCdnPreview = document.getElementById('miCdnPreview');
+    function setPreviewBarVisible(visible) {
+      if (previewNoticeBar.hidden === !visible) return;
+      previewNoticeBar.hidden = !visible;
+      syncGuestResize();
+    }
+    function syncGamePreviewState(snap) {
+      if (!snap || typeof snap !== 'object') return;
+      if (moreUnreadDot) moreUnreadDot.hidden = !snap.unread;
+      if (miCdnPreview) miCdnPreview.textContent = snap.unread ? '周三更新前瞻（有新预告）' : '周三更新前瞻';
+      if (!snap.unread) setPreviewBarVisible(false);
+    }
+    document.getElementById('preview-notice-open').onclick = () => {
+      setPreviewBarVisible(false);
+      ipcRenderer.invoke('cdn-preview', 'open').catch(() => {});
+    };
+    document.getElementById('preview-notice-close').onclick = () => setPreviewBarVisible(false);
+    ipcRenderer.on('cdn-preview-state', (_event, snap) => syncGamePreviewState(snap));
+    ipcRenderer.on('cdn-preview-notify', (_event, payload) => {
+      if (payload?.snapshot) syncGamePreviewState(payload.snapshot);
+      if (payload?.snapshot && payload.snapshot.unread === false) return;
+      const shortVer = String(payload?.aheadVersion || '').replace(/^NarutoBeta/, '');
+      const prefix = payload?.reason === 'realtime' ? '实时捕获下周前瞻' : '周三更新前瞻';
+      previewNoticeText.textContent = prefix + (shortVer ? ('（' + shortVer + '）：') : '：') + (payload?.summaryText || '发现下周更新预告');
+      setPreviewBarVisible(true);
+    });
+    ipcRenderer.invoke('cdn-preview', 'state').then(syncGamePreviewState).catch(() => {});
 
     ipcRenderer.on('speed-update', (event, speed) => {
       if(typeof speed==='number'){globalSpeed=speed;speedMode='global';}

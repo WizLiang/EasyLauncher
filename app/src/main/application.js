@@ -26,6 +26,7 @@ const shortcutKeys = require('../renderer/shortcut-keys');
 const THEMES = require('./themes');
 const { title: usageNoticeTitle, paragraphs: usageNotice } = require('./usage-notice');
 const { checkForUpdate } = require('./update-check');
+const { CdnPreviewService } = require('./cdn-preview');
 const { OFFICIAL, QQGAME, attachLoginMemory } = require('./game-runtime');
 const easyplusplus = require('./easyplusplus-launch');
 const easyplusplusControl = require('./easyplusplus-control');
@@ -110,6 +111,46 @@ function start({ app, paths, settings, resource }) {
   }
   const replayStore=new (require('./battle-replays').BattleReplays)(path.join(paths.root,'replays'),()=>broadcast('battle-replays-changed'));
   const activities=new (require('./timed-activities').Activities)(path.join(paths.root,'timed-activities.json'),()=>settings.get('autoFairyActivity'));
+  const cdnPreview = new CdnPreviewService({
+    stateFile: path.join(paths.root, 'cdn-preview.json'),
+    enabled: settings.get('wednesdayCdnPreview'),
+    log
+  });
+  let previewWindow = null;
+  cdnPreview.on('state-changed', snap => { if (!quitting) broadcast('cdn-preview-state', snap); });
+  cdnPreview.on('notify', payload => {
+    if (quitting) return;
+    if (previewWindow && !previewWindow.isDestroyed() && previewWindow.isVisible()) {
+      cdnPreview.markRead();
+      return;
+    }
+    broadcast('cdn-preview-notify', payload);
+  });
+  function openPreviewWindow() {
+    if (quitting) return null;
+    if (previewWindow && !previewWindow.isDestroyed()) {
+      if (previewWindow.isMinimized()) previewWindow.restore();
+      previewWindow.show();
+      previewWindow.focus();
+      cdnPreview.markRead();
+      return previewWindow;
+    }
+    const win = makeWindow({ width: 780, height: 640, minWidth: 580, minHeight: 460, show: false });
+    previewWindow = win;
+    win.once('closed', () => { if (previewWindow === win) previewWindow = null; });
+    win.loadFile(renderer('preview-dialog.html')).then(() => {
+      if (!quitting && !win.isDestroyed()) {
+        win.show();
+        win.focus();
+      }
+    }).catch(error => {
+      log('周三更新前瞻窗口加载失败：' + error.message);
+      if (previewWindow === win) previewWindow = null;
+      if (!win.isDestroyed()) win.destroy();
+    });
+    cdnPreview.markRead();
+    return win;
+  }
   let dailyPlans;
   let shopPlans;
   let mapPlayersToggle = Promise.resolve();
@@ -870,6 +911,14 @@ function start({ app, paths, settings, resource }) {
       updateShown = true;
       return { ...latest, announce };
     });
+    handle('cdn-preview', async (_event, action) => {
+      if (action === 'init') return { appearance: colors(), preview: cdnPreview.markRead() };
+      if (action === 'state') return cdnPreview.snapshot();
+      if (action === 'open') { openPreviewWindow(); return true; }
+      if (action === 'check') return cdnPreview.checkNow({ manual: true });
+      if (action === 'mark-read') return cdnPreview.markRead();
+      throw new Error('不支持的前瞻操作');
+    });
     handle('quit', () => app.quit());
     handle('set-setting', async (_event, key, value) => {
       checkSettingChange(guests, key);
@@ -911,6 +960,7 @@ function start({ app, paths, settings, resource }) {
         for (const controller of visibilityControllers.values()) controller.updateDisplaySettings();
       }
       if (key === 'autoFairyActivity') activities.refreshDefaults();
+      if (key === 'wednesdayCdnPreview') cdnPreview.setEnabled(value);
       if (key === 'autoOnlineGifts') for (const controller of visibilityControllers.values()) controller.updateOnlineGifts();
       if (key === 'autoFestivalGifts' && !value) for (const controller of visibilityControllers.values()) controller.festivalGifts.stop();
       if (key === 'recordPotionGains') {
@@ -1606,6 +1656,7 @@ function start({ app, paths, settings, resource }) {
   app.on('before-quit', () => {
     quitting = true;
     officialSessions?.disarmForQuit();
+    cdnPreview.stop();
     audioVolume.stop();
     if(scheduler)scheduler.stop();if (speed) speed.stop(); if (videoCache) videoCache.stop();
   });
@@ -1701,6 +1752,7 @@ function start({ app, paths, settings, resource }) {
     const launch = easyplusplus.request(process.argv);
     if (launch) await launchAutomation(launch);
     else showLauncher();
+    cdnPreview.start();
     log('EasyLauncher 已启动；数据目录位于程序目录内');
   }).catch(error => { dialog.showErrorBox('EasyLauncher 无法启动', error.message); app.exit(1); });
 }
