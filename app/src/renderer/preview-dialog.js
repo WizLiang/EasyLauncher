@@ -62,6 +62,7 @@
     if (!isSafeCdnImage(url)) return;
     lastFocusBeforeLightbox = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     lightboxImg.src = url;
+    lightboxImg.alt = caption || '原图预览';
     lightboxCap.textContent = caption || '点击任意空白处或按 Esc 关闭';
     lightbox.hidden = false;
     if (lightboxClose) lightboxClose.focus();
@@ -70,6 +71,7 @@
   function closeLightbox() {
     lightbox.hidden = true;
     lightboxImg.removeAttribute('src');
+    lightboxImg.alt = '';
     if (lastFocusBeforeLightbox && document.contains(lastFocusBeforeLightbox)) {
       lastFocusBeforeLightbox.focus();
     }
@@ -80,6 +82,11 @@
     if (ev.target === lightbox || ev.target === lightboxClose) closeLightbox();
   });
   if (lightboxClose) lightboxClose.addEventListener('click', closeLightbox);
+  document.addEventListener('focusin', ev => {
+    if (!lightbox.hidden && !lightbox.contains(ev.target) && lightboxClose) {
+      lightboxClose.focus();
+    }
+  });
 
   function shortVer(ver) {
     return String(ver || '').replace(/^NarutoBeta/, '');
@@ -476,6 +483,11 @@
   btnCloseTop.addEventListener('click', closeWin);
   btnCloseFoot.addEventListener('click', closeWin);
   window.addEventListener('keydown', ev => {
+    if (!lightbox.hidden && ev.key === 'Tab') {
+      ev.preventDefault();
+      if (lightboxClose) lightboxClose.focus();
+      return;
+    }
     if (ev.key === 'Escape') {
       if (!lightbox.hidden) closeLightbox();
       else closeWin();

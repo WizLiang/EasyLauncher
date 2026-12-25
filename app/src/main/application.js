@@ -117,10 +117,25 @@ function start({ app, paths, settings, resource }) {
     log
   });
   let previewWindow = null;
+  const observedPreviewSessions = new WeakSet();
+  function attachPreviewVersionObserver(ses) {
+    if (!ses || observedPreviewSessions.has(ses) || !ses.webRequest?.onCompleted) return;
+    observedPreviewSessions.add(ses);
+    ses.webRequest.onCompleted({
+      urls: [
+        'https://res.huoying.qq.com/NarutoBeta*/entry.swf*',
+        'https://res.huoying.qq.com/NarutoBeta*/resource.cfg*'
+      ]
+    }, details => {
+      if (details.statusCode !== 200) return;
+      const m = /^https:\/\/res\.huoying\.qq\.com\/(NarutoBeta\d+\.\d+Build\d+)\//.exec(details.url);
+      if (m) cdnPreview.observeLiveVersion(m[1]);
+    });
+  }
   cdnPreview.on('state-changed', snap => { if (!quitting) broadcast('cdn-preview-state', snap); });
   cdnPreview.on('notify', payload => {
     if (quitting) return;
-    if (previewWindow && !previewWindow.isDestroyed() && previewWindow.isVisible()) {
+    if (previewWindow && !previewWindow.isDestroyed() && previewWindow.isVisible() && previewWindow.isFocused()) {
       cdnPreview.markRead();
       return;
     }
@@ -142,13 +157,13 @@ function start({ app, paths, settings, resource }) {
       if (!quitting && !win.isDestroyed()) {
         win.show();
         win.focus();
+        cdnPreview.markRead();
       }
     }).catch(error => {
       log('周三更新前瞻窗口加载失败：' + error.message);
       if (previewWindow === win) previewWindow = null;
       if (!win.isDestroyed()) win.destroy();
     });
-    cdnPreview.markRead();
     return win;
   }
   let dailyPlans;
@@ -398,6 +413,7 @@ function start({ app, paths, settings, resource }) {
         log(`游戏标签 ${guest.id}：${isMainFrame ? '主页面' : '内嵌页面'}加载失败 ${pageHost(url)} ${description} (${code})`);
       });
       requestRouter.attach(guest.session);
+      attachPreviewVersionObserver(guest.session);
       guest.once('destroyed', () => {
         set.delete(guest);
         syncPageSettings();
@@ -911,11 +927,17 @@ function start({ app, paths, settings, resource }) {
       updateShown = true;
       return { ...latest, announce };
     });
-    handle('cdn-preview', async (_event, action) => {
+    handle('cdn-preview', async (event, action) => {
       if (action === 'init') return { appearance: colors(), preview: cdnPreview.markRead() };
       if (action === 'state') return cdnPreview.snapshot();
       if (action === 'open') { openPreviewWindow(); return true; }
-      if (action === 'check') return cdnPreview.checkNow({ manual: true });
+      if (action === 'check') {
+        const res = await cdnPreview.checkNow({ manual: true });
+        if (res.ok && res.found && previewWindow && !previewWindow.isDestroyed() && event.sender === previewWindow.webContents) {
+          return { ...res, snapshot: cdnPreview.markRead() };
+        }
+        return res;
+      }
       if (action === 'mark-read') return cdnPreview.markRead();
       throw new Error('不支持的前瞻操作');
     });

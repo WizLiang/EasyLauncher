@@ -239,8 +239,9 @@ test('CdnPreviewService deduplicates Wednesday login & realtime notifications, p
   assert.equal(svc.hasUnread(), true);
   assert.equal(r1.snapshot.report.media.loadingImages.length, 1);
 
-  // 2) Duplicate Wednesday login check on same day does NOT re-notify
+  // 2) Duplicate Wednesday login AND subsequent realtime check on same version do NOT re-notify
   await svc.checkNow({ manual: false, reason: 'wednesday-login' });
+  await svc.checkNow({ manual: false, reason: 'realtime' });
   assert.equal(notifications.length, 1);
 
   // 3) Marking read clears unread and persists across restart
@@ -256,7 +257,7 @@ test('CdnPreviewService deduplicates Wednesday login & realtime notifications, p
   assert.equal(svc2.hasUnread(), false);
   assert.equal(svc2.snapshot().report.media.loadingImages[1].imageUrl, '');
 
-  // 4) Afternoon revision Build301 triggers a fresh realtime notification
+  // 4) Afternoon revision Build301 triggers a fresh realtime notification, and restarting on the same Wednesday does NOT re-notify via login
   const n2 = [];
   svc2.on('notify', ev => n2.push(ev));
   has301 = true;
@@ -265,6 +266,13 @@ test('CdnPreviewService deduplicates Wednesday login & realtime notifications, p
   assert.equal(n2.length, 1);
   assert.equal(n2[0].reason, 'realtime');
   assert.equal(n2[0].aheadVersion, 'NarutoBeta11.43Build301');
+
+  const svcRestart = new CdnPreviewService({ stateFile, request: mockRequest, now: () => nowMs + 60000 });
+  const nRestart = [];
+  svcRestart.on('notify', ev => nRestart.push(ev));
+  await svcRestart.checkNow({ manual: false, reason: 'wednesday-login' });
+  assert.equal(nRestart.length, 0);
+  svcRestart.stop();
 
   // 5) Once live catches up to aheadVersion, unread & hasAhead clear automatically
   liveVersion = 'NarutoBeta11.43Build301';
@@ -476,4 +484,165 @@ test('corrupted cached sub-structures are sanitized cleanly on reload', t => {
   assert.deepEqual(snap.report.skillChanges.modifiedSkills[0].changes, []);
   assert.equal(snap.report.items[0].iconUrl, '');
   assert.ok(snap.summaryText.includes('1 项活动档期'));
+});
+
+test('required XML validation rejects missing manifest baseline, unparseable 200 HTML, and failed newSkillXml when ninja changed', async () => {
+  const versionBody = Buffer.from('var version = "NarutoBeta11.42Build302";');
+  const validActBuf = zlib.deflateSync(Buffer.from('<root><row><id>1</id><name>活动</name><beginTime>1797454800</beginTime><endTime>1798041599</endTime></row></root>'));
+
+  // A) oldVmap missing ActivityTimeCFG.xml while newVmap has it -> abort
+  const oldMissingCfg = buildTestResourceCfg({ 'assets/loading/old.jpg': 'NarutoBeta11.42Build301' });
+  const newActCfg = buildTestResourceCfg({ 'config/operatingActivity/ActivityTimeCFG.xml': 'NarutoBeta11.43Build300' });
+  const svcA = new CdnPreviewService({
+    now: () => Date.parse('2026-12-16T10:00:00+08:00'),
+    request: async (url, opts) => {
+      if (url.startsWith('https://game.huoying.qq.com/version.js')) return { statusCode: 200, headers: {}, body: versionBody };
+      if (opts.method === 'HEAD' && url.includes('11.43Build300')) return { statusCode: 200, headers: {}, body: Buffer.alloc(0) };
+      if (opts.method === 'HEAD') return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+      if (url.includes('11.42Build302/resource.cfg')) return { statusCode: 200, headers: {}, body: oldMissingCfg };
+      if (url.includes('11.43Build300/resource.cfg')) return { statusCode: 200, headers: {}, body: newActCfg };
+      return { statusCode: 200, headers: {}, body: validActBuf };
+    }
+  });
+  const resA = await svcA.checkNow({ manual: true });
+  assert.equal(resA.ok, false);
+  assert.match(resA.error, /缺少必需配置/);
+
+  // B) old ActivityTimeCFG.xml returns HTTP 200 HTML error page (0 parsed rows) -> abort
+  const oldActCfg = buildTestResourceCfg({ 'config/operatingActivity/ActivityTimeCFG.xml': 'NarutoBeta11.42Build301' });
+  const svcB = new CdnPreviewService({
+    now: () => Date.parse('2026-12-16T10:00:00+08:00'),
+    request: async (url, opts) => {
+      if (url.startsWith('https://game.huoying.qq.com/version.js')) return { statusCode: 200, headers: {}, body: versionBody };
+      if (opts.method === 'HEAD' && url.includes('11.43Build300')) return { statusCode: 200, headers: {}, body: Buffer.alloc(0) };
+      if (opts.method === 'HEAD') return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+      if (url.includes('11.42Build302/resource.cfg')) return { statusCode: 200, headers: {}, body: oldActCfg };
+      if (url.includes('11.43Build300/resource.cfg')) return { statusCode: 200, headers: {}, body: newActCfg };
+      if (url.includes('11.42Build301')) return { statusCode: 200, headers: {}, body: Buffer.from('<html>502 Bad Gateway</html>') };
+      return { statusCode: 200, headers: {}, body: validActBuf };
+    }
+  });
+  const resB = await svcB.checkNow({ manual: true });
+  assert.equal(resB.ok, false);
+  assert.match(resB.error, /为空表/);
+
+  // C) ninjaChanged=true, skillChanged=false, but newSkillXml fails -> abort instead of caching skill-less ninja
+  const oldNinjaCfg = buildTestResourceCfg({
+    'config/user/NinjaInfoCFG.xml': 'NarutoBeta11.42Build301',
+    'config/skill/SkillCFG.xml': 'NarutoBeta11.42Build301'
+  });
+  const newNinjaCfg = buildTestResourceCfg({
+    'config/user/NinjaInfoCFG.xml': 'NarutoBeta11.43Build300',
+    'config/skill/SkillCFG.xml': 'NarutoBeta11.42Build301'
+  });
+  const ninjaRow = Buffer.from('<root><row><id>11050001</id><name>老忍</name><type>0</type></row></root>');
+  const svcC = new CdnPreviewService({
+    now: () => Date.parse('2026-12-16T10:00:00+08:00'),
+    request: async (url, opts) => {
+      if (url.startsWith('https://game.huoying.qq.com/version.js')) return { statusCode: 200, headers: {}, body: versionBody };
+      if (opts.method === 'HEAD' && url.includes('11.43Build300')) return { statusCode: 200, headers: {}, body: Buffer.alloc(0) };
+      if (opts.method === 'HEAD') return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+      if (url.includes('11.42Build302/resource.cfg')) return { statusCode: 200, headers: {}, body: oldNinjaCfg };
+      if (url.includes('11.43Build300/resource.cfg')) return { statusCode: 200, headers: {}, body: newNinjaCfg };
+      if (url.includes('NinjaInfoCFG.xml')) return { statusCode: 200, headers: {}, body: ninjaRow };
+      if (url.includes('SkillCFG.xml')) return { statusCode: 500, headers: {}, body: Buffer.alloc(0) };
+      return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+    }
+  });
+  const resC = await svcC.checkNow({ manual: true });
+  assert.equal(resC.ok, false);
+  assert.equal(svcC.snapshot().report, null);
+});
+
+test('updated existing-path media assets are included, probe finds builds beyond 315, and passive live observation / expiry clear stale unread', async () => {
+  const versionBody = Buffer.from('var version = "NarutoBeta11.42Build302";');
+  const oldCfg = buildTestResourceCfg({
+    'assets/loading/banner.jpg': 'NarutoBeta11.42Build300',
+    'assets/operatingActivity/poster/p1.png': 'NarutoBeta11.42Build300'
+  });
+  const newCfg = buildTestResourceCfg({
+    'assets/loading/banner.jpg': 'NarutoBeta11.43Build318',
+    'assets/operatingActivity/poster/p1.png': 'NarutoBeta11.43Build318'
+  });
+  let nowMs = Date.parse('2026-12-16T10:00:00+08:00');
+  const svc = new CdnPreviewService({
+    now: () => nowMs,
+    request: async (url, opts) => {
+      if (url.startsWith('https://game.huoying.qq.com/version.js')) return { statusCode: 200, headers: {}, body: versionBody };
+      if (opts.method === 'HEAD') {
+        const m = /NarutoBeta11\.43Build(\d+)\//.exec(url);
+        const b = m ? Number(m[1]) : 0;
+        // Hits on 300, 303, 306, 309, 312, 315, 318 (2 missing between each -> tests dynamic extension + 3-miss tolerance)
+        if (b >= 300 && b <= 318 && (b - 300) % 3 === 0) {
+          return { statusCode: 200, headers: { 'last-modified': 'Wed, 16 Dec 2026 02:00:00 GMT' }, body: Buffer.alloc(0) };
+        }
+        return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+      }
+      if (url.includes('11.42Build302/resource.cfg')) return { statusCode: 200, headers: {}, body: oldCfg };
+      if (url.includes('11.43Build318/resource.cfg')) return { statusCode: 200, headers: {}, body: newCfg };
+      return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+    }
+  });
+  const res = await svc.checkNow({ manual: true });
+  assert.equal(res.ok, true);
+  assert.equal(res.snapshot.report.aheadVersion, 'NarutoBeta11.43Build318');
+  assert.equal(res.snapshot.report.media.loadingImages.length, 1);
+  assert.equal(res.snapshot.report.media.posters.length, 1);
+  assert.equal(svc.hasUnread(), true);
+
+  // Expiry check: Friday afternoon (> 30h after Wednesday detection, non-Wednesday) auto-expires without network
+  nowMs = Date.parse('2026-12-18T14:00:00+08:00');
+  assert.equal(svc.isAheadActive(), false);
+  assert.equal(svc.hasUnread(), false);
+
+  // Back on Thursday morning (24h elapsed, still before 30h expiry): passive observeLiveVersion clears immediately
+  nowMs = Date.parse('2026-12-17T10:00:00+08:00');
+  assert.equal(svc.isAheadActive(), true);
+  assert.equal(svc.observeLiveVersion('NarutoBeta11.43Build318'), true);
+  assert.equal(svc.isAheadActive(), false);
+  assert.equal(svc.hasUnread(), false);
+});
+
+test('disabling mid-manual-check and mid-poster-loop cancels immediately without recording lastError or continuing downloads', async () => {
+  const versionBody = Buffer.from('var version = "NarutoBeta11.42Build302";');
+  const oldCfg = buildTestResourceCfg({
+    'config/operatingActivity/templateActivityResConfig.xml': 'NarutoBeta11.42Build300',
+    'config/user/NinjaInfoCFG.xml': 'NarutoBeta11.42Build300'
+  });
+  const newCfg = buildTestResourceCfg({
+    'config/operatingActivity/templateActivityResConfig.xml': 'NarutoBeta11.43Build300',
+    'config/operatingActivity/poster_1.xml': 'NarutoBeta11.43Build300',
+    'config/operatingActivity/poster_2.xml': 'NarutoBeta11.43Build300',
+    'config/user/NinjaInfoCFG.xml': 'NarutoBeta11.43Build300'
+  });
+  const oldTpl = Buffer.from('<root><activity id="100" config="config/old.xml"/></root>');
+  const newTpl = Buffer.from('<root><activity id="100" config="config/old.xml"/><activity id="101" config="config/operatingActivity/poster_1.xml"/><activity id="102" config="config/operatingActivity/poster_2.xml"/></root>');
+
+  const requested = [];
+  const svc = new CdnPreviewService({
+    now: () => Date.parse('2026-12-16T10:00:00+08:00'),
+    request: (url, opts) => {
+      requested.push(url);
+      if (url.startsWith('https://game.huoying.qq.com/version.js')) return Promise.resolve({ statusCode: 200, headers: {}, body: versionBody });
+      if (opts.method === 'HEAD' && url.includes('11.43Build300')) return Promise.resolve({ statusCode: 200, headers: {}, body: Buffer.alloc(0) });
+      if (opts.method === 'HEAD') return Promise.resolve({ statusCode: 404, headers: {}, body: Buffer.alloc(0) });
+      if (url.includes('11.42Build302/resource.cfg')) return Promise.resolve({ statusCode: 200, headers: {}, body: oldCfg });
+      if (url.includes('11.43Build300/resource.cfg')) return Promise.resolve({ statusCode: 200, headers: {}, body: newCfg });
+      if (url.includes('11.42Build300/config/operatingActivity/templateActivityResConfig.xml')) return Promise.resolve({ statusCode: 200, headers: {}, body: oldTpl });
+      if (url.includes('11.43Build300/config/operatingActivity/templateActivityResConfig.xml')) return Promise.resolve({ statusCode: 200, headers: {}, body: newTpl });
+      if (url.includes('poster_1.xml')) {
+        return new Promise((_resolve, reject) => {
+          opts.onRequest?.({ destroy: () => reject(new Error('aborted')) });
+          setImmediate(() => svc.setEnabled(false));
+        });
+      }
+      return Promise.resolve({ statusCode: 404, headers: {}, body: Buffer.alloc(0) });
+    }
+  });
+
+  const res = await svc.checkNow({ manual: true });
+  assert.equal(res.cancelled, true);
+  assert.equal(svc.snapshot().lastError, '');
+  assert.equal(requested.some(u => u.includes('poster_2.xml')), false);
+  assert.equal(requested.some(u => u.includes('NinjaInfoCFG.xml')), false);
 });

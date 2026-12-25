@@ -16,6 +16,7 @@ const WED_LOGIN_DELAY_MS = 6000;
 const WED_START_MINUTE = 8 * 60 + 30;  // 北京时间周三 08:30
 const WED_END_MINUTE = 22 * 60 + 30;   // 北京时间周三 22:30
 const REQUEST_TIMEOUT_MS = 15000;
+const PREVIEW_MAX_AGE_MS = 30 * 3600 * 1000; // 非周三场景超过 30 小时自动视为已过周四维护窗口
 const MAX_DOWNLOAD_BYTES = 16 * 1024 * 1024;
 const MAX_UNZIP_BYTES = 32 * 1024 * 1024;
 const MAX_AMF_DEPTH = 24;
@@ -461,9 +462,18 @@ function httpRequest(urlStr, options = {}) {
       }
     }, res => {
       const status = res.statusCode || 0;
-      if (method === 'HEAD' || status !== 200) {
+      if (method === 'HEAD') {
         res.resume();
-        done(resolve, { statusCode: status, headers: res.headers || {}, body: Buffer.alloc(0) });
+        res.on('end', () => done(resolve, { statusCode: status, headers: res.headers || {}, body: Buffer.alloc(0) }));
+        res.on('close', () => done(resolve, { statusCode: status, headers: res.headers || {}, body: Buffer.alloc(0) }));
+        res.on('error', err => done(reject, err));
+        return;
+      }
+      if (status !== 200) {
+        const headers = res.headers || {};
+        res.destroy();
+        req.destroy();
+        done(resolve, { statusCode: status, headers, body: Buffer.alloc(0) });
         return;
       }
       const declaredLen = Number(res.headers['content-length']);
@@ -942,6 +952,9 @@ class CdnPreviewService extends EventEmitter {
   }
 
   _sendRequest(urlStr, options = {}) {
+    if (typeof options.isCancelled === 'function' && options.isCancelled()) {
+      return Promise.reject(Object.assign(new Error('检测已取消'), { cancelled: true }));
+    }
     const reqOpts = {
       ...options,
       onRequest: req => this._activeReqs.add(req),
@@ -995,8 +1008,30 @@ class CdnPreviewService extends EventEmitter {
     const rep = this.state.report;
     if (!rep || !rep.aheadVersion) return false;
     if (this.state.liveVersion && parseGameVersion(this.state.liveVersion)) {
-      return compareGameVersion(rep.aheadVersion, this.state.liveVersion) > 0;
+      if (compareGameVersion(rep.aheadVersion, this.state.liveVersion) <= 0) return false;
     }
+    const nowMs = this.now();
+    if (!isWednesdayBeijing(nowMs)) {
+      const uploadedMs = rep.uploadedAtRaw ? Date.parse(String(rep.uploadedAtRaw)) : NaN;
+      const refMs = Math.max(
+        Number.isFinite(uploadedMs) ? uploadedMs : 0,
+        Number(rep.detectedAt) || 0
+      );
+      if (refMs > 0 && nowMs - refMs >= PREVIEW_MAX_AGE_MS) return false;
+    }
+    return true;
+  }
+
+  // 被动接入游戏标签实际加载到的正式服资源版本（零额外网络请求），周四开服后即时清理旧前瞻红点。
+  observeLiveVersion(verStr) {
+    if (!parseGameVersion(verStr)) return false;
+    if (this.state.liveVersion && parseGameVersion(this.state.liveVersion) &&
+        compareGameVersion(verStr, this.state.liveVersion) <= 0) {
+      return false;
+    }
+    this.state.liveVersion = verStr;
+    this._saveState();
+    this.emit('state-changed', this.snapshot());
     return true;
   }
 
@@ -1106,9 +1141,9 @@ class CdnPreviewService extends EventEmitter {
     this._activeReqs.clear();
   }
 
-  async _headBuild(verStr) {
+  async _headBuild(verStr, isCancelled) {
     const url = CDN_ORIGIN + '/' + verStr + '/resource.cfg';
-    const res = await this._sendRequest(url, { method: 'HEAD', timeoutMs: 7000 });
+    const res = await this._sendRequest(url, { method: 'HEAD', timeoutMs: 7000, isCancelled });
     if (res && res.statusCode === 200) {
       return {
         version: verStr,
@@ -1119,56 +1154,65 @@ class CdnPreviewService extends EventEmitter {
     return null;
   }
 
-  async _probeAheadBuild(liveVer) {
+  async _probeAheadBuild(liveVer, isCancelled) {
     const parsed = parseGameVersion(liveVer);
     if (!parsed) return null;
 
-    // 1. 优先探测下一周小版本（如 11.42 -> 11.43Build300..315），定位最新修订
+    // 1. 优先探测下一周小版本（如 11.42 -> 11.43Build300+），命中后动态前探直到连续缺失 3 个编号
     let found = null;
     let consecutiveMiss = 0;
     const nextMinor = parsed.minor + 1;
-    for (let b = 300; b <= 315; b++) {
+    let limit = 330;
+    for (let b = 300; b <= limit && b <= 399; b++) {
+      if (typeof isCancelled === 'function' && isCancelled()) return null;
       let hit = null;
       try {
-        hit = await this._headBuild(formatGameVersion(parsed.prefix, parsed.major, nextMinor, b));
+        hit = await this._headBuild(formatGameVersion(parsed.prefix, parsed.major, nextMinor, b), isCancelled);
       } catch (err) {
+        if (err && err.cancelled) throw err;
         if (found) return found;
         throw err;
       }
       if (hit) {
         found = hit;
         consecutiveMiss = 0;
+        if (b + 3 > limit) limit = Math.min(399, b + 3);
       } else {
         consecutiveMiss++;
-        if (consecutiveMiss >= 2) break;
+        if (consecutiveMiss >= 3) break;
       }
     }
     if (found) return found;
 
-    // 2. 次选：探测同小版本后续修订（如 11.42Build303..306）
+    // 2. 次选：探测同小版本后续修订（如 11.42Build303+）
     consecutiveMiss = 0;
-    for (let b = parsed.build + 1; b <= parsed.build + 5; b++) {
+    let sameLimit = parsed.build + 8;
+    const maxSame = parsed.build + 30;
+    for (let b = parsed.build + 1; b <= sameLimit && b <= maxSame; b++) {
+      if (typeof isCancelled === 'function' && isCancelled()) return null;
       let hit = null;
       try {
-        hit = await this._headBuild(formatGameVersion(parsed.prefix, parsed.major, parsed.minor, b));
+        hit = await this._headBuild(formatGameVersion(parsed.prefix, parsed.major, parsed.minor, b), isCancelled);
       } catch (err) {
+        if (err && err.cancelled) throw err;
         if (found) return found;
         throw err;
       }
       if (hit) {
         found = hit;
         consecutiveMiss = 0;
+        if (b + 3 > sameLimit) sameLimit = Math.min(maxSame, b + 3);
       } else {
         consecutiveMiss++;
-        if (consecutiveMiss >= 2) break;
+        if (consecutiveMiss >= 3) break;
       }
     }
     return found;
   }
 
-  async _fetchResourceVmap(verStr) {
+  async _fetchResourceVmap(verStr, isCancelled) {
     const url = CDN_ORIGIN + '/' + verStr + '/resource.cfg';
-    const res = await this._sendRequest(url, { method: 'GET', timeoutMs: 20000 });
+    const res = await this._sendRequest(url, { method: 'GET', timeoutMs: 20000, isCancelled });
     if (!res || res.statusCode !== 200 || !res.body || res.body.length < 32) {
       throw new Error('下载 ' + verStr + '/resource.cfg 失败（HTTP ' + (res ? res.statusCode : 0) + '）');
     }
@@ -1177,61 +1221,92 @@ class CdnPreviewService extends EventEmitter {
 
   async _fetchXml(vmap, relPath, fallbackVer, opts = {}) {
     const required = !!opts.required;
+    const requireInManifest = !!opts.requireInManifest;
+    const minRows = Number(opts.minRows) || 0;
+    const isCancelled = opts.isCancelled;
+    if (typeof isCancelled === 'function' && isCancelled()) {
+      throw Object.assign(new Error('检测已取消'), { cancelled: true });
+    }
     const norm = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!vmap || !vmap[norm]) return '';
+    if (!vmap || !vmap[norm]) {
+      if (required && requireInManifest) throw new Error('资源清单缺少必需配置：' + norm);
+      return '';
+    }
     const url = resolveCdnUrl(vmap, norm, fallbackVer);
     if (!url) {
       if (required) throw new Error('无法解析资源地址：' + norm);
       return '';
     }
     try {
-      const res = await this._sendRequest(url, { method: 'GET', timeoutMs: 15000 });
+      const res = await this._sendRequest(url, { method: 'GET', timeoutMs: 15000, isCancelled });
       if (!res || res.statusCode !== 200 || !res.body || !res.body.length) {
         if (required) throw new Error('拉取对比配置失败：' + norm + '（HTTP ' + (res ? res.statusCode : 0) + '）');
         return '';
       }
-      return await decodeMaybeZlibText(res.body);
+      const text = await decodeMaybeZlibText(res.body);
+      if (required && minRows > 0 && parseXmlRows(text).length < minRows) {
+        throw new Error('对比配置内容异常或为空表：' + norm);
+      }
+      if (required && opts.requireActivities && Object.keys(parseTemplateActivityIds(text)).length === 0) {
+        throw new Error('活动模板配置内容异常：' + norm);
+      }
+      return text;
     } catch (err) {
+      if (err && err.cancelled) throw err;
+      if (typeof isCancelled === 'function' && isCancelled()) {
+        throw Object.assign(new Error('检测已取消'), { cancelled: true });
+      }
       if (required) throw err;
       return '';
     }
   }
 
-  async _buildFullReport(liveVer, aheadHit) {
+  async _buildFullReport(liveVer, aheadHit, isCancelled) {
     const [oldVmap, newVmap] = await Promise.all([
-      this._fetchResourceVmap(liveVer),
-      this._fetchResourceVmap(aheadHit.version)
+      this._fetchResourceVmap(liveVer, isCancelled),
+      this._fetchResourceVmap(aheadHit.version, isCancelled)
     ]);
 
     const changed = relPath => getEntryTag(oldVmap, relPath) !== getEntryTag(newVmap, relPath);
 
-    // 1. 活动档期（单边拉取失败直接中止，禁止用空旧表把全服活动误报为新增）
+    // 1. 活动档期（单边缺失或解析为空表直接中止，禁止把全服活动误报为新增）
     let activities = [];
     const actPath = 'config/operatingActivity/ActivityTimeCFG.xml';
     if (changed(actPath)) {
       const [oldActXml, newActXml] = await Promise.all([
-        this._fetchXml(oldVmap, actPath, liveVer, { required: true }),
-        this._fetchXml(newVmap, actPath, aheadHit.version, { required: true })
+        this._fetchXml(oldVmap, actPath, liveVer, { required: true, requireInManifest: true, minRows: 1, isCancelled }),
+        this._fetchXml(newVmap, actPath, aheadHit.version, { required: true, requireInManifest: true, minRows: 1, isCancelled })
       ]);
       if (newActXml) activities = diffActivitySchedules(oldActXml, newActXml);
     }
 
-    // 2. 新海报 & 新加载图
+    // 2. 新海报 & 更新海报 & 加载图
     const posters = [];
     const seenPosterUrls = Object.create(null);
     const tplResPath = 'config/operatingActivity/templateActivityResConfig.xml';
     if (changed(tplResPath)) {
       const [oldTplXml, newTplXml] = await Promise.all([
-        this._fetchXml(oldVmap, tplResPath, liveVer, { required: true }),
-        this._fetchXml(newVmap, tplResPath, aheadHit.version, { required: true })
+        this._fetchXml(oldVmap, tplResPath, liveVer, { required: true, requireInManifest: true, requireActivities: true, isCancelled }),
+        this._fetchXml(newVmap, tplResPath, aheadHit.version, { required: true, requireInManifest: true, requireActivities: true, isCancelled })
       ]);
       const oldTpl = parseTemplateActivityIds(oldTplXml);
       const newTpl = parseTemplateActivityIds(newTplXml);
-      const addedIds = Object.keys(newTpl).filter(id => !oldTpl[id]);
-      for (let i = 0; i < addedIds.length && i < 12; i++) {
-        const entry = newTpl[addedIds[i]];
+      const changedIds = Object.keys(newTpl).filter(id => {
+        const prev = oldTpl[id];
+        const next = newTpl[id];
+        if (!prev) return true;
+        if (prev.config !== next.config || prev.asset !== next.asset) return true;
+        if (next.config && changed(next.config)) return true;
+        if (next.asset && changed(next.asset)) return true;
+        return false;
+      });
+      for (let i = 0; i < changedIds.length && i < 12; i++) {
+        if (typeof isCancelled === 'function' && isCancelled()) {
+          throw Object.assign(new Error('检测已取消'), { cancelled: true });
+        }
+        const entry = newTpl[changedIds[i]];
         if (!entry.config) continue;
-        const cfgXml = await this._fetchXml(newVmap, entry.config, aheadHit.version, { required: false });
+        const cfgXml = await this._fetchXml(newVmap, entry.config, aheadHit.version, { required: false, isCancelled });
         const parsed = parsePosterConfig(cfgXml);
         if (parsed.imagePath) {
           const imgUrl = resolveCdnUrl(newVmap, parsed.imagePath, aheadHit.version);
@@ -1250,7 +1325,7 @@ class CdnPreviewService extends EventEmitter {
 
     const loadingImages = [];
     for (const k of Object.keys(newVmap)) {
-      if (oldVmap[k]) continue;
+      if (!changed(k)) continue;
       if (/^assets\/operatingActivity\/poster\/.+\.(?:jpg|jpeg|png)$/i.test(k)) {
         const imgUrl = resolveCdnUrl(newVmap, k, aheadHit.version);
         if (isSafeCdnImageUrl(imgUrl) && !seenPosterUrls[imgUrl]) {
@@ -1291,18 +1366,18 @@ class CdnPreviewService extends EventEmitter {
       oldKeyDescXml, newKeyDescXml,
       oldCommonXml, newCommonXml
     ] = await Promise.all([
-      ninjaChanged ? this._fetchXml(oldVmap, ninjaPath, liveVer, { required: true }) : '',
-      ninjaChanged ? this._fetchXml(newVmap, ninjaPath, aheadHit.version, { required: true }) : '',
-      cardChanged ? this._fetchXml(oldVmap, cardPath, liveVer, { required: true }) : '',
-      (cardChanged || ninjaChanged) ? this._fetchXml(newVmap, cardPath, aheadHit.version, { required: cardChanged }) : '',
-      ninjaChanged ? this._fetchXml(newVmap, introPath, aheadHit.version, { required: false }) : '',
-      ninjaChanged ? this._fetchXml(newVmap, nSkillPath, aheadHit.version, { required: false }) : '',
-      skillChanged ? this._fetchXml(oldVmap, skillPath, liveVer, { required: true }) : '',
-      (skillChanged || ninjaChanged) ? this._fetchXml(newVmap, skillPath, aheadHit.version, { required: skillChanged }) : '',
-      keyDescChanged ? this._fetchXml(oldVmap, keyDescPath, liveVer, { required: true }) : '',
-      keyDescChanged ? this._fetchXml(newVmap, keyDescPath, aheadHit.version, { required: true }) : '',
-      commonChanged ? this._fetchXml(oldVmap, commonItemPath, liveVer, { required: true }) : '',
-      commonChanged ? this._fetchXml(newVmap, commonItemPath, aheadHit.version, { required: true }) : ''
+      ninjaChanged ? this._fetchXml(oldVmap, ninjaPath, liveVer, { required: true, requireInManifest: true, minRows: 1, isCancelled }) : '',
+      ninjaChanged ? this._fetchXml(newVmap, ninjaPath, aheadHit.version, { required: true, requireInManifest: true, minRows: 1, isCancelled }) : '',
+      cardChanged ? this._fetchXml(oldVmap, cardPath, liveVer, { required: true, requireInManifest: true, minRows: 1, isCancelled }) : '',
+      (cardChanged || ninjaChanged) ? this._fetchXml(newVmap, cardPath, aheadHit.version, { required: true, requireInManifest: cardChanged, minRows: cardChanged ? 1 : 0, isCancelled }) : '',
+      ninjaChanged ? this._fetchXml(newVmap, introPath, aheadHit.version, { required: true, requireInManifest: false, isCancelled }) : '',
+      ninjaChanged ? this._fetchXml(newVmap, nSkillPath, aheadHit.version, { required: true, requireInManifest: false, isCancelled }) : '',
+      skillChanged ? this._fetchXml(oldVmap, skillPath, liveVer, { required: true, requireInManifest: true, minRows: 1, isCancelled }) : '',
+      (skillChanged || ninjaChanged) ? this._fetchXml(newVmap, skillPath, aheadHit.version, { required: true, requireInManifest: skillChanged, minRows: 1, isCancelled }) : '',
+      keyDescChanged ? this._fetchXml(oldVmap, keyDescPath, liveVer, { required: true, requireInManifest: true, minRows: 1, isCancelled }) : '',
+      keyDescChanged ? this._fetchXml(newVmap, keyDescPath, aheadHit.version, { required: true, requireInManifest: true, minRows: 1, isCancelled }) : '',
+      commonChanged ? this._fetchXml(oldVmap, commonItemPath, liveVer, { required: true, requireInManifest: true, minRows: 1, isCancelled }) : '',
+      commonChanged ? this._fetchXml(newVmap, commonItemPath, aheadHit.version, { required: true, requireInManifest: true, minRows: 1, isCancelled }) : ''
     ]);
 
     let newNinjas = [];
@@ -1360,6 +1435,7 @@ class CdnPreviewService extends EventEmitter {
       return { ok: false, busy: true, snapshot: this.snapshot() };
     }
     const epoch = this._epoch;
+    const isCancelled = () => epoch !== this._epoch;
     this.checking = true;
     this.state.lastError = '';
     this.emit('state-changed', this.snapshot());
@@ -1372,8 +1448,8 @@ class CdnPreviewService extends EventEmitter {
     };
 
     try {
-      const verRes = await this._sendRequest(GAME_VERSION_URL + '?t=' + this.now(), { method: 'GET', timeoutMs: 8000 });
-      if (!manual && epoch !== this._epoch) return finishCancelled();
+      const verRes = await this._sendRequest(GAME_VERSION_URL + '?t=' + this.now(), { method: 'GET', timeoutMs: 8000, isCancelled });
+      if (isCancelled()) return finishCancelled();
       if (!verRes || verRes.statusCode !== 200) {
         throw new Error('无法读取游戏版本入口（HTTP ' + (verRes ? verRes.statusCode : 0) + '）');
       }
@@ -1384,8 +1460,8 @@ class CdnPreviewService extends EventEmitter {
       this.state.liveVersion = liveVer;
       this.state.checkedAt = this.now();
 
-      const aheadHit = await this._probeAheadBuild(liveVer);
-      if (!manual && epoch !== this._epoch) return finishCancelled();
+      const aheadHit = await this._probeAheadBuild(liveVer, isCancelled);
+      if (isCancelled()) return finishCancelled();
       if (!aheadHit) {
         this._saveState();
         this.checking = false;
@@ -1400,8 +1476,8 @@ class CdnPreviewService extends EventEmitter {
       let freshlyParsed = false;
 
       if (!report || existingKey !== incomingKey || report.liveVersion !== liveVer) {
-        report = await this._buildFullReport(liveVer, aheadHit);
-        if (!manual && epoch !== this._epoch) return finishCancelled();
+        report = await this._buildFullReport(liveVer, aheadHit, isCancelled);
+        if (isCancelled()) return finishCancelled();
         this.state.report = report;
         freshlyParsed = true;
       }
@@ -1413,15 +1489,14 @@ class CdnPreviewService extends EventEmitter {
 
       // 自动提醒策略：
       // 1) 周三在线巡检首次捕获新版本/修订时实时推送一次；
-      // 2) 周三登录后若存在尚未阅读的新版本，补发一次提醒。
+      // 2) 周三登录后若存在尚未阅读的新版本（且当天未已提醒同一版本），补发一次提醒。
       if (!manual && this.state.enabled && this.hasUnread()) {
         const todayStr = getBeijingParts(this.now()).dateStr;
         const shouldNotifyRealtime = reason === 'realtime' && this.state.notifiedVersion !== incomingKey;
-        const shouldNotifyLogin = reason === 'wednesday-login' && this.state.lastWednesdayLoginNotifiedDate !== todayStr;
+        const shouldNotifyLogin = reason === 'wednesday-login' &&
+          this.state.lastWednesdayLoginNotifiedDate !== todayStr &&
+          this.state.notifiedVersion !== incomingKey;
         if (shouldNotifyRealtime || shouldNotifyLogin) {
-          this.state.notifiedVersion = incomingKey;
-          if (reason === 'wednesday-login') this.state.lastWednesdayLoginNotifiedDate = todayStr;
-          this._saveState();
           this.log('周三更新前瞻：捕获 ' + aheadHit.version + '（' + this.buildSummaryText(report) + '）');
           this.emit('notify', {
             reason: shouldNotifyRealtime && freshlyParsed ? 'realtime' : reason,
@@ -1430,12 +1505,15 @@ class CdnPreviewService extends EventEmitter {
             summaryText: this.buildSummaryText(report),
             snapshot: this.snapshot()
           });
+          this.state.notifiedVersion = incomingKey;
+          if (isWednesdayBeijing(this.now())) this.state.lastWednesdayLoginNotifiedDate = todayStr;
+          this._saveState();
         }
       }
 
       return { ok: true, found: true, freshlyParsed, snapshot: snap };
     } catch (err) {
-      if (!manual && epoch !== this._epoch) return finishCancelled();
+      if (isCancelled() || (err && err.cancelled)) return finishCancelled();
       this.state.checkedAt = this.now();
       this.state.lastError = err && err.message ? err.message : String(err);
       this._saveState();

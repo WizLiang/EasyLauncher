@@ -254,9 +254,12 @@ async function initialize() {
   function syncPreviewState(snap) {
     if (!snap || typeof snap !== 'object') return;
     previewDot.hidden = !snap.unread;
-    previewLink.title = snap.hasAhead && snap.report
+    const tip = snap.hasAhead && snap.report
       ? ('周三更新前瞻：' + snap.report.aheadVersion.replace(/^NarutoBeta/, '') + '（' + snap.summaryText + '）')
       : '查看周三更新前瞻（腾讯公开 CDN 增量对比）';
+    previewLink.title = tip;
+    if (snap.unread) previewLink.setAttribute('aria-label', '更新前瞻（有未读预告），' + tip);
+    else previewLink.removeAttribute('aria-label');
     if (previewToggle && !saving.has(previewToggle)) {
       state.settings.wednesdayCdnPreview = snap.enabled !== false;
       previewToggle.checked = state.settings.wednesdayCdnPreview;
