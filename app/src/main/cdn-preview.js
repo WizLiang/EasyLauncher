@@ -1284,13 +1284,25 @@ class CdnPreviewService extends EventEmitter {
     const posters = [];
     const seenPosterUrls = Object.create(null);
     const tplResPath = 'config/operatingActivity/templateActivityResConfig.xml';
-    if (changed(tplResPath)) {
-      const [oldTplXml, newTplXml] = await Promise.all([
-        this._fetchXml(oldVmap, tplResPath, liveVer, { required: true, requireInManifest: true, requireActivities: true, isCancelled }),
-        this._fetchXml(newVmap, tplResPath, aheadHit.version, { required: true, requireInManifest: true, requireActivities: true, isCancelled })
-      ]);
-      const oldTpl = parseTemplateActivityIds(oldTplXml);
-      const newTpl = parseTemplateActivityIds(newTplXml);
+    const tplChanged = changed(tplResPath);
+    const hasChangedTplRefCandidate = !tplChanged && !!newVmap[tplResPath] &&
+      Object.keys(newVmap).some(k => k !== actPath && k !== tplResPath && changed(k) &&
+        /^(?:config|assets)\//i.test(k));
+    if (tplChanged || hasChangedTplRefCandidate) {
+      let oldTpl;
+      let newTpl;
+      if (tplChanged) {
+        const [oldTplXml, newTplXml] = await Promise.all([
+          this._fetchXml(oldVmap, tplResPath, liveVer, { required: true, requireInManifest: true, requireActivities: true, isCancelled }),
+          this._fetchXml(newVmap, tplResPath, aheadHit.version, { required: true, requireInManifest: true, requireActivities: true, isCancelled })
+        ]);
+        oldTpl = parseTemplateActivityIds(oldTplXml);
+        newTpl = parseTemplateActivityIds(newTplXml);
+      } else {
+        const tplXml = await this._fetchXml(newVmap, tplResPath, aheadHit.version, { required: true, requireInManifest: true, requireActivities: true, isCancelled });
+        oldTpl = parseTemplateActivityIds(tplXml);
+        newTpl = oldTpl;
+      }
       const changedIds = Object.keys(newTpl).filter(id => {
         const prev = oldTpl[id];
         const next = newTpl[id];
@@ -1454,15 +1466,21 @@ class CdnPreviewService extends EventEmitter {
         throw new Error('无法读取游戏版本入口（HTTP ' + (verRes ? verRes.statusCode : 0) + '）');
       }
       const verInfo = parseVersionJs(verRes.body.toString('utf8'));
-      const liveVer = verInfo.version || verInfo.config || verInfo.cur_version || '';
-      if (!parseGameVersion(liveVer)) throw new Error('游戏版本入口格式无法识别');
+      const fetchedLiveVer = verInfo.version || verInfo.config || verInfo.cur_version || '';
+      if (!parseGameVersion(fetchedLiveVer)) throw new Error('游戏版本入口格式无法识别');
 
+      // 保留在途期间已通过游戏被动观测到的更高正式服版本，防止迟到的旧 version.js 把基线回退。
+      const liveVer = (this.state.liveVersion && parseGameVersion(this.state.liveVersion) &&
+        compareGameVersion(this.state.liveVersion, fetchedLiveVer) > 0)
+        ? this.state.liveVersion
+        : fetchedLiveVer;
       this.state.liveVersion = liveVer;
       this.state.checkedAt = this.now();
 
       const aheadHit = await this._probeAheadBuild(liveVer, isCancelled);
       if (isCancelled()) return finishCancelled();
-      if (!aheadHit) {
+      if (!aheadHit || (this.state.liveVersion && parseGameVersion(this.state.liveVersion) &&
+          compareGameVersion(aheadHit.version, this.state.liveVersion) <= 0)) {
         this._saveState();
         this.checking = false;
         const snap = this.snapshot();
@@ -1478,6 +1496,14 @@ class CdnPreviewService extends EventEmitter {
       if (!report || existingKey !== incomingKey || report.liveVersion !== liveVer) {
         report = await this._buildFullReport(liveVer, aheadHit, isCancelled);
         if (isCancelled()) return finishCancelled();
+        if (this.state.liveVersion && parseGameVersion(this.state.liveVersion) &&
+            compareGameVersion(aheadHit.version, this.state.liveVersion) <= 0) {
+          this._saveState();
+          this.checking = false;
+          const snap = this.snapshot();
+          this.emit('state-changed', snap);
+          return { ok: true, found: false, snapshot: snap };
+        }
         this.state.report = report;
         freshlyParsed = true;
       }

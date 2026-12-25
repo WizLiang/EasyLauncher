@@ -646,3 +646,91 @@ test('disabling mid-manual-check and mid-poster-loop cancels immediately without
   assert.equal(requested.some(u => u.includes('poster_2.xml')), false);
   assert.equal(requested.some(u => u.includes('NinjaInfoCFG.xml')), false);
 });
+
+test('stale delayed version.js response never reverts a newer passively observed liveVersion', async () => {
+  let resolveVer;
+  const probedUrls = [];
+  const svc = new CdnPreviewService({
+    now: () => Date.parse('2026-12-17T10:00:00+08:00'),
+    request: (url, opts) => {
+      if (url.startsWith('https://game.huoying.qq.com/version.js')) {
+        return new Promise(resolve => { resolveVer = resolve; });
+      }
+      if (opts.method === 'HEAD') {
+        probedUrls.push(url);
+        if (url.includes('NarutoBeta11.43Build300/resource.cfg')) {
+          return Promise.resolve({ statusCode: 200, headers: { 'last-modified': 'Wed, 16 Dec 2026 02:00:00 GMT' }, body: Buffer.alloc(0) });
+        }
+        return Promise.resolve({ statusCode: 404, headers: {}, body: Buffer.alloc(0) });
+      }
+      return Promise.resolve({ statusCode: 404, headers: {}, body: Buffer.alloc(0) });
+    }
+  });
+  svc.state.liveVersion = 'NarutoBeta11.42Build302';
+  svc.state.report = {
+    liveVersion: 'NarutoBeta11.42Build302',
+    aheadVersion: 'NarutoBeta11.43Build300',
+    uploadedAtRaw: 'Wed, 16 Dec 2026 02:00:00 GMT',
+    detectedAt: Date.parse('2026-12-16T10:00:00+08:00')
+  };
+
+  const pending = svc.checkNow({ manual: true });
+  // While version.js is in-flight, game tab loads 11.43Build300
+  assert.equal(svc.observeLiveVersion('NarutoBeta11.43Build300'), true);
+  assert.equal(svc.snapshot().hasAhead, false);
+
+  // Delayed version.js arrives with older 11.42Build302
+  resolveVer({ statusCode: 200, headers: {}, body: Buffer.from('var version = "NarutoBeta11.42Build302";') });
+  const res = await pending;
+  assert.equal(res.ok, true);
+  assert.equal(res.found, false);
+  assert.equal(svc.snapshot().liveVersion, 'NarutoBeta11.43Build300');
+  assert.equal(svc.snapshot().hasAhead, false);
+  assert.equal(svc.snapshot().unread, false);
+  // Probing must target 11.44+ / 11.43Build301+, never re-probe 11.43Build300
+  assert.equal(probedUrls.some(u => u.includes('11.43Build300')), false);
+});
+
+test('poster config tag change is detected even when templateActivityResConfig.xml and image tags are unchanged', async () => {
+  const versionBody = Buffer.from('var version = "NarutoBeta11.42Build302";');
+  const oldCfg = buildTestResourceCfg({
+    'config/operatingActivity/templateActivityResConfig.xml': 'NarutoBeta11.42Build300',
+    'config/operatingActivity/poster_1.xml': 'NarutoBeta11.42Build300',
+    'assets/operatingActivity/poster/p1.png': 'NarutoBeta11.42Build300',
+    'assets/operatingActivity/poster/p2.png': 'NarutoBeta11.42Build300'
+  });
+  const newCfg = buildTestResourceCfg({
+    'config/operatingActivity/templateActivityResConfig.xml': 'NarutoBeta11.42Build300',
+    'config/operatingActivity/poster_1.xml': 'NarutoBeta11.43Build300',
+    'assets/operatingActivity/poster/p1.png': 'NarutoBeta11.42Build300',
+    'assets/operatingActivity/poster/p2.png': 'NarutoBeta11.42Build300'
+  });
+  const tplXml = Buffer.from('<root><activity id="501" config="config/operatingActivity/poster_1.xml"/></root>');
+  const newPosterXml = Buffer.from('<root><component type="Image" url="assets/operatingActivity/poster/p2.png" label="限时返场"/></root>');
+
+  const svc = new CdnPreviewService({
+    now: () => Date.parse('2026-12-16T10:00:00+08:00'),
+    request: async (url, opts) => {
+      if (url.startsWith('https://game.huoying.qq.com/version.js')) return { statusCode: 200, headers: {}, body: versionBody };
+      if (opts.method === 'HEAD' && url.includes('NarutoBeta11.43Build300/resource.cfg')) {
+        return { statusCode: 200, headers: { 'last-modified': 'Wed, 16 Dec 2026 02:00:00 GMT' }, body: Buffer.alloc(0) };
+      }
+      if (opts.method === 'HEAD') return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+      if (url.includes('NarutoBeta11.42Build302/resource.cfg')) return { statusCode: 200, headers: {}, body: oldCfg };
+      if (url.includes('NarutoBeta11.43Build300/resource.cfg')) return { statusCode: 200, headers: {}, body: newCfg };
+      if (url.includes('templateActivityResConfig.xml')) return { statusCode: 200, headers: {}, body: tplXml };
+      if (url.includes('NarutoBeta11.43Build300/config/operatingActivity/poster_1.xml')) return { statusCode: 200, headers: {}, body: newPosterXml };
+      return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
+    }
+  });
+
+  const res = await svc.checkNow({ manual: true });
+  assert.equal(res.ok, true);
+  assert.equal(res.snapshot.report.media.posters.length, 1);
+  assert.equal(res.snapshot.report.media.posters[0].activityId, '501');
+  assert.equal(res.snapshot.report.media.posters[0].ctaLabel, '限时返场');
+  assert.equal(
+    res.snapshot.report.media.posters[0].imageUrl,
+    'https://res.huoying.qq.com/NarutoBeta11.42Build300/assets/operatingActivity/poster/p2.png'
+  );
+});
