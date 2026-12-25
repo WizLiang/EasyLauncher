@@ -691,7 +691,33 @@ test('stale delayed version.js response never reverts a newer passively observed
   assert.equal(probedUrls.some(u => u.includes('11.43Build300')), false);
 });
 
-test('poster config tag change is detected even when templateActivityResConfig.xml and image tags are unchanged', async () => {
+test('a partial check never replaces a newer read report or notifies again', async () => {
+  let fail = false;
+  const manifest = buildTestResourceCfg({ 'assets/loading/test.png': 'NarutoBeta11.42Build302' });
+  const svc = new CdnPreviewService({
+    now: () => Date.parse('2026-12-16T10:00:00+08:00'),
+    request: async (url, opts) => {
+      if (url.includes('version.js')) return { statusCode: 200, body: Buffer.from('var version = "NarutoBeta11.42Build302";') };
+      if (opts.method !== 'HEAD') return { statusCode: 200, body: manifest };
+      if (fail && url.includes('11.43Build301/')) throw new Error('ECONNRESET');
+      return { statusCode: /11\.43Build30[01]\//.test(url) ? 200 : 404, headers: {} };
+    }
+  });
+  const notices = [];
+  svc.on('notify', event => notices.push(event.aheadVersion));
+  const first = await svc.checkNow();
+  assert.equal(first.snapshot.report.aheadVersion, 'NarutoBeta11.43Build301');
+  svc.markRead();
+  fail = true;
+  const partial = await svc.checkNow();
+  assert.equal(partial.snapshot.report, first.snapshot.report);
+  assert.equal(partial.snapshot.unread, false);
+  fail = false;
+  assert.equal((await svc.checkNow()).freshlyParsed, false);
+  assert.deepEqual(notices, ['NarutoBeta11.43Build301']);
+});
+
+function posterService(failFirst = false) {
   const versionBody = Buffer.from('var version = "NarutoBeta11.42Build302";');
   const oldCfg = buildTestResourceCfg({
     'config/operatingActivity/templateActivityResConfig.xml': 'NarutoBeta11.42Build300',
@@ -719,11 +745,33 @@ test('poster config tag change is detected even when templateActivityResConfig.x
       if (url.includes('NarutoBeta11.42Build302/resource.cfg')) return { statusCode: 200, headers: {}, body: oldCfg };
       if (url.includes('NarutoBeta11.43Build300/resource.cfg')) return { statusCode: 200, headers: {}, body: newCfg };
       if (url.includes('templateActivityResConfig.xml')) return { statusCode: 200, headers: {}, body: tplXml };
-      if (url.includes('NarutoBeta11.43Build300/config/operatingActivity/poster_1.xml')) return { statusCode: 200, headers: {}, body: newPosterXml };
+      if (url.includes('NarutoBeta11.43Build300/config/operatingActivity/poster_1.xml')) {
+        if (failFirst) {
+          failFirst = false;
+          return { statusCode: 503, headers: {}, body: Buffer.alloc(0) };
+        }
+        return { statusCode: 200, headers: {}, body: newPosterXml };
+      }
       return { statusCode: 404, headers: {}, body: Buffer.alloc(0) };
     }
   });
 
+  return svc;
+}
+
+test('a failed poster download is retried even with unchanged version and Last-Modified', async () => {
+  const svc = posterService(true);
+  const failed = await svc.checkNow();
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /503/);
+  assert.equal(failed.snapshot.report, null);
+  const retry = await svc.checkNow({ manual: true });
+  assert.equal(retry.freshlyParsed, true);
+  assert.equal(retry.snapshot.report.media.posters.length, 1);
+});
+
+test('poster config tag change is detected even when templateActivityResConfig.xml and image tags are unchanged', async () => {
+  const svc = posterService();
   const res = await svc.checkNow({ manual: true });
   assert.equal(res.ok, true);
   assert.equal(res.snapshot.report.media.posters.length, 1);

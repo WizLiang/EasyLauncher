@@ -1318,7 +1318,7 @@ class CdnPreviewService extends EventEmitter {
         }
         const entry = newTpl[changedIds[i]];
         if (!entry.config) continue;
-        const cfgXml = await this._fetchXml(newVmap, entry.config, aheadHit.version, { required: false, isCancelled });
+        const cfgXml = await this._fetchXml(newVmap, entry.config, aheadHit.version, { required: true, requireInManifest: false, isCancelled });
         const parsed = parsePosterConfig(cfgXml);
         if (parsed.imagePath) {
           const imgUrl = resolveCdnUrl(newVmap, parsed.imagePath, aheadHit.version);
@@ -1488,6 +1488,11 @@ class CdnPreviewService extends EventEmitter {
         return { ok: true, found: false, snapshot: snap };
       }
 
+      // 部分请求失败时可能只查到较早的版本，保留已确认的报告及其已读状态。
+      const cachedVersion = this.state.report && this.state.report.aheadVersion;
+      if (cachedVersion && parseGameVersion(cachedVersion) && compareGameVersion(aheadHit.version, cachedVersion) < 0) {
+        throw new Error('本次只查到较早的前瞻版本，已保留上次报告，请稍后重试');
+      }
       const incomingKey = aheadHit.version + '@' + String(aheadHit.lastModified || '');
       const existingKey = this._reportKey(this.state.report);
       let report = this.state.report;
