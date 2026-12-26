@@ -11,7 +11,7 @@ function callMovie(kind,action){
  if(typeof result!=='string'||result.length>320)return null;
  if(kind==='beast' && /^portrait21-(layout|named)-(layer|listener|label|scene|button|ancestor|parent)$/.test(result))
   return {view:'unknown',reason:result};
- if(kind==='beast' && /^confirm-(covered|dialog|child)$/.test(result))
+ if(kind==='beast' && /^confirm-(covered|dialog|child|disabled)$/.test(result))
   return {view:'unknown',reason:result};
  if(/^(no-label|no-count|no-fox-count|no-auto|auto-unknown|auto-dialog|no-timer|no-title|no-portrait|portrait-dialog|portrait-blocked|portrait-empty|retreat-dialog|no-retreat|no-confirm|covered|hud-multiple|stage-limit|control-error)$/.test(result))
   return {view:'unknown',reason:result};

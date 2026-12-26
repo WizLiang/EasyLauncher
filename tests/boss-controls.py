@@ -13,7 +13,7 @@ s=re.sub(r'untyped __as__\((\w+),[\w.]+\)',r'\1',s)
 s=s.replace('untyped __in__(key,button)','Reflect.hasField(button,key)').replace('untyped button[key]','Reflect.field(button,key)').replace('untyped __typeof__(value)!="boolean"','!Std.isOfType(value,Bool)')
 s=s.replace('untyped __in__("enabled",candidate)','true').replace('untyped __in__("enabled",button)','true').replace('new flash.geom.Point(box.x+box.width/2,box.y+box.height/2)','{x:box.x+box.width/2,y:box.y+box.height/2}')
 s=s.replace('flash.text.TextFieldType.INPUT','"input"').replace('available(button)','button.enabled && button.mouseEnabled')
-s=s.replace('available(target)','target.enabled && target.mouseEnabled')
+s=s.replace('available(target)','(target.enabled && target.mouseEnabled)')
 s=s.replace('new flash.events.MouseEvent("click",true,false)','"click"')
 s=re.sub(r'flash.display.Stage|flash.display.InteractiveObject|DisplayObjectContainer|DisplayObject|TextField','Item',s)
 s=re.sub(r'new flash.events.MouseEvent\(eventType,[^)]*\)','eventType',s)
@@ -158,10 +158,11 @@ class Smoke {
   verify("confirm:120:115:1200:800",true,false);
   stage.overlay=stage.add(new Item());
   verify("covered",true,false);
-  if(controls(stage,true,true,"controls")!="confirm-covered")throw "unrelated overlay";
-  if(stage.top.clicks!=0 || stage.overlay.clicks!=0 || stage.top.downs!=0 || stage.overlay.downs!=0)throw "probe dispatched input";
+  if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "passive foreground decoration";
   if(confirmConflict(stage,stage.top)!="")throw "passive art above native button";
   stage.overlay.name="differentButton";
+  if(controls(stage,true,true,"controls")!="confirm-covered")throw "unrelated overlay";
+  if(stage.top.clicks!=0 || stage.overlay.clicks!=0 || stage.top.downs!=0 || stage.overlay.downs!=0)throw "probe dispatched input";
   if(confirmConflict(stage,stage.top)!="confirm-covered")throw "independent button over native centre";
   stage.overlay.mouseEnabled=false;
   if(confirmConflict(stage,stage.top)!="")throw "pass-through artwork";

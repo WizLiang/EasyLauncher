@@ -317,6 +317,14 @@ import flash.system.ApplicationDomain;
   var points="";
   var competing=false;
   var clearConfirmCenter=false;
+  if(beastConfirm && eventType!=""){
+   if(!available(target))return "confirm-disabled";
+   // A passive foreground layer may appear when the window loses focus.
+   // It must not replace the real button as the native event recipient.
+   var conflict=confirmConflict(stage,target,true);
+   if(conflict!="" && conflict!="not-hit")return conflict;
+   clearConfirmCenter=conflict=="";
+  }
   for(i in 0...(centerOnly ? 1 : 5)) {
    point.x=box.x+box.width*(.5+offsets[i*2]*.23);
    if(foxToggle) point.x=box.x+Math.min(box.width,box.height)/2;
@@ -358,20 +366,6 @@ import flash.system.ApplicationDomain;
     if(hitArea && eventType!="") { direct=true;break; }
     if(receiver==null || !receiver.mouseEnabled) continue;
     if(inTarget) {
-     // A decorative label can bubble to yes. An independent clickable
-     // child at the centre must not be redirected to the parent button.
-     if(beastConfirm && i==0) {
-      var part:DisplayObject=receiver;
-      while(part!=null && part!=target){
-       if(part.hasEventListener("click") || part.hasEventListener("mouseDown"))return "confirm-child";
-       part=part.parent;
-      }
-     }
-     // On some skins a sibling catches an outer sample even though the
-     // centre belongs to the unique button inside the retreat prompt.
-     // Only dispatch to that Flash control, never to the overlapping edge.
-     if(beastConfirm && i==0 && eventType!="" && available(target) && topHit(stage,target))
-      clearConfirmCenter=true;
      if(points!="") points+=";";
      points+=point.x+":"+point.y;
     } else {
@@ -730,7 +724,7 @@ import flash.system.ApplicationDomain;
  }
  // Distinguish an independent button from passive artwork. This only
  // vetoes conflicting controls: the event always goes to the native yes.
- static function confirmConflict(stage:flash.display.Stage,button:DisplayObject):String {
+ static function confirmConflict(stage:flash.display.Stage,button:DisplayObject,requireHit:Bool=false):String {
   var box=button.getBounds(stage);
   if(!(box.width>0 && box.height>0))return "confirm-disabled";
   var point=new flash.geom.Point(box.x+box.width/2,box.y+box.height/2);
@@ -753,7 +747,7 @@ import flash.system.ApplicationDomain;
     if(cursor==button)return "";
     var ancestor:DisplayObjectContainer=untyped __as__(cursor,DisplayObjectContainer);
     if(ancestor!=null && ancestor.contains(button))break;
-    if(cursor.hasEventListener("click") || cursor.hasEventListener("mouseDown")){
+    if(cursor.hasEventListener("click") || cursor.hasEventListener("mouseDown") || cursor.hasEventListener("mouseUp")){
      var parent:DisplayObjectContainer=untyped __as__(button,DisplayObjectContainer);
      return parent!=null && parent.contains(cursor) ? "confirm-child" : "confirm-covered";
     }
@@ -761,7 +755,7 @@ import flash.system.ApplicationDomain;
    }
    // A passive sibling must not hide an interactive layer beneath it.
   }
-  return "";
+  return requireHit ? "not-hit" : "";
  }
  // Only the active battle HUD's own yes button. Decorative effects
  // are not blockers, but never click through a separate game dialog.
