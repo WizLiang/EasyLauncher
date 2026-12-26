@@ -124,6 +124,16 @@ test('battle time starts before the retreat button loads, and Flash dispatch is 
  assert.deepEqual(events,['fight']);
  assert.equal(f.clicks.length,1);
 });
+test('a blocked beast confirmation stops after a single retreat, without replaying it',async()=>{
+ for(const [reason,expected] of [['confirm-covered',/撤退确认按钮被遮挡/],['confirm-dialog',/撤退确认框上有其他弹窗/]]){
+  const f=simulation({left:1,modify:p=>p.view==='confirm'?{view:'unknown',reason}:{view:p.view,flash:'click'}});
+  const events=[],notifications=[];
+  await assert.rejects(f.run({click:assert.fail,notify:m=>notifications.push(m),
+   pressControl:async view=>{events.push(view);f.advance();return 'sent';}}),expected);
+  assert.deepEqual(events,['map1','fight']);
+  assert.ok(notifications.includes('已点击撤退，等待确认框'));
+ }
+});
 test('both activities survive two missed retreat samples and never double-click',async()=>{
  for(const kind of ['fox','beast']){
   let samples=0;

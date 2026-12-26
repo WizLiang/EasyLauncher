@@ -305,6 +305,7 @@ import flash.system.ApplicationDomain;
   var foxToggle=!beast && !battle;
   var isPortrait=view=="map1" || view=="map2";
   var beastRetreat=beast && battle && view=="fight";
+  var beastConfirm=beast && battle && view=="confirm" && actionPanel!=null;
   var dispatchable=isPortrait || beastRetreat;
   var centerOnly=foxRetreat || foxToggle;
   var blocked=false;
@@ -315,6 +316,7 @@ import flash.system.ApplicationDomain;
   var offsets=[0,0,-1,0,1,0,0,-1,0,1];
   var points="";
   var competing=false;
+  var clearConfirmCenter=false;
   for(i in 0...(centerOnly ? 1 : 5)) {
    point.x=box.x+box.width*(.5+offsets[i*2]*.23);
    if(foxToggle) point.x=box.x+Math.min(box.width,box.height)/2;
@@ -332,7 +334,7 @@ import flash.system.ApplicationDomain;
     while(cursor!=null && cursor!=stage) {
      if(dispatchable && sprite!=null && sprite.hitArea==cursor) hitArea=true;
      if(!cursor.visible || cursor.alpha<=0){hidden=true;break;}
-     if((centerOnly || dispatchable) && !inTarget && cursor!=target) {
+     if((centerOnly || dispatchable || beastConfirm) && !inTarget && cursor!=target) {
       var layerType:String=untyped __global__["flash.utils.getQualifiedClassName"](cursor);
       var tag=layerType.toLowerCase()+" "+(cursor.name==null ? "" : cursor.name.toLowerCase());
       if(tag.indexOf("dialog")>=0 || tag.indexOf("modal")>=0 || tag.indexOf("alert")>=0 ||
@@ -347,11 +349,17 @@ import flash.system.ApplicationDomain;
      cursor=cursor.parent;
     }
     if(hidden) continue;
-    if(modal && !inTarget) return foxToggle ? "auto-dialog" : (foxRetreat || beastRetreat) ? "retreat-dialog" : "portrait-dialog";
+    if(modal && !inTarget) return beastConfirm ? "confirm-dialog" :
+     foxToggle ? "auto-dialog" : (foxRetreat || beastRetreat) ? "retreat-dialog" : "portrait-dialog";
     // A Sprite's assigned hitArea can be a separate mouse-disabled sibling.
     if(hitArea && eventType!="") { direct=true;break; }
     if(receiver==null || !receiver.mouseEnabled) continue;
     if(inTarget) {
+     // On some skins a sibling catches an outer sample even though the
+     // centre belongs to the unique button inside the retreat prompt.
+     // Only dispatch to that Flash control, never to the overlapping edge.
+     if(beastConfirm && i==0 && eventType!="" && available(target) && topHit(stage,target))
+      clearConfirmCenter=true;
      if(points!="") points+=";";
      points+=point.x+":"+point.y;
     } else {
@@ -397,7 +405,7 @@ import flash.system.ApplicationDomain;
   // A unique button in the verified prompt can receive its own event even
   // when the game routes hit testing to the panel instead of that button.
   var panelAction=(view=="confirm" && prompt!=null) || (view=="reward" && reward!=null);
-  if(actionPanel!=null && competing)return "covered";
+  if(actionPanel!=null && competing && !clearConfirmCenter)return beastConfirm ? "confirm-covered" : "covered";
   if(eventType!="" && (points!="" || direct || panelAction) &&
      (request=="controls" || request=="press-"+view+"-"+eventType)) {
    if(request=="controls")return "flash-"+eventType+"-"+view;

@@ -12,6 +12,7 @@ s=re.sub(r'untyped __as__\((\w+),[\w.]+\)',r'\1',s)
 s=s.replace('untyped __in__(key,button)','Reflect.hasField(button,key)').replace('untyped button[key]','Reflect.field(button,key)').replace('untyped __typeof__(value)!="boolean"','!Std.isOfType(value,Bool)')
 s=s.replace('untyped __in__("enabled",candidate)','true').replace('untyped __in__("enabled",button)','true').replace('new flash.geom.Point(box.x+box.width/2,box.y+box.height/2)','{x:box.x+box.width/2,y:box.y+box.height/2}')
 s=s.replace('flash.text.TextFieldType.INPUT','"input"').replace('available(button)','button.enabled && button.mouseEnabled')
+s=s.replace('available(target)','target.enabled && target.mouseEnabled')
 s=s.replace('new flash.events.MouseEvent("click",true,false)','"click"')
 s=re.sub(r'flash.display.Stage|flash.display.InteractiveObject|DisplayObjectContainer|DisplayObject|TextField','Item',s)
 s=re.sub(r'new flash.events.MouseEvent\(eventType,[^)]*\)','eventType',s)
@@ -38,6 +39,7 @@ class Item {
  public var overlay:Item;
  public var hitArea:Item;
  public var centerOnly=false;
+ public var edgeOnly=false;
  public var stageWidth=1200;
  public var stageHeight=800;
  public var width=300;
@@ -52,7 +54,8 @@ class Item {
  public var box={width:40,height:30,x:100,y:100};
  public function getBounds(s:Item) return box;
  public function place(x:Int,y:Int,w:Int,h:Int){box={x:x,y:y,width:w,height:h}; return this;}
- public function getObjectsUnderPoint(p:Dynamic) return overlay==null || (centerOnly && p.x!=top.box.x+top.box.width/2) ? [top] : [top,overlay];
+ public function getObjectsUnderPoint(p:Dynamic) return overlay==null ||
+  (centerOnly && p.x!=top.box.x+top.box.width/2) || (edgeOnly && p.x==top.box.x+top.box.width/2) ? [top] : [top,overlay];
 }
 class Smoke {
 '''+s+'''
@@ -154,15 +157,26 @@ class Smoke {
   verify("confirm:120:115:1200:800",true,false);
   stage.overlay=stage.add(new Item());
   verify("covered",true,false);
-  if(controls(stage,true,true,"controls")!="covered")throw "unrelated overlay";
+  if(controls(stage,true,true,"controls")!="confirm-covered")throw "unrelated overlay";
   stage.overlay=prompt.add(new Item("otherButton")).add(new Item());
-  if(controls(stage,true,true,"controls")!="covered")throw "clickable ancestor";
+  if(controls(stage,true,true,"controls")!="confirm-covered")throw "clickable ancestor";
   stage.overlay=prompt.add(new Item());
   if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "missing dedicated confirmation";
   if(controls(stage,true,true,"press-fight-click")=="sent" || stage.top.clicks!=0)throw "stale retreat";
   if(controls(stage,true,true,"press-confirm-click")!="sent" || stage.top.clicks!=1)throw "confirm event";
   stage.overlay.name="otherButton";
   if(controls(stage,true,true,"press-confirm-click")=="sent" || stage.top.clicks!=1)throw "covered confirmation";
+  stage.edgeOnly=true;
+  if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "clear centre";
+  if(controls(stage,true,false,"press-confirm-click")=="sent")throw "not a fox fallback";
+  if(controls(stage,true,true,"press-confirm-click")!="sent" || stage.top.clicks!=2 || stage.overlay.clicks!=0)throw "wrong confirmation";
+  stage.overlay.cls="ui::ConfirmDialog";
+  if(controls(stage,true,true,"press-confirm-click")!="confirm-dialog")throw "unrelated modal";
+  stage.overlay.cls="";
+  stage.edgeOnly=false;
+  stage.centerOnly=true;
+  if(controls(stage,true,true,"press-confirm-click")!="confirm-covered" || stage.top.clicks!=2)throw "centre covered before send";
+  stage.centerOnly=false;
   stage.overlay=null;
   prompt.add(new Item("btnConfirm"));
   verify("unknown",true);
