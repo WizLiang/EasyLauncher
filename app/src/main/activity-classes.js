@@ -192,12 +192,13 @@ function activityClasses(data, owners, mailFilter=false) {
     const edits = [];
     // Flash resolves the battle helpers in the explicit empty package.
     // Index zero is a reserved pool entry and breaks getlex on PPAPI 32.
-    const battle = calls.some(c=>c.guard || c.helper==='EasyBattleEffectCleanup' || c.helper==='EasyBattleUnitDetails');
+    const explicitPackage = calls.some(c=>c.guard || c.helper==='EasyBattleEffectCleanup' ||
+      c.helper==='EasyBattleUnitDetails' || c.helper==='EasyCarnivalOdds');
     function literal(value) {
       const bytes = Buffer.from(value);
       return strings.append(Buffer.concat([index(bytes.length),bytes]));
     }
-    const packageName = battle ? literal('') : 0;
+    const packageName = explicitPackage ? literal('') : 0;
     const publicNS = namespaces.append(Buffer.concat([index(22),index(packageName)]));
     const references = new Map();
     function ref(text) {

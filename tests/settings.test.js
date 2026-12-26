@@ -14,7 +14,7 @@ test('resource options remain locked until the last game tab in every window clo
   const runtime = ['recordPotionGains', 'shopAutoPurchase', 'dailyTasks', 'flashQuality',
     'gameRenderDensity', 'minimalBattle', 'autoOnlineGifts', 'operationRecording', 'battleReplayCapture', 'mapPlayersHidden'];
   const resources = ['flashRenderMode','gameFrameRate','reduceStreetEffects', 'isolateMapPlayers','battleStatusDisplay',
-    'mailAssist','meowQuizAssist','assistLevels','fashionFilters','autoEightGates','autoDamo',
+    'mailAssist','meowQuizAssist','assistLevels','fashionFilters','autoEightGates','autoDamo','carnivalOdds',
     'weaponTrainingAssist','autoNinjaJigsaw','missionCardsAssist','autoMerchantPotions'];
   assert.deepEqual([...reloadSettings].sort(),resources.sort());
   for (const key of resources) {

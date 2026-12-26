@@ -37,6 +37,8 @@ app/src/main/activity-round.js
 app/src/main/backup-center.js
 app/src/main/beast-schedule.js
 app/src/main/boss-entry.js
+app/src/main/carnival-reminder.js
+app/src/main/carnivalodds-adapter.json
 app/src/main/cdn-preview.js
 app/src/main/daily-copy.js
 app/src/main/diagnostics.js
@@ -77,7 +79,9 @@ app/src/renderer/tab-resources.js
 app/src/renderer/timed-activities.js
 app/src/shared/weekly-power.js
 scripts/activity-flow.js
+scripts/activity/CarnivalOddsTest.hx
 scripts/activity/EasyBoss.hx
+scripts/activity/EasyCarnivalOdds.hx
 scripts/activity/build.py
 scripts/activity/flash/Boot.hx
 scripts/awakening/Flash.as
@@ -115,6 +119,7 @@ tests/boss-controls.py
 tests/boss-entry.test.js
 tests/cache-center.test.js
 tests/cache-inspect.test.js
+tests/carnival-odds.test.js
 tests/cdn-preview.test.js
 tests/community-assets.test.js
 tests/community-import.test.js

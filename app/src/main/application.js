@@ -449,6 +449,13 @@ function start({ app, paths, settings, resource }) {
         onPotionGain: payload => { if (settings.get('recordPotionGains')) onPotionGain(payload); },
         potionLoggingEnabled: () => settings.get('recordPotionGains'),
         onMerchantPurchase,
+        carnival: settings.get('carnivalOdds') ? {
+          threshold: () => settings.get('carnivalThreshold'),
+          send: data => {
+            if ((!data || roleActive) && !guest.isDestroyed() && !win.isDestroyed() && !win.webContents.isDestroyed())
+              win.webContents.send('carnival-reminder',guest.id,data);
+          }
+        } : null,
         shopEnabled: () => settings.get('shopAutoPurchase'),
         replayEnabled: () => settings.get('battleReplayCapture'),
         onShopVisibility: open => { if (!win.isDestroyed()) win.webContents.send('shop-visibility-changed', guest.id, open); },
@@ -571,6 +578,7 @@ function start({ app, paths, settings, resource }) {
           log('角色会话：已确认角色');
           const card = accounts.findZone(qq, zoneId);
           const controller=visibilityControllers.get(guest);
+          controller?.carnival?.bindRole(card?.id);
           if(controller){
             if (settings.get('isolateMapPlayers')) syncMapPlayers(controller);
             if (settings.get('autoMerchantPotions')) {
