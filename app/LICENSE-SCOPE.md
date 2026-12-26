@@ -48,6 +48,8 @@ app/src/main/game-page-settings.js
 app/src/main/guest-listeners.js
 app/src/main/gvg.js
 app/src/main/import-window.js
+app/src/main/jigsaw-adapter.json
+app/src/main/jigsaw-view.js
 app/src/main/ninja-awakening-view.js
 app/src/main/ninja-awakening.js
 app/src/main/official-sessions.js
@@ -82,6 +84,8 @@ scripts/activity-flow.js
 scripts/activity/CarnivalOddsTest.hx
 scripts/activity/EasyBoss.hx
 scripts/activity/EasyCarnivalOdds.hx
+scripts/activity/EasyJigsaw.hx
+scripts/activity/JigsawTest.hx
 scripts/activity/build.py
 scripts/activity/flash/Boot.hx
 scripts/awakening/Flash.as
@@ -136,6 +140,7 @@ tests/fox-activity.test.js
 tests/fox-toast.test.js
 tests/guest-listeners.test.js
 tests/gvg.test.js
+tests/jigsaw-view.test.js
 tests/launch-batch.test.js
 tests/launcher-speed-controls.test.js
 tests/minimal-battle.test.js

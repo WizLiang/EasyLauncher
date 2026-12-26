@@ -82,7 +82,8 @@ function patchActivityViews(bytes, features, movie = readActivityCode(bytes), ex
 
 function attachDamoControls(bytes, withTraining = false, movie = readActivityCode(bytes)) {
   if (!movie || movie.code.some(b => b.data.toString('ascii', 4, 17) === 'EasyLauncher.' &&
-      !(withTraining && b.data.includes('EasyLauncher.weaponTraining\0')))) return null;
+      !(withTraining && b.data.includes('EasyLauncher.weaponTraining\0')) &&
+      !b.data.equals(require('./jigsaw-view').jigsawHelper()))) return null;
   const required = ['DaMoGame', 'MovePointUI', 'mc_progressBar', 'mc_perfect',
     'mc_frist', 'btn_start', 'container_cylinder', 'mc_mouse', 'topPoint', 'bottomPoint'];
   const original = movie.code.find(block => required.every(name => block.data.includes(name)) &&
