@@ -52,10 +52,11 @@ function jigsawBindings(abc) {
   const load=method(view,'reload','void');
   const reply=method(view,'queryCompleteHandler','void,CommandEvent');
   const reward=method(view,'recieveCompleteHandler','void,CommandEvent');
+  const render=method(item,'render','void');
   const play=method(view,'startGameHandler','void,Event');
   const close=method(view,'dispose','void');
   if (!load || load.locals<2 || !reply || reply.locals<2 || !reward || reward.locals<2 ||
-      !play || play.locals<6 || !close || close.locals<1) return null;
+      !render || render.locals<1 || !play || play.locals<6 || !close || close.locals<1) return null;
 
   // R1 is the panel's own new query. R2/R3 in startGameHandler are the
   // selected item and the options the existing puzzle component will read.
@@ -86,6 +87,7 @@ function jigsawBindings(abc) {
     {body:load,helper,action:'bind',fields:[ui,view.get('_items').id,view.get('reload').id,0],
       registers:[0,0,0,1],afterInit:afterQuery},
     {body:reply,helper,action:'reply',fields:[ui,0],registers:[0,1],before:true},
+    {body:render,helper,action:'paint',fields:[0,item.get('_data').id],before:true},
     {body:reward,helper,action:'reward',fields:[ui,0],registers:[0,1],before:true},
     {body:play,helper,action:'prepare',fields:[ui,0,0],registers:[0,2,3],afterInit:afterOptions},
     {body:close,helper,action:'close',fields:[ui],before:true}

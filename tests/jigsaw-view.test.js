@@ -62,7 +62,7 @@ function fixture({time='time',query='NinjaJigsawQueryCommand',play='startGameHan
   const keys=[...Array.from({length:shift},(_,i)=>'unused'+i),'NinjaJigsawActivityView','NinjaJigsawItem','_view','MovieClip','_items','Vector',
     '_data',query,'NinjaJigsawItemUI','NinjaJigsawActivityInfo','reload','queryCompleteHandler','recieveCompleteHandler',
     play,'dispose','recieveRewadsHandler','clickHandler','void','Event','MouseEvent','CommandEvent','currentTarget',
-    'data','limit','Object','ActivityJigsawCFG','Const','NINJA_JIGSAW','StartupMiniGameCommand','difficulty','call'];
+    'data','limit','Object','ActivityJigsawCFG','Const','NINJA_JIGSAW','StartupMiniGameCommand','difficulty','call','render'];
   const names=[...namespaces,...keys,time];
   const k=name=>keys.indexOf(name)+1;
   const ns=name=>name.startsWith('Ninja')?2:name==='ActivityJigsawCFG'?3:name==='StartupMiniGameCommand'?4:name==='Const'?5:1;
@@ -80,18 +80,18 @@ function fixture({time='time',query='NinjaJigsawQueryCommand',play='startGameHan
     ...names.map(name=>Buffer.concat([b(name.length),Buffer.from(name)])),
     b(namespaces.length+1,...namespaces.map((_,i)=>[22,i+1]),1,keys.length+2),
     ...keys.map((name,i)=>b(7,ns(name),i+namespaces.length+1)),b(29,k('Vector'),1,item),
-    b(7,method(),method('CommandEvent'),method('CommandEvent'),method('Event'),method(),method('Event'),method('MouseEvent')),
+    b(8,method(),method('CommandEvent'),method('CommandEvent'),method('Event'),method(),method('Event'),method('MouseEvent'),method()),
     b(0,2,header('NinjaJigsawActivityView',9),slot('_view','MovieClip'),slot('_data',query),slot('_items',keys.length+1),
       fn('reload',0),fn('queryCompleteHandler',1),fn('recieveCompleteHandler',2),fn(play,3),fn('dispose',4),fn('recieveRewadsHandler',5),
-      header('NinjaJigsawItem',3),slot('_view','NinjaJigsawItemUI'),slot('_data','NinjaJigsawActivityInfo'),fn('clickHandler',6),
-      0,0,0,0,0,7),
+      header('NinjaJigsawItem',4),slot('_view','NinjaJigsawItemUI'),slot('_data','NinjaJigsawActivityInfo'),fn('clickHandler',6),fn('render',7),
+      0,0,0,0,0,8),
     body(0,2,[0x5d,k(query),0x4a,k(query),0,0x80,k(query),0xd5]),
     body(1,2,[0x47]),body(2,2,[0x47]),
     body(3,locals,[0x20,0x80,k('ActivityJigsawCFG'),0x63,5,0xd1,0x66,k('currentTarget'),0x60,item,0x87,0x80,item,0xd6,
       0x2c,names.length,0xd2,0x66,k('data'),0x66,k('limit'),0x55,1,0x80,k('Object'),0xd7,
       0x5d,cmd,0x60,k('Const'),0x66,k('NINJA_JIGSAW'),0xd0,0x66,k('reload'),0xd3,0xd2,0x66,k('data'),
       0x66,k('difficulty'),0x4a,cmd,tail,0x4f,k('call'),0]),
-    body(4,1),body(5,2),body(6,2)
+    body(4,1),body(5,2),body(6,2),body(7,1)
   ]);
 }
 function movie(data){
@@ -107,7 +107,7 @@ test('jigsaw works without Damo and keeps the original query, launch, claim and 
     const src=fixture({shift}),input=movie(src);
     const original=activityClasses(src,owners);
     const hooks=jigsawBindings(original);
-    assert.deepEqual(hooks.map(h=>h.action),['bind','reply','reward','prepare','close']);
+    assert.deepEqual(hooks.map(h=>h.action),['bind','reply','paint','reward','prepare','close']);
     const actual=combineActivityFallbacks(input,'j',readActivityCode(input),key=>assert.equal(key,'j'));
     const blocks=readActivityCode(actual).code;
     assert.equal(blocks.length,2);

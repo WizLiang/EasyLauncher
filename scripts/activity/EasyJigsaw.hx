@@ -41,7 +41,7 @@ import flash.utils.Timer;
   return result;
  }
  public static function mismatch(expected:Array<Dynamic>,live:Array<Dynamic>,indices:Array<Int>):String {
-  if(indices==null)return "等待面板更新";
+  if(indices==null)return "未确认三档进度";
   for(d in 0...3){
    var row=live[indices[d]], old=expected[d];
    if(row.id!=old.id || row.limit!=old.limit)return "档位信息变化";
@@ -69,6 +69,7 @@ import flash.utils.Timer;
 
  #if flash
  static var panels:Dictionary;
+ static var watches:Dictionary;
  static function find(ui:Dynamic):Dynamic {
   if(panels==null || ui==null)return null;
   return untyped panels[ui];
@@ -87,6 +88,14 @@ import flash.utils.Timer;
   if(s.frame!=null){
    s.ui.removeEventListener(Event.EXIT_FRAME,s.frame);
    s.frame=null;
+  }
+  if(s.watching){
+   s.watching=false;
+   var items:Dynamic=s.items;
+   for(i in 0...items.length){
+    var item:Dynamic=items[i];
+    untyped __delete__(watches,item);
+   }
   }
  }
 
@@ -154,7 +163,7 @@ import flash.utils.Timer;
   var b=place(ui,items);
   if(b==null)return null;
   var s:Dynamic={ui:ui,items:items,button:b,label:b.getChildAt(0),running:false,
-   query:null,frame:null,previous:null,arm:null,removed:null,timer:new Timer(15000,1)};
+   query:null,frame:null,previous:null,arm:null,removed:null,watching:false,timer:new Timer(15000,1)};
   s.removed=function(_:Event){close(ui);};
   s.timer.addEventListener(TimerEvent.TIMER_COMPLETE,function(_:TimerEvent){
    stop(s,"超时，请重开");
@@ -189,6 +198,18 @@ import flash.utils.Timer;
   }catch(_:Dynamic){close(ui);}
  }
 
+ // Copy only the progress fields actually passed to each native render.
+ // Public getters can change after the command has finished dispatching.
+ public static function paint(item:Dynamic,data:Dynamic):Void {
+  if(watches==null || item==null)return;
+  try {
+   var watch:Dynamic=untyped watches[item];
+   if(watch==null)return;
+   watch.value=null;
+   if(data!=null)watch.value={difficulty:data.difficulty,id:data.id,limit:data.limit,state:data.state};
+  }catch(_:Dynamic){}
+ }
+
  public static function reply(ui:Dynamic,event:Dynamic):Void {
   var s=find(ui);
   if(s==null || s.query==null)return;
@@ -203,19 +224,32 @@ import flash.utils.Timer;
    }
    var expected=snapshot([data[0],data[1],data[2]]);
    if(expected==null){stop(s,"难度或状态异常");return;}
-   // Let the native handler finish binding the controls. Only sample again,
-   // never repeat the query or the previous button click.
+   // Keep the native Vector dynamic, otherwise AVM2 casts it to Array (#1034).
+   var items:Dynamic=s.items;
+   if(watches==null)watches=new Dictionary(true);
+   var slots:Array<Dynamic>=[];
+   s.watching=true;
+   for(i in 0...3){
+    var slot:Dynamic={value:null};
+    slots.push(slot);
+    // Keep an object key for the Flash Dictionary, including Vector elements.
+    var item:Dynamic=items[i];
+    untyped watches[item]=slot;
+   }
+   // Process on the next frame, outside the game's own render callback.
    var frames=0;
    s.frame=function(_:Event){
     if(find(ui)!=s || s.query!=query)return;
     try {
-     // Keep the native Vector dynamic, otherwise AVM2 casts it to Array (#1034).
-     var items:Dynamic=s.items;
-     var rows:Array<Dynamic>=[items[0].data,items[1].data,items[2].data];
+     var rows:Array<Dynamic>=[slots[0].value,slots[1].value,slots[2].value];
      var indices=rowIndices(rows);
      var reason=mismatch(expected,rows,indices);
      if(reason!=""){
-      if(++frames>=8)stop(s,reason);
+      if(++frames>=8){
+       var count=0;
+       for(row in rows)if(row!=null)count++;
+       stop(s,count==3?reason:"已停止，仅"+count+"/3档");
+      }
       return;
      }
      cancelWait(s);
