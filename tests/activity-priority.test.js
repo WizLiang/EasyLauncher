@@ -205,15 +205,15 @@ function inSpring(key){
    assert.deepEqual(log,route);
   }};
 }
-test('ordinary and cross-server war recheck eligibility after leaving the spring before entering',async()=>{
+test('ordinary, mixed and cross-server war recheck eligibility after leaving the spring before entering',async()=>{
  const {Gvg}=require('../app/src/main/gvg');
- for(const [mode,key,flags] of [['war','autoWar','10'],['cross','autoCross','01']]){
+ for(const [mode,key,route] of [['war','autoWar','war'],['war','autoWar','mix'],['cross','autoCross','cross']]){
   const t=inSpring(key),calls=[];
   t.c.readyContexts=new Set([1]);
   t.c.api={async sendCommand(_,args){
    const action=args.expression.match(/\("([^"]+)","[^"]+","[^"]+"\)$/)[1];
    calls.push(action);
-   const value=action==='query'?'pending':action==='poll'?'ready:1:'+flags:'inside:'+mode;
+   const value=action==='query'?'pending':action==='poll'?'ready:1:'+route:'inside:'+route;
    return {result:{value}};
   }};
   const gvg=new Gvg(t.c,mode,{now:()=>hour(20),setTimeout(){},clearTimeout(){}});
@@ -1012,7 +1012,7 @@ test('start checks due activities in saved order once before daily tasks, skippi
    now:Date.now,setTimeout(fn){tick=fn;return 1;},clearTimeout(){}
   })};
  c.readyContexts=new Set([1]);
- c.api={async sendCommand(){if(!queried){queried=true;log.push('war');return {result:{value:'pending'}};}return {result:{value:'ready:1:00'}};}};
+ c.api={async sendCommand(){if(!queried){queried=true;log.push('war');return {result:{value:'pending'}};}return {result:{value:'ready:1:none'}};}};
  priority.sleep=async()=>tick();
  priority.hasTimed=()=>true;
  priority.runPass=valid=>runPass(c,b,valid);

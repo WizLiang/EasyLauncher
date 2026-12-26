@@ -5,6 +5,7 @@ package {
 
     public class EasyGvg {
         private static var ticket:String;
+        private static var requested:String;
         private static var player:Object;
         private static var expires:Number;
         private static var info:Object;
@@ -22,8 +23,11 @@ package {
             var boxes:Class = lookup("com.tencent.morefun.naruto.plugin.ui.box.BoxManager");
             var names:Class = lookup("def.BoxDef");
             if (boxes["isShowingByName"]("MixGvgMainView") ||
-                ("MIX_GVG_VIEW" in names && boxes["isShowingByName"](names["MIX_GVG_VIEW"]))) return "cross";
-            if (boxes["isShowingByName"](names["GVG_VIEW"])) return "war";
+                ("MIX_GVG_VIEW" in names && boxes["isShowingByName"](names["MIX_GVG_VIEW"]))) return "inside:mix";
+            if (boxes["isShowingByName"]("CrossgvgQualifiersView")) return "inside:cross";
+            if (boxes["isShowingByName"]("GVGMainView") ||
+                ("GVG_VIEW" in names && boxes["isShowingByName"](names["GVG_VIEW"]))) return "inside:war";
+            if (boxes["isShowingByName"]("MixGvgEnterView")) return "matching";
             return "";
         }
         private static function loadPage(mode:String, now:Number):String {
@@ -35,23 +39,62 @@ package {
             }
             return "loading";
         }
-        private static function request(id:String, mode:String, now:Number, canTravel:Boolean):String {
-            var query:Class;
-            try { query = lookup("gvg.command.RequestGvgInfoCommand"); }
-            catch (missing:Error) { return canTravel ? loadPage(mode, now) : "busy"; }
+        private static function ordinary(data:Object):Boolean {
+            if (data.canEnter !== true || data.status == null) return false;
+            var phases:Class = lookup("serverProto.guild.ProtoGvGBattleStatus");
+            return data.status == phases["GVG_STATUS_BATTLE_PREPARE"] ||
+                data.status == phases["GVG_STATUS_BATTLE_START"];
+        }
+        // The guild response only confirms registration for cross-server war.
+        // Read its own admission model after a successful, current query.
+        private static function ask(cmd:Object, id:String, snapshot:Object):void {
             var events:Class = lookup("com.tencent.morefun.framework.base.CommandEvent");
-            var cmd:Object = new query();
             var finish:Function = function(event:Object):void {
                 cmd.removeEventListener(events["FINISH"], finish);
                 cmd.removeEventListener(events["FAILD"], finish);
-                if (ticket != id) return;
+                if (ticket != id || !pending) return;
                 pending = false;
-                if (event.type == events["FINISH"]) info = cmd.gvgInfo;
+                try {
+                    if (event.type != events["FINISH"] || ("ecode" in cmd && cmd.ecode) ||
+                        ("errorCode" in cmd && cmd.errorCode) || new Date().time >= expires ||
+                        lookup("base.ApplicationData")["singleton"].selfInfo !== player) return;
+                    if (snapshot) {
+                        var facade:Object = lookup("com.tencent.morefun.framework.apf.core.facade.Facade")["getInstance"]();
+                        var model:Object = facade.getPluginManager().retrieveModel(lookup("def.ModelDef")["CROSS_GVG"]);
+                        if (!model || model.canEnter == null) return;
+                        if (model.canEnter == 1) snapshot.route = "cross";
+                        info = snapshot;
+                        return;
+                    }
+                    var data:Object = cmd.gvgInfo;
+                    if (!data || data.round == null || !(data.round >= 0) || int(data.round) != data.round) return;
+                    // Resolve the exclusive battlefield before applying user settings.
+                    // An unavailable or disabled route must not select another one.
+                    var state:Object = {round:int(data.round),route:"none"};
+                    if (data.canEnterMixGvg === true) {
+                        if (requested != "cross") state.route = "mix";
+                    } else if ("signedUpCrossGvg" in data && data.signedUpCrossGvg == 1) {
+                        if (requested != "war") {
+                            var cross:Class;
+                            try { cross = lookup("crossgvg.command.QueryCrossGvgInfoCommand"); }
+                            catch (missing:Error) { state.route = "load-cross"; info = state; return; }
+                            ask(new cross(), id, state);
+                            return;
+                        }
+                    } else if (requested != "cross" && ordinary(data)) state.route = "war";
+                    info = state;
+                } catch (ignored:Error) { pending = false; info = null; }
             };
             cmd.addEventListener(events["FINISH"], finish);
             cmd.addEventListener(events["FAILD"], finish);
             pending = true;
             cmd.call();
+        }
+        private static function request(id:String, mode:String, now:Number, canTravel:Boolean):String {
+            var query:Class;
+            try { query = lookup("gvg.command.RequestGvgInfoCommand"); }
+            catch (missing:Error) { return canTravel ? loadPage(mode, now) : "busy"; }
+            ask(new query(), id, null);
             return "pending";
         }
         // Observe only the entry command and new game tips for this attempt.
@@ -99,10 +142,10 @@ package {
                 } catch (ignored:Error) {}
             };
             setTimeout(function():void {
-                cmd.removeEventListener(failed,onFailure);
+                if (cmd) cmd.removeEventListener(failed,onFailure);
                 if (layer) layer.removeEventListener("added",added,true);
             }, 10000);
-            cmd.addEventListener(failed,onFailure);
+            if (cmd) cmd.addEventListener(failed,onFailure);
             try {
                 var layers:Class = lookup("com.tencent.morefun.naruto.plugin.ui.layer.LayerManager");
                 var names:Class = lookup("com.tencent.morefun.naruto.plugin.ui.layer.def.LayerDef");
@@ -115,18 +158,22 @@ package {
             try {
                 var now:Number = new Date().time;
                 var hour:int = new Date(now + 28800000).hoursUTC;
-                if (hour < 19 || hour >= 23 || !id || (mode != "war" && mode != "cross" && mode != "both")) return "closed";
+                if (hour < 19 || hour >= 23 || !id ||
+                    (mode != "war" && mode != "cross" && mode != "both" && mode != "mix")) return "closed";
                 var app:Object = lookup("base.ApplicationData")["singleton"];
                 var p:Object = app.selfInfo;
                 if (action == "result") {
                     if (entryId != id || !p || player !== p) return "expired";
-                    if (entryFull) return "full";
-                    return view() == mode ? "inside:" + mode : "pending";
+                    var result:String = view();
+                    if (result) return result;
+                    return entryFull ? "full" : "pending";
                 }
                 var scene:Object = app.globelInfo;
                 if (!p || !(scene.sceneId > 0) || (scene.sceneToId && scene.sceneToId != scene.sceneId)) return "busy";
                 if (action == "query") {
+                    if (mode == "mix") return "blocked";
                     ticket = id;
+                    requested = mode;
                     player = p;
                     expires = now + 10000;
                     info = null;
@@ -134,7 +181,7 @@ package {
                 }
                 if (ticket != id || player !== p || now >= expires) return "expired";
                 var inside:String = view();
-                if (inside) return "inside:" + inside;
+                if (inside) return inside;
                 if (app.isFightLock || p.isBattling || p.isInDungeon || p.isEscort || Number(p.teamId) > 0) return "busy";
                 var canTravel:Boolean = p.state.getFlagByName("ACTION_CAN_CHANGE_SCENE") && p.state.getFlagByName("ACTION_CAN_TRANSPORT");
                 if (!canTravel) {
@@ -146,22 +193,25 @@ package {
                 }
                 if (action == "query") return request(id, mode, now, canTravel);
                 if (pending) return "pending";
-                if (!info || info.round == null || !(info.round >= 0) || int(info.round) != info.round) return "unknown";
-                if (action == "poll") return "ready:" + int(info.round) + ":" +
-                    (info.canEnter === true ? "1" : "0") + (info.canEnterMixGvg === true ? "1" : "0");
-                if (action != "enter" || now < enterAfter || mode == "both" ||
-                    (mode == "war" ? info.canEnter !== true : info.canEnterMixGvg !== true)) return "blocked";
+                if (!info) return "unknown";
+                if (info.route == "load-cross") return canTravel ? loadPage("cross", now) : "busy";
+                if (action == "poll") return "ready:" + info.round + ":" + info.route;
+                if (action != "enter" || now < enterAfter || mode != info.route) return "blocked";
                 var entrance:Class;
                 try {
-                    entrance = lookup(mode == "war" ? "gvg.command.OpenGvgPanelCommand" :
-                        "com.tencent.morefun.naruto.plugin.gvg.commands.RequestMixGvgEnterCommand");
+                    if (mode == "mix") {
+                        var plugin:Object = app.getPluginInfo(lookup("def.PluginDef")["GVG"]);
+                        entrance = plugin.domain.getDefinition("com.tencent.morefun.naruto.plugin.gvg.view.MixGvgEnterView") as Class;
+                    } else entrance = lookup(mode == "war" ? "gvg.command.OpenGvgPanelCommand" :
+                        "crossgvg.command.OpenCrossgvgBattleFieldCommand");
                 } catch (missing:Error) { return loadPage(mode, now); }
-                var cmd:Object = new entrance();
-                if (mode == "war") cmd.type = 0;
-                observe(cmd,id);
                 ticket = null;
                 enterAfter = now + 15000;
-                cmd.call();
+                var cmd:Object = new entrance();
+                if (mode == "war") cmd.type = 0;
+                observe(mode == "mix" ? null : cmd,id);
+                if (mode == "mix") cmd.show();
+                else cmd.call();
                 return entryFull ? "full" : "sent";
             } catch (error:Error) { return "unknown"; }
         }
