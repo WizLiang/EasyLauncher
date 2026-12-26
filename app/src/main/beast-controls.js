@@ -6,7 +6,15 @@ const confirmReasons=new Map([
  ['confirm-child','撤退确认按钮内另有可点击控件，未操作'],
  ['confirm-detached','撤退确认按钮不在当前战斗面板内，未操作'],
  ['confirm-disabled','撤退确认按钮当前不可用，未操作'],
- ['confirm-unknown','撤退确认时未能核对其他游戏弹窗，未操作']
+ ['confirm-unknown','撤退确认时未能核对其他游戏弹窗，未操作'],
+ ['reward-dialog','通灵兽奖励弹窗上有其他弹窗，请手动核对'],
+ ['reward-covered','通灵兽奖励的确定按钮被其他控件遮挡'],
+ ['reward-child','通灵兽奖励按钮内另有可点击控件，未操作'],
+ ['reward-disabled','通灵兽奖励面板或确定按钮当前不可用'],
+ ['reward-ambiguous','检测到多个通灵兽奖励面板，未操作'],
+ ['reward-open','通灵兽奖励弹窗尚未关闭，请手动核对'],
+ ['reward-unverified','通灵兽奖励弹窗或剩余攻击次数未确认'],
+ ['no-reward','未能再次确认通灵兽奖励弹窗']
 ]);
 
 function damaged(text,policy){
@@ -29,6 +37,8 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
   return message+(await call('leave:'+scene)==='sent'?'，已请求退图':'，请手动退图');
  };
  if(sample==='map0')return finish('通灵兽剩余攻击次数为 0，未开战');
+ if(sample==='native:reward:'||confirmReasons.has(sample)&&sample.startsWith('reward-'))
+  throw Error('上一次通灵兽奖励弹窗尚未处理，请手动确认后再检查');
  if(!/^native:map[12]:$/.test(sample)){
   if(policy==='below447')throw Error('无法直读通灵兽血量，已停止');
   if(sample==='portrait-dialog'||sample==='no-timer')throw Error('请确认通灵兽倒计时和游戏弹窗');
@@ -87,9 +97,14 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
      notify('已点击撤退，等待确认框');
     }
    }else if(type!==undefined){
+    if(!claimed && view.startsWith('reward-') && confirmReasons.has(view) && blocked!==view){
+     blocked=view;
+     notify(confirmReasons.get(view));
+    }
     if(view==='native:reward:'&&!claimed){
      await send('activate:'+scene+':reward');
      claimed=true;
+     notify('已请求关闭通灵兽奖励弹窗，核对剩余攻击次数');
     }else if(claimed&&view===(left===1?'map0':'native:map1:')){
      done=true;break;
     }

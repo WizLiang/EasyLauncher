@@ -91,8 +91,9 @@ import flash.system.ApplicationDomain;
     if(prompt!=null) return "unknown";
     prompt=node;
    }
+   // Rules, offers and unrelated dialogs can mention rewards as well.
    if(beast && !battle && text.indexOf("奖励")>=0 &&
-      (text.indexOf("通灵兽")>=0 || text.indexOf("抓捕")>=0)) {
+      text.indexOf("你们完成了与通灵兽的切磋")==0) {
     if(rewardText!=null) return "unknown";
     rewardText=node;
    }
@@ -100,7 +101,7 @@ import flash.system.ApplicationDomain;
    var cls:String=untyped __global__["flash.utils.getQualifiedClassName"](node);
    cls=cls.toLowerCase();
    if(beast && !battle && cls.indexOf("guildbeast")>=0 &&
-      (cls.indexOf("reward")>=0 || cls.indexOf("result")>=0)) {
+      (cls.indexOf("rewardpanel")>=0 || cls.indexOf("resultpanel")>=0)) {
     var group:DisplayObjectContainer=untyped __as__(node,DisplayObjectContainer);
     if(group!=null && group.numChildren>0) {
      if(reward!=null && !reward.contains(node)) return "unknown";
@@ -305,7 +306,7 @@ import flash.system.ApplicationDomain;
   var foxToggle=!beast && !battle;
   var isPortrait=view=="map1" || view=="map2";
   var beastRetreat=beast && battle && view=="fight";
-  var beastConfirm=beast && battle && view=="confirm" && actionPanel!=null;
+  var beastPanel=beast && actionPanel!=null && (view=="confirm" || view=="reward");
   var dispatchable=isPortrait || beastRetreat;
   var centerOnly=foxRetreat || foxToggle;
   var blocked=false;
@@ -316,14 +317,14 @@ import flash.system.ApplicationDomain;
   var offsets=[0,0,-1,0,1,0,0,-1,0,1];
   var points="";
   var competing=false;
-  var clearConfirmCenter=false;
-  if(beastConfirm && eventType!=""){
-   if(!available(target))return "confirm-disabled";
+  var clearPanelCenter=false;
+  if(beastPanel && eventType!=""){
+   if(!available(target))return view+"-disabled";
    // A passive foreground layer may appear when the window loses focus.
    // It must not replace the real button as the native event recipient.
-   var conflict=confirmConflict(stage,target,true);
+   var conflict=confirmConflict(stage,target,true,view);
    if(conflict!="" && conflict!="not-hit")return conflict;
-   clearConfirmCenter=conflict=="";
+   clearPanelCenter=conflict=="";
   }
   for(i in 0...(centerOnly ? 1 : 5)) {
    point.x=box.x+box.width*(.5+offsets[i*2]*.23);
@@ -342,11 +343,10 @@ import flash.system.ApplicationDomain;
     while(cursor!=null && cursor!=stage) {
      if(dispatchable && sprite!=null && sprite.hitArea==cursor) hitArea=true;
      if(!cursor.visible || cursor.alpha<=0){hidden=true;break;}
-     // The retreat prompt may itself be a Dialog. Only a separate
-     // branch above it can be a competing modal.
+     // The dialog that owns the button is not a competing modal.
      var owner:DisplayObjectContainer=untyped __as__(cursor,DisplayObjectContainer);
-     var promptAncestor=beastConfirm && owner!=null && owner.contains(actionPanel);
-     if((centerOnly || dispatchable || beastConfirm) && !promptAncestor && !inTarget && cursor!=target) {
+     var promptAncestor=beastPanel && owner!=null && owner.contains(actionPanel);
+     if((centerOnly || dispatchable || beastPanel) && !promptAncestor && !inTarget && cursor!=target) {
       var layerType:String=untyped __global__["flash.utils.getQualifiedClassName"](cursor);
       var tag=layerType.toLowerCase()+" "+(cursor.name==null ? "" : cursor.name.toLowerCase());
       if(tag.indexOf("dialog")>=0 || tag.indexOf("modal")>=0 || tag.indexOf("alert")>=0 ||
@@ -360,7 +360,7 @@ import flash.system.ApplicationDomain;
      cursor=cursor.parent;
     }
     if(hidden) continue;
-    if(modal && !inTarget) return beastConfirm ? "confirm-dialog" :
+    if(modal && !inTarget) return beastPanel ? view+"-dialog" :
      foxToggle ? "auto-dialog" : (foxRetreat || beastRetreat) ? "retreat-dialog" : "portrait-dialog";
     // A Sprite's assigned hitArea can be a separate mouse-disabled sibling.
     if(hitArea && eventType!="") { direct=true;break; }
@@ -410,8 +410,8 @@ import flash.system.ApplicationDomain;
   // The defeat warning is part of the battle HUD, not a clickable overlay.
   // A unique button in the verified prompt can receive its own event even
   // when the game routes hit testing to the panel instead of that button.
-  var panelAction=(view=="confirm" && prompt!=null) || (view=="reward" && reward!=null);
-  if(actionPanel!=null && competing && !clearConfirmCenter)return beastConfirm ? "confirm-covered" : "covered";
+  var panelAction=(view=="confirm" && prompt!=null) || (view=="reward" && (reward!=null || clearPanelCenter));
+  if(actionPanel!=null && competing && !clearPanelCenter)return beastPanel ? view+"-covered" : "covered";
   if(eventType!="" && (points!="" || direct || panelAction) &&
      (request=="controls" || request=="press-"+view+"-"+eventType)) {
    if(request=="controls")return "flash-"+eventType+"-"+view;
@@ -422,7 +422,7 @@ import flash.system.ApplicationDomain;
    return "direct-"+eventType+"-"+view+":"+stage.stageWidth+":"+stage.stageHeight+";"+(box.x+box.width/2)+":"+(box.y+box.height/2);
   }
   if(isPortrait && points=="") return blocked ? "portrait21-"+(matchedHeader?"layout":"named")+"-"+obstacle : "portrait-empty";
-  if(points=="") return "covered";
+  if(points=="") return beastPanel ? view+"-covered" : "covered";
   return view+":"+stage.stageWidth+":"+stage.stageHeight+";"+points;
  }
  static function checked(button:DisplayObject):Int {
@@ -697,13 +697,17 @@ import flash.system.ApplicationDomain;
   var plugin=app.getPluginInfo(lookup("def.PluginDef").BATTLE);
   return plugin!=null && plugin.domain!=null && plugin.domain.hasDefinition(name) ? plugin.domain.getDefinition(name) : null;
  }
- static function available(node:Dynamic):Bool {
-  if(node==null || node.stage==null || !node.mouseEnabled ||
-    (untyped __in__("disable",node) && node.disable) || (untyped __in__("enabled",node) && !node.enabled))return false;
+ static function displayed(node:Dynamic):Bool {
+  if(node==null || node.stage==null)return false;
   while(node!=null){
    if(!node.visible || node.alpha<=0)return false;
    node=node.parent;
   }
+  return true;
+ }
+ static function available(node:Dynamic):Bool {
+  if(!displayed(node) || !node.mouseEnabled ||
+    (untyped __in__("disable",node) && node.disable) || (untyped __in__("enabled",node) && !node.enabled))return false;
   return true;
  }
  // Only an actual guild beast HUD can identify an unfamiliar map.
@@ -723,10 +727,10 @@ import flash.system.ApplicationDomain;
   }catch(_:Dynamic){return false;}
  }
  // Distinguish an independent button from passive artwork. This only
- // vetoes conflicting controls: the event always goes to the native yes.
- static function confirmConflict(stage:flash.display.Stage,button:DisplayObject,requireHit:Bool=false):String {
+ // vetoes conflicting controls. Only the verified button receives the event.
+ static function confirmConflict(stage:flash.display.Stage,button:DisplayObject,requireHit:Bool=false,view:String="confirm"):String {
   var box=button.getBounds(stage);
-  if(!(box.width>0 && box.height>0))return "confirm-disabled";
+  if(!(box.width>0 && box.height>0))return view+"-disabled";
   var point=new flash.geom.Point(box.x+box.width/2,box.y+box.height/2);
   var hits=stage.getObjectsUnderPoint(point);
   while(hits.length>0){
@@ -749,7 +753,7 @@ import flash.system.ApplicationDomain;
     if(ancestor!=null && ancestor.contains(button))break;
     if(cursor.hasEventListener("click") || cursor.hasEventListener("mouseDown") || cursor.hasEventListener("mouseUp")){
      var parent:DisplayObjectContainer=untyped __as__(button,DisplayObjectContainer);
-     return parent!=null && parent.contains(cursor) ? "confirm-child" : "confirm-covered";
+     return view+(parent!=null && parent.contains(cursor) ? "-child" : "-covered");
     }
     cursor=cursor.parent;
    }
@@ -782,15 +786,23 @@ import flash.system.ApplicationDomain;
   var reward:Dynamic=null;
   if(!app.selfInfo.isBattling){
    var boxes=lookup(game+"ui.box.BoxManager").showingList;
+   var otherBox=false;
    var k=0;
    while(untyped __has_next__(boxes,k)){
     var panel:Dynamic=untyped __foreach__(boxes,k);
-    if(!panel.isShow)continue;
+    if(panel==null || !panel.isShow)continue;
     var type:String=untyped __global__["flash.utils.getQualifiedClassName"](panel);
-    if(type==scene+"GuildBeastSceneRewardPanel")reward=panel;
-    else if(panel.stage!=null && panel.visible)return "portrait-dialog";
+    if(type==scene+"GuildBeastSceneRewardPanel"){
+     if(reward!=null && reward!=panel)return "reward-ambiguous";
+     reward=panel;
+    }else if(panel.stage!=null && panel.visible)otherBox=true;
    }
-   if(reward!=null)view="reward";
+   if(otherBox)return reward==null ? "portrait-dialog" : "reward-dialog";
+   if(reward!=null){
+    if(!displayed(reward) || untyped __typeof__(reward.close)!="function")
+     return "reward-disabled";
+    view="reward";
+   }
    else{
     var info=childOf(layerOf("MAIN_UI"),scene+"GuildBeastSceneBeastInfo");
     if(info==null || info.numChildren==0 || info.getBeastId()<=0)return "missing";

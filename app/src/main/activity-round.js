@@ -166,6 +166,7 @@ class ActivityRounds {
      untilStart:()=>foxDelay(Date.now()),
      enableBattle:()=>call('auto:'+entry.scene),
      beastConfirm:kind==='beast'?(press=>call(press?'activate:'+entry.scene+':confirm':'inspect:'+entry.scene)):null,
+     beastReward:kind==='beast'?(press=>call(press?'activate:'+entry.scene+':reward':'inspect:'+entry.scene)):null,
      frame:()=>call('controls'),
      pressControl(view,eventType){
       stable();

@@ -50,6 +50,13 @@ test('native retreat reports a disabled or detached confirmation without replayi
  }
 });
 
+test('a reward left open before starting cannot authorize a new beast attack or a close',async()=>{
+ for(const observed of ['native:reward:','reward-ambiguous','reward-dialog','reward-disabled']){
+  const calls=[];
+  await assert.rejects(capture({scene:7,call:async action=>{calls.push(action);return observed;}}),/上一次通灵兽奖励/);
+  assert.deepEqual(calls,['inspect:7']);
+ }
+});
 test('native controls confirm HP, retreat, reward and reduced quota before next attempt',async()=>{
  for(const stale of [false,true]){
   let t=0,n=2,frame='map2',hp=4500;

@@ -74,6 +74,36 @@ function mock(t){
  }});
  return {args,runner,learn,flags,sent,file,dir,movie};
 }
+test('beast can use a legacy map and retreat, then the native reward, from a background tab',async t=>{
+ const {args,runner,flags,movie,sent}=mock(t);
+ let view='map1';
+ const commands=[],messages=[];
+ movie.easyBossActivity=(kind,action)=>{
+  assert.equal(kind,'beast');
+  if(action==='state')return 'inside:42';
+  if(action==='inspect:42')return view==='reward'?'native:reward:':view==='map0'?'map0':'unavailable';
+  if(action==='controls'){
+   if(view==='reward')return 'covered';
+   return view==='map0'?'map0':'flash-click-'+view;
+  }
+  commands.push(action);
+  if(view==='reward'){
+   assert.equal(action,'activate:42:reward');
+   view='map0';
+  }else{
+   assert.equal(action,'press-'+view+'-click:42');
+   view={map1:'fight',fight:'confirm',confirm:'reward'}[view];
+   Object.assign(flags,view==='reward'?idle:battle);
+  }
+  return 'sent';
+ };
+ const result=await runner.run({...args,action:'auto',backgroundFlash:true,focused:()=>false,notify:m=>messages.push(m)});
+ assert.match(result,/剩余攻击次数为 0/);
+ assert.deepEqual(commands,['press-map1-click:42','press-fight-click:42','press-confirm-click:42','activate:42:reward']);
+ assert.deepEqual(sent,[]);
+ assert.equal(messages.filter(m=>m.includes('核对剩余攻击次数')).length,1);
+ assert.equal(runner.jobs.size,0);
+});
 test('recorded taps are isolated by activity, role, dimensions and scene',async t=>{
  const {args,runner,learn,flags,sent,file,dir}=mock(t);
  await learn('enter');Object.assign(flags,battle);await learn('leave');

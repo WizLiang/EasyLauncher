@@ -208,6 +208,35 @@ class Smoke {
   stage.top=reward.add(new Item("okBtn"));
   verify("reward:120:115:1200:800");
   if(controls(stage,true,false,"press-reward-click")!="sent" || stage.top.clicks!=1) throw "reward event";
+  // The actual reward is a second dialog after retreat, with the 0/2 HUD behind it.
+  stage.add(new Item("","","剩余攻击次数：0/2"));
+  reward.add(new Item("","","你们完成了与通灵兽的切磋，这些奖励是对你们实力的认可。"));
+  stage.overlay=stage.add(new Item());
+  if(controls(stage,true,false,"controls")!="flash-click-reward")throw "passive reward layer";
+  stage.overlay.name="otherButton";
+  stage.edgeOnly=true;
+  if(controls(stage,true,false,"press-reward-click")!="sent" || stage.top.clicks!=2 ||
+     stage.overlay.clicks!=0)throw "reward with edge interference";
+  stage.edgeOnly=false;
+  if(controls(stage,true,false,"press-reward-click")!="reward-covered" ||
+     stage.top.clicks!=2 || stage.overlay.clicks!=0)throw "blocked reward centre";
+  stage.overlay=new Item("","ui::ConfirmDialog");
+  if(controls(stage,true,false,"press-reward-click")!="reward-dialog")throw "unrelated reward dialog";
+  stage.overlay=stage.top.add(new Item("childAction"));
+  if(controls(stage,true,false,"press-reward-click")!="reward-child")throw "nested reward action";
+  stage.overlay=null;
+  if(controls(stage,true,true,"press-reward-click")=="sent" ||
+     controls(stage,false,false,"press-reward-click")=="sent")throw "reward in wrong activity";
+  reward.add(new Item("btnConfirm"));
+  if(controls(stage,true,false,"press-reward-click")=="sent" || stage.top.clicks!=2)throw "ambiguous reward";
+  stage=new Item();
+  var nameless=stage.add(new Item("","ui::Dialog"));
+  var details=nameless.add(new Item("","","你们完成了与通灵兽的切磋，这些奖励是对你们实力的认可。"));
+  stage.top=nameless.add(new Item("btnOk"));
+  stage.overlay=stage.add(new Item());
+  if(controls(stage,true,false,"controls")!="flash-click-reward")throw "alternate reward skin";
+  details.text="是否花费元宝购买通灵兽奖励？";
+  if(controls(stage,true,false,"press-reward-click")=="sent" || stage.top.clicks!=0)throw "unrelated offer";
   stage=new Item();
   stage.stageWidth=1440;
   stage.stageHeight=810;
