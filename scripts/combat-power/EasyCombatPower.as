@@ -61,10 +61,26 @@ package {
                     return String(self.uin) + ":" + String(power);
                 } catch (error:Error) { return ""; }
             }
+            if (action == "currency") return currencySnapshot();
             if (action == "watch") return start();
             if (action == "stop") { stop(); return "ok"; }
             if (action == "reset") { resetLedger(); return "ok"; }
             return "unknown";
+        }
+
+        // Read-only balance polling for the launcher's daily currency report. Battle
+        // snapshots are temporary protocol objects and must not become a baseline.
+        private static function currencySnapshot():String {
+            try {
+                var self:Object = player();
+                if (!self || self.isBattling) return "";
+                var money:Number = amount(read(self, "money"));
+                var coupons:Number = amount(read(self, "dianquan"));
+                if (!isFinite(money) || money < 0 || Math.floor(money) != money ||
+                    !isFinite(coupons) || coupons < 0 || Math.floor(coupons) != coupons) return "";
+                return '{"uin":"' + text(self.uin) + '","svr":"' + text(self.svrId) +
+                    '","money":' + Math.round(money) + ',"dianquan":' + Math.round(coupons) + '}';
+            } catch (error:Error) { return ""; }
         }
 
         private static function start():String {

@@ -53,6 +53,7 @@
     const btnRefresh = document.getElementById('btn-refresh');
     const btnRecording = document.getElementById('btn-operation-recording');
     const btnDaily = document.getElementById('btn-daily');
+    const btnCurrencyLog = document.getElementById('btn-currency-log');
     const btnMapPlayers = document.getElementById('btn-map-players');
     let mapPlayersEnabled = false, mapPlayersVersion = 0;
     async function refreshMapPlayers(toggle = false) {
@@ -194,6 +195,11 @@
     btnDaily.addEventListener('click', () => {
       closeMoreMenu(); closeSpeedMenu();
       window.EasyDailyPanel.open({activitiesOnly:!dailyEnabled,guestId:activeGuestId(),invoke:(...args)=>ipcRenderer.invoke(...args),restoreFocus:btnDaily});
+    });
+    window.easyIPC.on('currency-log-changed', () => window.EasyCurrencyPanel.changed());
+    btnCurrencyLog.addEventListener('click', () => {
+      closeMoreMenu(); closeSpeedMenu();
+      window.EasyCurrencyPanel.open({guestId:activeGuestId(),invoke:(...args)=>ipcRenderer.invoke(...args),restoreFocus:btnCurrencyLog});
     });
     let recordingEnabled = false, recordingPanel, recordingModule;
     function setRecordingEnabled(enabled) {
@@ -2191,7 +2197,7 @@
       }
 
       if (action === 'escape') {
-        if (shopPanel.dismiss() || awakeningPanel.dismiss() || window.EasyDailyPanel.dismiss()) return;
+        if (shopPanel.dismiss() || awakeningPanel.dismiss() || window.EasyCurrencyPanel.dismiss() || window.EasyDailyPanel.dismiss()) return;
         const modal = document.querySelector('.add-account-modal');
         if (modal) {
           const cancel = document.getElementById('modalCancel');
