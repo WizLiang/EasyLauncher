@@ -60,6 +60,11 @@ test('currency journal records by Beijing day and reader summarizes income and s
 
   const day = await reader.readDay('2010198423', '25', '2026-12-24');
   assert.equal(day.records.length, 3);
+  const latest = await reader.readDay('2010198423', '25', '2026-12-24', 1);
+  assert.deepEqual(latest.records, day.records.slice(-1));
+  assert.equal(latest.total, 3);
+  assert.deepEqual(latest.summary, day.summary);
+  assert.equal(log.revision, 3);
   assert.equal(day.summary.money.gains, 300);
   assert.equal(day.summary.money.spent, 400);
   assert.equal(day.summary.money.net, -100);
@@ -162,6 +167,7 @@ test('currency IPC, preload, toolbar and Flash bridge are wired into the game wi
 
   assert.match(application, /handle\('currency-log'/);
   assert.match(application, /currency\.bind\(/);
+  assert.match(application, /selectedGuests\.set\(win,guest\.id\)[^}]+currency\.sync\(\)/);
   assert.match(application, /recordCurrencyChanges/);
   assert.match(preload, /invoke\.add\('currency-log'\)/);
   assert.match(html, /id="btn-currency-log"/);
@@ -171,4 +177,100 @@ test('currency IPC, preload, toolbar and Flash bridge are wired into the game wi
   assert.match(settingsHtml, /id="recordCurrencyChanges"/);
   assert.ok(abc.includes(Buffer.from('currencySnapshot')));
   assert.ok(abc.includes(Buffer.from('dianquan')));
+});
+
+test('foreground switches retain independent balances and opt-out clears them', async () => {
+  const { foregroundCurrency } = require('../app/src/main/currency-monitor');
+  let active = 1;
+  const monitor = foregroundCurrency(() => active);
+  const changes = [];
+  function bind(id) {
+    let poll, money;
+    monitor.bind({
+      guest: { id },
+      controller: { readyContexts: new Set([1]), combatPowerKey: () => id,
+        api: { sendCommand: async () => ({ result: { value: { money } } }) } },
+      eligible: () => active === id,
+      schedule: fn => { poll = fn; },
+      onChange: (key, event) => changes.push([key, event.newValue - event.oldValue])
+    });
+    return value => { money = value; return poll(); };
+  }
+  const a = bind(1), b = bind(2);
+  await a(100);
+  active = 2;
+  monitor.sync();
+  await b(800);
+  await b(700);
+  active = null;
+  monitor.sync();
+  active = 2;
+  monitor.sync();
+  await b(750);
+  active = 1;
+  monitor.sync();
+  await a(101);
+  active = null;
+  monitor.sync(true);
+  active = 1;
+  monitor.sync();
+  await a(0);
+  assert.deepEqual(changes, [[2, -100], [2, 50], [1, 1]]);
+});
+
+test('an interrupted line cannot consume the next complete change', async t => {
+  const root = temporaryRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const log = createCurrencyGainLog(root);
+  fs.mkdirSync(log.directory);
+  fs.writeFileSync(path.join(log.directory, '1-2-2026-12-24.jsonl'), '{"time":');
+  await log.record('1-2', { currency: 'money', oldValue: 2, newValue: 0, timestamp: Date.parse('2026-12-24T09:00:00Z') });
+  const day = await createCurrencyLogReader(root).readDay('1', '2', '2026-12-24');
+  assert.equal(day.summary.money.closing, 0);
+  assert.equal(day.summary.dianquan.closing, null);
+  assert.equal(day.records.length, 1);
+});
+
+test('Flash currency expression calls only the balance command and ignores battle snapshots', async () => {
+  const { readCurrency } = require('../app/src/main/currency-monitor');
+  const url = 'https://game.huoying.qq.com/main.html?sServerID=2';
+  let raw = JSON.stringify({ money: 123, dianquan: 0, uin: '1' });
+  const movie = { easyCombatPower(action, arg) {
+    assert.deepEqual([action, arg], ['currency', '']);
+    return raw;
+  } };
+  const controller = { readyContexts: new Set([7]), api: { async sendCommand(method, params) {
+    assert.equal(method, 'Runtime.evaluate');
+    assert.equal(params.contextId, 7);
+    const value = require('node:vm').runInNewContext(params.expression, {
+      URL, location: { href: url + '&ignored=1' }, document: { querySelectorAll: () => [movie] }
+    });
+    return { result: { value } };
+  } } };
+  assert.deepEqual({ ...await readCurrency(controller) }, { money: 123, dianquan: 0, uin: '1', url });
+  raw = '';
+  assert.equal(await readCurrency(controller), null);
+});
+
+test('repeated Flash failures log once until recovery without exposing the exception', async () => {
+  let poll, warnings = 0;
+  const samples = [false, false, true, false];
+  const stop = startCurrencyMonitor({
+    controller: { readyContexts: new Set([1]), combatPowerKey: () => '1-2',
+      api: { sendCommand: async () => samples.shift() ? { result: { value: { money: 1 } } } : { exceptionDetails: {} } } },
+    eligible: () => true, schedule: fn => { poll = fn; },
+    onError: (...args) => { assert.equal(args.length, 0); warnings++; }
+  });
+  while (samples.length) await poll();
+  stop();
+  assert.equal(warnings, 2);
+});
+
+test('display unknown balances separately from zero and render sampled values as text', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../app/src/renderer/currency-panel.js'), 'utf8');
+  const window = {};
+  require('node:vm').runInNewContext(source.replace('return { open,', 'return { formatNumber, open,'), { window });
+  assert.equal(window.EasyCurrencyPanel.formatNumber(null), '—');
+  assert.equal(window.EasyCurrencyPanel.formatNumber(0), '0');
+  assert.doesNotMatch(source.slice(source.indexOf('function render(data)')), /\.innerHTML\s*=/);
 });

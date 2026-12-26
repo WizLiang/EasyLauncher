@@ -54,6 +54,7 @@ function createCurrencyGainLog(root, log = () => {}) {
   const directory = path.join(root, '货币变化日志');
   const pending = new Map();
   let ready;
+  let revision = 0;
 
   async function writeLine(file, line) {
     if (!ready) {
@@ -64,16 +65,35 @@ function createCurrencyGainLog(root, log = () => {}) {
     }
     const previous = pending.get(file) || Promise.resolve();
     const write = previous
+      .catch(() => {})
       .then(() => ready)
-      .then(() => fs.appendFile(file, line, 'utf8'));
+      .then(async () => {
+        const handle = await fs.open(file, 'a+');
+        try {
+          const { size } = await handle.stat();
+          const last = Buffer.alloc(1);
+          if (size) await handle.read(last, 0, 1, size - 1);
+          // Isolate an incomplete line left by an interrupted append.
+          const prefix = size && last[0] !== 10 ? '\n' : '';
+          try {
+            await handle.appendFile(prefix + line, 'utf8');
+          } catch (error) {
+            await handle.truncate(size);
+            throw error;
+          }
+        } finally {
+          await handle.close();
+        }
+      });
     pending.set(file, write);
-    write.catch(error => log('货币变化日志写入失败：' + (error?.message || error)))
+    write.catch(error => log('货币变化日志写入失败：' + (error?.code || '未知错误')))
       .finally(() => { if (pending.get(file) === write) pending.delete(file); });
     return write;
   }
 
   return {
     directory,
+    get revision() { return revision; },
     async record(key, event = {}) {
       const identity = identityFromKey(key);
       if (!identity || !event || !CURRENCIES[event.currency]) return null;
@@ -85,6 +105,7 @@ function createCurrencyGainLog(root, log = () => {}) {
       const date = currentDayKey(new Date(record.timestamp));
       const file = path.join(directory, `${identity.qq}-${identity.zone}-${date}.jsonl`);
       await writeLine(file, JSON.stringify(record) + '\n');
+      revision++;
       return record;
     }
   };
@@ -144,7 +165,7 @@ function createCurrencyLogReader(root) {
         .sort()
         .reverse();
     },
-    async readDay(qq, zone, date = currentDayKey()) {
+    async readDay(qq, zone, date = currentDayKey(), limit = Infinity) {
       if (!validIdentity(qq, zone)) throw new Error('角色信息无效');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('日期格式无效');
       const file = path.join(directory, `${qq}-${zone}-${date}.jsonl`);
@@ -162,7 +183,8 @@ function createCurrencyLogReader(root) {
             item.oldValue !== item.newValue ? [item] : [];
         } catch (_) { return []; }
       }).sort((a, b) => a.timestamp - b.timestamp);
-      return { file, records, summary: summarizeRecords(records) };
+      const summary = summarizeRecords(records);
+      return { file, records: records.slice(-limit), total: records.length, summary };
     }
   };
 }
