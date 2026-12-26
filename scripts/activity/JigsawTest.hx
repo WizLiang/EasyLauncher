@@ -1,5 +1,17 @@
 class JigsawTest {
  static function main(){
+  var input:Array<Dynamic>=[for(i in 0...3){difficulty:i,id:100+i,state:i==0?2:0,limit:50}];
+  var expected=EasyJigsaw.snapshot(input);
+  var copies:Array<Dynamic>=[for(i in [2,0,1]){difficulty:i,id:100+i,state:i==0?2:0,limit:50}];
+  function compare(live:Array<Dynamic>)return EasyJigsaw.mismatch(expected,live,EasyJigsaw.rowIndices(live));
+  if(compare(copies)!="" || compare([])=="")throw "copied panel";
+  input[1].state=1;
+  if(compare(input)=="" || compare(copies)!="")throw "mutated receipt";
+  copies[2].id=445;
+  if(compare(copies)=="")throw "changed reward";
+  copies[2].id=101;
+  copies[0].limit=100;
+  if(compare(copies)=="")throw "changed limit";
   // Hand the helper the same three rows in every possible display order.
   var simple={difficulty:0,state:2}, normal={difficulty:1,state:0}, hard={difficulty:2,state:0};
   for(rows in [[hard,normal,simple],[simple,normal,hard],[hard,simple,normal],

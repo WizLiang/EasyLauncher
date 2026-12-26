@@ -27,6 +27,29 @@ import flash.utils.Timer;
   return index;
  }
 
+ // A renderer can keep a different instance of the same reward record.
+ // Freeze the query values first, then compare the actual three controls.
+ public static function snapshot(rows:Array<Dynamic>):Array<Dynamic> {
+  var indices=rowIndices(rows);
+  if(indices==null)return null;
+  var result:Array<Dynamic>=[];
+  for(i in indices){
+   var row=rows[i];
+   if(row.id==null || row.limit==null)return null;
+   result.push({id:row.id,limit:row.limit,state:row.state});
+  }
+  return result;
+ }
+ public static function mismatch(expected:Array<Dynamic>,live:Array<Dynamic>,indices:Array<Int>):String {
+  if(indices==null)return "等待面板更新";
+  for(d in 0...3){
+   var row=live[indices[d]], old=expected[d];
+   if(row.id!=old.id || row.limit!=old.limit)return "档位信息变化";
+   if(row.state!=old.state)return "奖励状态变化";
+  }
+  return "";
+ }
+
  // States are 0 (play), 1 (collect) and 2 (finished). Never repeat an action
  // just because another refresh or an old reply reached the panel.
  public static function next(states:Array<Int>,previous:Array<Int>):Int {
@@ -178,30 +201,35 @@ import flash.utils.Timer;
    if(data==null || data.length!=3){
     stop(s,"请重开面板");return;
    }
-   var rows:Array<Dynamic>=[data[0],data[1],data[2]];
-   // Let the native handler render its own controls before checking them.
+   var expected=snapshot([data[0],data[1],data[2]]);
+   if(expected==null){stop(s,"难度或状态异常");return;}
+   // Let the native handler finish binding the controls. Only sample again,
+   // never repeat the query or the previous button click.
+   var frames=0;
    s.frame=function(_:Event){
-    ui.removeEventListener(Event.EXIT_FRAME,s.frame);
-    s.frame=null;
     if(find(ui)!=s || s.query!=query)return;
-    cancelWait(s);
-    try {advance(s,rows);}catch(_:Dynamic){stop(s,"请重开面板");}
+    try {
+     // Keep the native Vector dynamic, otherwise AVM2 casts it to Array (#1034).
+     var items:Dynamic=s.items;
+     var rows:Array<Dynamic>=[items[0].data,items[1].data,items[2].data];
+     var indices=rowIndices(rows);
+     var reason=mismatch(expected,rows,indices);
+     if(reason!=""){
+      if(++frames>=8)stop(s,reason);
+      return;
+     }
+     cancelWait(s);
+     advance(s,rows,indices);
+    }catch(_:Dynamic){stop(s,"请重开面板");}
    };
    ui.addEventListener(Event.EXIT_FRAME,s.frame);
   }catch(_:Dynamic){stop(s,"请重开面板");}
  }
 
- static function advance(s:Dynamic,rows:Array<Dynamic>):Void {
-  // The game owns a Vector.<NinjaJigsawItem>. Inferring Array here makes
-  // AVM2 coerce the vector and throw #1034 before the first button is ready.
+ static function advance(s:Dynamic,rows:Array<Dynamic>,indices:Array<Int>):Void {
   var items:Dynamic=s.items, ui:Dynamic=s.ui;
-  var indices=rowIndices(rows);
-  if(indices==null){stop(s,"难度或状态异常");return;}
   var states:Array<Int>=[];
-  for(i in indices){
-   if(items[i].data!=rows[i]){stop(s,"面板进度不同步");return;}
-   states.push(rows[i].state);
-  }
+  for(i in indices)states.push(rows[i].state);
   var index=next(states,s.previous);
   if(index<0){stop(s,"进度未确认");return;}
   if(index==3){stop(s,"全部已领取");return;}
