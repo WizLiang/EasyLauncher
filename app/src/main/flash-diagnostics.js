@@ -6,10 +6,11 @@ const catalog = new Map([
   ['神罚六天舞特效',null],['终焉斑特效',null],['游戏帧率','gameFrameRate'],['邮箱辅助','mailAssist'],
   ['减弱站街特效','reduceStreetEffects'],['屏蔽其他玩家','isolateMapPlayers'],['密卷辅助','assistLevels'],['喵问答辅助','meowQuizAssist'],
   ['按收集属性修行','assistLevels'],['忍者协助','assistLevels'],['时装筛选','fashionFilters'],
-  ['八门修炼','autoEightGates'],['一键达摩','autoDamo'],['忍者拼图','autoNinjaJigsaw'],
+  ['八门修炼','autoEightGates'],['一键达摩','autoDamo'],['嘉年华概率','carnivalOdds'],['忍者拼图','autoNinjaJigsaw'],
   ['任务总动员辅助','missionCardsAssist'],['忍具特训辅助','weaponTrainingAssist'],['商人体力药水','autoMerchantPotions']
 ]);
-const loading = new Set(['loadSlow','loadTimeout','networkError','ambiguous','missingIdentity','checkFailed','game','player','confirmed','timeout','failed','pluginCrash','rendererExit',
+const loading = new Set(['loadSlow','loadTimeout','networkError',
+  'assetDns','assetOffline','assetConnection','assetIncomplete','assetTimeout','assetHttp','ambiguous','missingIdentity','checkFailed','game','player','confirmed','timeout','failed','pluginCrash','rendererExit',
   'loginPage','loginFrame','selectionPage','hallPage','homePage','cleanupError']);
 const recovery = new Set(['refreshRequested','returnedHome','reentryStarted','reentryConfirmed']);
 const failures = new Set(['response','oversize','timeout','missingAsset','exception','resumeFailed']);

@@ -8,7 +8,7 @@ const defaults = Object.freeze({ theme: 'light', followSystem: true, flashChoice
   batchInterval:'3', batchLimit:'2',
   foregroundAudioOnly: true, diskCacheMiB:'1024',
   recordWeeklyPower: false, recordCurrencyChanges: false, rememberOfficialLogin: false,
-  gameRenderDensity: 'auto', gameFrameRate: 0, reduceStreetEffects: false, isolateMapPlayers: true, mapPlayersHidden: false, speedMode: 'tab', speedToggleRate: 10, shortcuts: shortcutKeys.defaults, autoEightGates: true, autoDamo: false,
+  gameRenderDensity: 'auto', gameFrameRate: 0, reduceStreetEffects: false, isolateMapPlayers: true, mapPlayersHidden: false, speedMode: 'tab', speedToggleRate: 10, shortcuts: shortcutKeys.defaults, autoEightGates: true, autoDamo: false, carnivalOdds: false, carnivalThreshold: '',
   autoNinjaJigsaw: false, weaponTrainingAssist: true, autoMerchantPotions: false, autoOnlineGifts: false, dailyTasks: true, meowQuizAssist: true, mailAssist: true, battleReplayCapture: true, fragmentDetails: true, fashionFilters: true, assistLevels: true, autoFairyActivity: false, recordPotionGains: false, operationRecording: true, skipUsageNotice: false,
   wednesdayCdnPreview: true,
   skillTooltipScroll: true, combatChangeDetails: true, battleStatusDisplay: true, shopAutoPurchase: true, missionCardsAssist: true, autoFestivalGifts: true, tabDisplayMode: 'taskbar', minimalBattle: false, h264Cache: true, forceGpu: true, softwareRender: false, gameEntry: 'qqgame', muted: false, audioVolume: 100 });
@@ -16,6 +16,13 @@ const renderDensityDefaultsVersion = 3;
 const speedModeDefaultsVersion = 1;
 function normalize(key, value) {
   if (!Object.prototype.hasOwnProperty.call(defaults, key)) throw new Error('未知设置');
+  if (key === 'carnivalThreshold') {
+    if (value === '') return value;
+    if (!Number.isFinite(value) || value < 2 || value > 4 || Math.round(value * 100) / 100 !== value) {
+      throw new Error('提醒概率请填 2 至 4，最多两位小数。留空关闭提醒');
+    }
+    return value;
+  }
   if (key === 'audioVolume') {
     if (!Number.isInteger(value) || value < 0 || value > 100) throw new Error('音量须为 0 至 100');
     return value;

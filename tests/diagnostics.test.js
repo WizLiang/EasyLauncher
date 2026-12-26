@@ -153,14 +153,18 @@ test('upgrade reasons in exported reports are deduplicated allowlisted categorie
  const d=diagnostics();
  const input={version:'1.5.3-alpha.9',settings:{get:()=>undefined},tabs:0,metrics:[],
    login:{upgrade:'native',localChecks:['localSession','PRIVATE','localAmbiguous','localSession',{},'__proto__','123456789']}};
- d.loginStep('localReady');d.loginStep('localReturned');
+ d.loginStep('localReady');d.loginStep('localReturned');d.loginStep('loginHeld');
+ d.loginStep('PRIVATE');d.loginStep('loginForgotten');d.loginStep('cardRemoved');
  const data=d.report(input), snapshot=JSON.parse(data);
  assert.deepEqual(snapshot.login.localChecks,['localSession','localAmbiguous']);
- assert.deepEqual(snapshot.login.steps,['localReady','localReturned']);
+ assert.deepEqual(snapshot.login.steps,['localReady','localReturned','loginHeld','loginForgotten','cardRemoved']);
  const report=require('../app/src/main/error-report').prepareReport(data);
  assert.match(report.text,/本机续登检查/);
  assert.match(report.text,/已识别原版会话格式/);
- assert.match(report.text,/官方页面要求重新登录/);
+ assert.match(report.text,/旧版直达返回官方入口，等待验证/);
+ assert.match(report.text,/已保留本机登录，暂停直达/);
+ assert.match(report.text,/已主动忘记登录/);
+ assert.match(report.text,/已主动删除角色卡/);
  assert.doesNotMatch(report.text+data,/PRIVATE|__proto__|123456789/);
 });
 test('crash report retains only enumerated task phases',()=>{

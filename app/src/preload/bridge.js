@@ -26,6 +26,7 @@ invoke.add('timed-activities');
 invoke.add('activity-round');
 receive.add('gvg-status');
 receive.add('daily-incomplete');
+receive.add('carnival-reminder');
 receive.add('activity-round-status');
 invoke.add('daily-queue');
 invoke.add('meow-quiz');

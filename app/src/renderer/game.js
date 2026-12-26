@@ -97,7 +97,10 @@
     function clearActivityReminders(id,warOnly=false){
       if(!warOnly)roundToasts.get(id)?.();
       for(const item of Array.from(reminders.children)){
-        if(item.dataset.guest===String(id)&&(!warOnly||item.dataset.war))item.remove();
+        if(item.dataset.guest===String(id)&&(!warOnly||item.dataset.war)){
+          item.cancelCarnival?.();
+          item.remove();
+        }
       }
     }
     function showReminder(id,text,war=false){
@@ -113,6 +116,53 @@
       reminders.appendChild(toast);
       setTimeout(()=>toast.remove(),15000);
     }
+    window.easyIPC.on('carnival-reminder',(_event,id,data)=>{
+      const tab=tabs.find(item=>guestIdFor(item)===id);
+      let toast=Array.from(reminders.children).find(el=>el.dataset.carnival && el.dataset.guest===String(id));
+      toast?.cancelCarnival();
+      function expire(text){
+        toast.textContent=text;
+        toast.setAttribute('aria-disabled','true');
+        toast.onclick=null;
+      }
+      function dismiss(){
+        toast.cancelCarnival?.();
+        toast.remove();
+      }
+      function finish(){
+        if(document.activeElement===toast)toast.onblur=dismiss;
+        else dismiss();
+      }
+      if(!data || !tab){
+        if(toast){expire('嘉年华 · 本轮提醒已失效');finish();}
+        return;
+      }
+      if(!toast){
+        toast=document.createElement('button');
+        toast.className='activity-toast';
+        toast.dataset.guest=String(id);
+        toast.dataset.carnival='1';
+        reminders.appendChild(toast);
+      }
+      const label=(tab.name||'标签 '+id)+' · 五折券单抽估算 '+data.percent+'%';
+      const deadline=Date.now()+data.seconds*1000;
+      const ended=()=>expire(label+' · 上一轮已结束');
+      toast.removeAttribute('aria-disabled');
+      toast.textContent=label+' · 免费 '+data.free+' 次　查看奖池';
+      toast.onclick=()=>{
+        if(Date.now()>=deadline)return ended();
+        dismiss();
+        if(tabs.includes(tab) && guestIdFor(tab)===id)switchTab(tab.id);
+      };
+      // Keep short-lived estimates readable, but never offer an expired pool.
+      const expiry=setTimeout(ended,data.seconds*1000);
+      const lifetime=setTimeout(finish,15000);
+      toast.cancelCarnival=()=>{
+        clearTimeout(expiry);
+        clearTimeout(lifetime);
+        toast.onclick=toast.onblur=null;
+      };
+    });
     window.easyIPC.on('gvg-status',(_event,id,text)=>text?showReminder(id,text,true):clearActivityReminders(id,true));
     window.easyIPC.on('daily-incomplete',(_event,id,text)=>showReminder(id,text));
     window.easyIPC.on('activity-round-status',(_event,id,message,running)=>{
@@ -514,6 +564,7 @@
 
     const recoveryBar=document.getElementById('recoveryBar');
     const activeTab=()=>tabs.find(tab=>tab.id===activeTabId);
+    const roleLoadBar = document.getElementById('role-load-bar');
     const reentryBar = document.getElementById('reentry-bar');
     const loginSafetyBar = document.getElementById('login-safety-bar');
     document.getElementById('login-safety-close').onclick = () => {
@@ -531,8 +582,13 @@
         tab._lastConfirmed.zoneId === card.zoneId);
       if (showReentry) reentryBar.querySelector('span').textContent = '已返回登录页，是否重新进入 ' + card.zoneId + ' 区？';
       // 记住登录时会跳过选择页。扫码提醒与重进提示共用一行，避免重复占用游戏区域。
-      const showSafety = !!(canPrompt && tab._webview && !tab._chooseLogin && !showReentry && !tab._loginNoticeDismissed);
-      if (reentryBar.hidden === showReentry || loginSafetyBar.hidden === showSafety) {
+      const showLoad = !!(canPrompt && tab._stalledLoad && tab._webview && tab._officialEntry && !showReentry);
+      if (showLoad) roleLoadBar.querySelector('span').textContent = tab._stalledLoad.resourceError
+        ? '游戏资源加载出错。网络恢复后可刷新一次，仍卡住可从官网重进。'
+        : '角色还没加载出来。刷新后仍卡住，可从官网重进，可能需要验证。';
+      const showSafety = !!(canPrompt && tab._webview && !tab._chooseLogin && !showReentry && !showLoad && !tab._loginNoticeDismissed);
+      if (roleLoadBar.hidden === showLoad || reentryBar.hidden === showReentry || loginSafetyBar.hidden === showSafety) {
+        roleLoadBar.hidden = !showLoad;
         reentryBar.hidden = !showReentry;
         loginSafetyBar.hidden = !showSafety;
         syncGuestResize();
@@ -569,9 +625,46 @@
       if (tab) tab._reentryCard = null;
       renderLoginBars();
     };
-    ipcRenderer.on('role-load-notice', (_event, id, step) => {
+    document.getElementById('role-load-wait').onclick = () => {
+      const tab = activeTab();
+      if (!tab || roleLoadBar.hidden) return;
+      tab._stalledLoad = null;
+      renderLoginBars();
+    };
+    document.getElementById('role-load-open').onclick = async () => {
+      const tab = activeTab(), id = guestIdFor(tab);
+      if (!id || roleLoadBar.hidden || !tab._stalledLoad || tab._authenticated || tab._revoked ||
+          tab._refreshPending || tab._loadError || tab.recovery?.state) return;
+      if (navigator.onLine === false) {
+        showReminder(id,'当前网络已断开，恢复后再试。已保留原页面。');
+        return;
+      }
+      const {serial} = tab._stalledLoad;
+      tab._stalledLoad = null;
+      renderLoginBars();
+      try {
+        const status = await ipcRenderer.invoke('open-official-login',id,tab._officialEntry,undefined,serial);
+        if (status === 'changed' && tabs.includes(tab) && !tab._authenticated)
+          showReminder(id,'页面状态已变化，已保留当前页面。');
+      } catch {
+        if (tabs.includes(tab) && !tab._revoked && !tab._authenticated && !tab._loadError)
+          showReminder(id,'官方入口打开失败。网络恢复后，可从「…」重新打开官方登录页。');
+      }
+    };
+    ipcRenderer.on('role-load-notice', (_event, id, step, offer) => {
       const tab = tabs.find(item => guestIdFor(item) === id);
-      if (!tab || tab._revoked || tab._authenticated || tab._loadError) return;
+      if (!tab) return;
+      if (step === 'player' || step === 'timeout') {
+        tab._stalledLoad = null;
+        renderLoginBars();
+        if (step === 'player') return;
+      }
+      if (tab._revoked || tab._authenticated || tab._loadError) return;
+      if (offer && Number.isSafeInteger(offer.serial) && tab._officialEntry) {
+        tab._stalledLoad = offer;
+        renderLoginBars();
+        return;
+      }
       const messages = {
         loadSlow:'角色加载较慢，仍在检测。请检查网络，先别连续刷新。',
         loadTimeout:'角色还没加载完成。网络恢复后可在原标签刷新一次，无需清除登录。',
@@ -608,6 +701,7 @@
     recoveryBar.children[3].onclick=()=>removeTab(activeTabId);
     ipcRenderer.on('guest-crash',(_event,id,kind)=>{
       const tab=tabs.find(item=>guestIdFor(item)===id);
+      if (tab) tab._stalledLoad = null;
       tab?.recovery?.crash(kind);
     });
     const loginChoice = document.getElementById('login-choice');
@@ -769,6 +863,8 @@
       tab.recovery=window.createCrashRecovery({
         valid:()=>tabs.includes(tab) && tab._webview===webview && !tab._revoked,
         render:renderRecovery,
+        online:()=>navigator.onLine!==false,
+        warnOffline:text=>showReminder(guestIdFor(tab),text),
         canAuto:()=>!webview.isCrashed() && !webview.getURL().startsWith('https://minigame.qq.com/'),
         reload:manual=>{
           if(manual && !webview.isCrashed()){
@@ -794,7 +890,10 @@
       });
       webview.addEventListener('did-start-navigation',event=>{
         if(event.isMainFrame && !event.isInPlace && plan.partition.startsWith('persist:'))tab._pendingConfirmation=true;
-        if(event.isMainFrame && !event.isInPlace)tab.recovery.cancel();
+        if(event.isMainFrame && !event.isInPlace){
+          tab._stalledLoad=null;
+          tab.recovery.cancel();
+        }
       });
 
       // 处理页面加载失败
@@ -1664,6 +1763,10 @@
       if (act === 'official-login') {
         const tab = tabs.find(t => t.id === activeTabId);
         if (tab?._webview && tab._officialEntry) {
+          if (navigator.onLine === false) {
+            showReminder(guestIdFor(tab),'当前网络已断开，请联网后再打开官方登录页。');
+            return;
+          }
           tab._pendingAccount = tab._account;
           if(tab._webview.getAttribute('partition')?.startsWith('persist:'))tab._pendingConfirmation=true;
           ipcRenderer.invoke('open-official-login', guestIdFor(tab), tab._officialEntry)
@@ -1943,7 +2046,7 @@
       // Pending navigation clears live identity, but the original card can still request re-entry.
       if (revoked) tab._lastConfirmed = null;
       else if (identity) tab._lastConfirmed = identity;
-      if (identity || revoked) tab._returnCard = tab._reentryCard = null;
+      if (identity || revoked) tab._stalledLoad = tab._returnCard = tab._reentryCard = null;
       renderLoginBars();
       if (openSidebar === 'accounts') renderAccountSidebar();
       if (guestId === activeGuestId()) refreshMapPlayers();
