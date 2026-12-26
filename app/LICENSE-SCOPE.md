@@ -37,6 +37,7 @@ app/src/main/activity-round.js
 app/src/main/backup-center.js
 app/src/main/beast-schedule.js
 app/src/main/boss-entry.js
+app/src/main/cdn-preview.js
 app/src/main/daily-copy.js
 app/src/main/diagnostics.js
 app/src/main/error-report.js
@@ -68,6 +69,9 @@ app/src/renderer/import-runtime.html
 app/src/renderer/import-runtime.js
 app/src/renderer/launch-batch.js
 app/src/renderer/ninja-awakening-panel.js
+app/src/renderer/preview-dialog.css
+app/src/renderer/preview-dialog.html
+app/src/renderer/preview-dialog.js
 app/src/renderer/setting-choices.js
 app/src/renderer/tab-resources.js
 app/src/renderer/timed-activities.js
@@ -111,6 +115,7 @@ tests/boss-controls.py
 tests/boss-entry.test.js
 tests/cache-center.test.js
 tests/cache-inspect.test.js
+tests/cdn-preview.test.js
 tests/community-assets.test.js
 tests/community-import.test.js
 tests/community-update.test.js

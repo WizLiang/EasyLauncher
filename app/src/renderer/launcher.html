@@ -5,6 +5,16 @@
 <header><span class="brand"><img src="app-icon.png" width="28" height="28" alt=""> EasyLauncher Community</span><div class="window-controls"><button id="minimize" aria-label="最小化">−</button><button id="close" aria-label="关闭窗口">×</button></div></header>
 <main>
 <button class="game-card primary" id="launchGame"><span><strong>火影忍者 Online</strong><small>启动游戏 · 支持多账号</small></span><span class="arrow">↗</span></button>
+<section id="previewBanner" class="preview-banner" aria-label="周三更新前瞻提醒" hidden>
+  <div class="preview-banner-text">
+    <strong id="previewBannerTitle">发现下周更新前瞻</strong>
+    <span id="previewBannerSummary"></span>
+  </div>
+  <div class="preview-banner-actions">
+    <button type="button" id="previewBannerOpen" class="preview-banner-open">查看详情</button>
+    <button type="button" id="previewBannerClose" aria-label="稍后查看">×</button>
+  </div>
+</section>
 <details class="settings settings-panel" id="preferencesPanel"><summary>偏好设置</summary><div class="panel-content">
 <p class="hint page-settings-note" role="status" id="preferencesPanelNote" hidden>部分设置在游戏加载时生效。关闭全部游戏标签后即可修改灰色选项。</p>
 <label>主题跟随系统<input id="followSystem" type="checkbox"></label>
@@ -67,6 +77,7 @@
 <label>自动领取节日礼包<input id="autoFestivalGifts" type="checkbox"></label>
 <label>记录体力药水<input id="recordPotionGains" type="checkbox"></label>
 <label>鼠标记忆<input id="operationRecording" type="checkbox"></label>
+<label>周三更新前瞻<input id="wednesdayCdnPreview" type="checkbox"></label>
 </div></details>
 <details class="settings settings-panel" id="shortcutSettings"><summary>快捷键</summary><div class="panel-content">
 <div id="shortcutList"></div><div class="actions"><button id="resetShortcuts" type="button">恢复默认</button></div></div></details>
@@ -109,6 +120,13 @@
 <footer>
   <button id="quit">退出程序</button>
   <div class="footer-update">
+    <button type="button" id="previewLink" title="查看周三更新前瞻（腾讯公开 CDN 增量对比）">
+      <span class="update-bell" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 5.3L19.5 10l-5.3 1.7L12 17l-2.2-5.3L4.5 10l5.3-1.7L12 3z"/></svg>
+        <span id="previewDot" hidden></span>
+      </span>
+      <span>更新前瞻</span>
+    </button>
     <button type="button" id="versionLink" title="查看版本发布">
       <span class="update-bell" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>

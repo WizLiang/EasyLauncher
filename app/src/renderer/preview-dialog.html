@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://res.huoying.qq.com; connect-src 'none'">
+  <title>周三更新前瞻</title>
+  <link rel="stylesheet" href="scrollbars.css">
+  <link rel="stylesheet" href="ui-common.css">
+  <link rel="stylesheet" href="preview-dialog.css">
+</head>
+<body>
+<div class="shell">
+  <header class="header">
+    <div class="head-top">
+      <div class="title-wrap">
+        <h1>周三更新前瞻</h1>
+        <span class="pill pill-ahead" id="pillAhead" hidden></span>
+        <span class="pill pill-live" id="pillLive" hidden></span>
+      </div>
+      <button class="close-btn" id="btnCloseTop" type="button" title="关闭（Esc）" aria-label="关闭窗口">×</button>
+    </div>
+    <div class="meta-row">
+      <div class="meta-left">
+        <span id="metaUpload" role="status">等待检测腾讯公开静态 CDN…</span>
+        <span id="metaChecked"></span>
+      </div>
+      <div class="meta-right">
+        <label class="toggle-label" title="仅在每周三自动探测并在周三登录后提醒一次，周四至周二零网络请求">
+          <input type="checkbox" id="chkEnabled" checked>
+          <span>周三自动提醒</span>
+        </label>
+        <button class="btn" id="btnCheck" type="button">立即检测</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabBar" role="tablist" aria-label="前瞻分类"></nav>
+
+  <main class="main" id="mainBody" role="tabpanel"></main>
+
+  <footer class="footer">
+    <div class="disclaimer">基于腾讯公开静态 CDN 增量对比，不接触账号会话；具体奖池概率与活动档位以官方公告及周四开服为准。</div>
+    <button class="btn" id="btnCloseFoot" type="button">关闭</button>
+  </footer>
+</div>
+
+<div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="原图预览" aria-describedby="lightboxCap">
+  <button class="lightbox-close" id="lightboxClose" type="button" title="关闭预览（Esc）" aria-label="关闭原图预览">×</button>
+  <img id="lightboxImg" alt="" aria-describedby="lightboxCap">
+  <div class="lightbox-cap" id="lightboxCap"></div>
+</div>
+
+<script src="scrollbars.js"></script>
+<script src="ui-common.js"></script>
+<script src="preview-dialog.js"></script>
+</body>
+</html>
