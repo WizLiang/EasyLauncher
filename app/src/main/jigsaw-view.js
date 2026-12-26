@@ -24,7 +24,10 @@ function match(abc, code, pattern, start=0) {
     if (token===':time') {
       if (abc.strings[id]!=='time') return -1;
     } else if (typeof token==='object') {
-      if (token.id!==id) return -1;
+      if (token.indexed) {
+        if (abc.names[id]?.kind!==27 || (token.id!==undefined && token.id!==id)) return -1;
+        token.id=id;
+      } else if (token.id!==id) return -1;
     } else {
       const n=abc.names[id];
       if (n?.kind!==7 || n.ns?.kind!==22 ||
@@ -32,6 +35,27 @@ function match(abc, code, pattern, start=0) {
     }
   }
   return at;
+}
+
+// Verify the successful reply assigns list[i] to the same items[i] for
+// every row. Only the return after that loop is a safe time to read it.
+function copiesAllRows(abc,view,reply,query) {
+  const c=reply.code, key={indexed:true};
+  const assigned=view.get('_data'), rows=view.get('_items');
+  const error=match(abc,c,[0xd0,0x30,0xd1,0x66,'currentTarget',0x60,query,0x87,0x80,query,0xd6,
+    0xd2,0x66,'ecode',0x24,0,0x13]);
+  function jumps(offset,to){
+    return offset>=0 && offset+3<=c.length && offset+3+c.readIntLE(offset,3)===to;
+  }
+  if (!jumps(error,error+4) || c[error+3]!==0x47) return false;
+  const init=match(abc,c,[0xd0,0xd2,0x68,assigned,0x24,0,0xd7,0x10],error+4);
+  if (init<0) return false;
+  const loop=init+3;
+  const condition=match(abc,c,[0x09,0xd0,0x66,rows,0xd3,0x66,key,
+    0xd0,0x66,assigned,0x66,'list',0xd3,0x66,key,0x61,'data',0xc2,3],loop);
+  if (condition<0 || !jumps(init,condition)) return false;
+  const back=match(abc,c,[0xd3,0xd0,0x66,rows,0x66,'length',0x15],condition);
+  return jumps(back,loop) && back+4===c.length && c[back+3]===0x47;
 }
 
 function jigsawBindings(abc) {
@@ -55,7 +79,7 @@ function jigsawBindings(abc) {
   const render=method(item,'render','void');
   const play=method(view,'startGameHandler','void,Event');
   const close=method(view,'dispose','void');
-  if (!load || load.locals<2 || !reply || reply.locals<2 || !reward || reward.locals<2 ||
+  if (!load || load.locals<2 || !reply || reply.locals<4 || !reward || reward.locals<2 ||
       !render || render.locals<1 || !play || play.locals<6 || !close || close.locals<1) return null;
 
   // R1 is the panel's own new query. R2/R3 in startGameHandler are the
@@ -67,7 +91,7 @@ function jigsawBindings(abc) {
     0xd1,0x66,'currentTarget',0x60,jigsawItem,0x87,0x80,jigsawItem,0xd6,
     0x2c,':time',0xd2,0x66,'data',0x66,'limit',0x55,1,0x80,'Object',0xd7
   ]);
-  if (afterQuery<0 || afterOptions<0) return null;
+  if (afterQuery<0 || afterOptions<0 || !copiesAllRows(abc,view,reply,query)) return null;
   const launch='miniGame.cmds.StartupMiniGameCommand';
   const tail=[
     0x5d,launch,0x60,activity+'.Const',0x66,'NINJA_JIGSAW',0xd0,0x66,view.get('reload'),
@@ -86,8 +110,8 @@ function jigsawBindings(abc) {
   return [
     {body:load,helper,action:'bind',fields:[ui,view.get('_items').id,view.get('reload').id,0],
       registers:[0,0,0,1],afterInit:afterQuery},
-    {body:reply,helper,action:'reply',fields:[ui,0],registers:[0,1],before:true},
-    {body:render,helper,action:'paint',fields:[0,item.get('_data').id],before:true},
+    {body:reply,helper,action:'reply',fields:[ui,0,view.get('_data').id,view.get('_items').id],
+      registers:[0,1,0,0],before:false},
     {body:reward,helper,action:'reward',fields:[ui,0],registers:[0,1],before:true},
     {body:play,helper,action:'prepare',fields:[ui,0,0],registers:[0,2,3],afterInit:afterOptions},
     {body:close,helper,action:'close',fields:[ui],before:true}

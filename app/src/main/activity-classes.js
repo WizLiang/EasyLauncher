@@ -99,7 +99,8 @@ function activityClasses(data, owners, mailFilter=false) {
     const kind = byte();
     switch (kind) {
       case 7: case 13: return { kind, ns: namespaces.values[number()], name: strings.values[number()] };
-      case 15: case 16: case 27: case 28: number(); break;
+      case 27: return {kind,nsSet:number()}; // MultinameL: index supplied on the stack
+      case 15: case 16: case 28: number(); break;
       case 17: case 18: break;
       case 9: case 14: number(); number(); break;
       case 29: return { kind, base: number(), params: list(count(), number) };

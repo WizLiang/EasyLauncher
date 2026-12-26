@@ -3,7 +3,15 @@ class JigsawTest {
   var input:Array<Dynamic>=[for(i in 0...3){difficulty:i,id:100+i,state:i==0?2:0,limit:50}];
   var expected=EasyJigsaw.snapshot(input);
   var copies:Array<Dynamic>=[for(i in [2,0,1]){difficulty:i,id:100+i,state:i==0?2:0,limit:50}];
-  function compare(live:Array<Dynamic>)return EasyJigsaw.mismatch(expected,live,EasyJigsaw.rowIndices(live));
+  function compare(live:Array<Dynamic>){
+   var slots=EasyJigsaw.rowIndices(live);
+   if(slots==null)return "invalid";
+   return EasyJigsaw.mismatch(expected,live[slots[1]],1);
+  }
+  if(EasyJigsaw.mismatch(expected,null,1)=="" || EasyJigsaw.mismatch(expected,copies[0],1)=="")throw "wrong target";
+  copies[1].state=1;
+  if(compare(copies)!="")throw "unrelated row must not block the target";
+  copies[1].state=2;
   if(compare(copies)!="" || compare([])=="")throw "copied panel";
   input[1].state=1;
   if(compare(input)=="" || compare(copies)!="")throw "mutated receipt";
@@ -11,7 +19,7 @@ class JigsawTest {
   if(compare(copies)=="")throw "changed reward";
   copies[2].id=101;
   copies[0].limit=100;
-  if(compare(copies)=="")throw "changed limit";
+  if(EasyJigsaw.mismatch(expected,copies[0],2)=="")throw "changed limit";
   // Hand the helper the same three rows in every possible display order.
   var simple={difficulty:0,state:2}, normal={difficulty:1,state:0}, hard={difficulty:2,state:0};
   for(rows in [[hard,normal,simple],[simple,normal,hard],[hard,simple,normal],
@@ -42,5 +50,24 @@ class JigsawTest {
      EasyJigsaw.next([0,2,2],[1,2,2])!=-1 || EasyJigsaw.next([2,0,1],[2,0,0])!=-1 ||
      EasyJigsaw.next([2,2,1],[2,2,2])!=-1)throw "ambiguous";
   if(EasyJigsaw.next([2,1,2],null)!=1 || EasyJigsaw.next([2,2,0],[0,2,0])!=2)throw "partial";
+  // 27 independent progress combinations in all six native display orders.
+  for(order in [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]])
+  for(a in 0...3)for(b in 0...3)for(c in 0...3){
+   var states=[a,b,c];
+   var previous:Array<Int>=null;
+   for(i in 0...3){
+    for(state in states[i]...2){
+     var rows:Array<Dynamic>=[for(n in order){difficulty:n,state:states[n],id:100+n,limit:60}];
+     var slots=EasyJigsaw.rowIndices(rows);
+     var assigned=EasyJigsaw.snapshot(rows);
+     var target=EasyJigsaw.next([for(row in assigned)row.state],previous);
+     if(target!=i || rows[slots[target]].id!=100+i || rows[slots[target]].state!=state)
+      throw "wrong difficulty";
+     previous=states.copy();
+     states[i]=state+1;
+    }
+   }
+   if(EasyJigsaw.next(states,previous)!=3)throw "missing reward";
+  }
  }
 }

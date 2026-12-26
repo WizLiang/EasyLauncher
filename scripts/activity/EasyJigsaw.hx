@@ -27,8 +27,7 @@ import flash.utils.Timer;
   return index;
  }
 
- // A renderer can keep a different instance of the same reward record.
- // Freeze the query values first, then compare the actual three controls.
+ // Freeze the three assigned records before leaving the native callback.
  public static function snapshot(rows:Array<Dynamic>):Array<Dynamic> {
   var indices=rowIndices(rows);
   if(indices==null)return null;
@@ -40,13 +39,11 @@ import flash.utils.Timer;
   }
   return result;
  }
- public static function mismatch(expected:Array<Dynamic>,live:Array<Dynamic>,indices:Array<Int>):String {
-  if(indices==null)return "未确认三档进度";
-  for(d in 0...3){
-   var row=live[indices[d]], old=expected[d];
-   if(row.id!=old.id || row.limit!=old.limit)return "档位信息变化";
-   if(row.state!=old.state)return "奖励状态变化";
-  }
+ public static function mismatch(expected:Array<Dynamic>,row:Dynamic,difficulty:Int):String {
+  if(row==null || row.difficulty!=difficulty)return "未确认当前难度";
+  var old=expected[difficulty];
+  if(row.id!=old.id || row.limit!=old.limit)return "档位信息变化";
+  if(row.state!=old.state)return "奖励状态变化";
   return "";
  }
 
@@ -69,7 +66,6 @@ import flash.utils.Timer;
 
  #if flash
  static var panels:Dictionary;
- static var watches:Dictionary;
  static function find(ui:Dynamic):Dynamic {
   if(panels==null || ui==null)return null;
   return untyped panels[ui];
@@ -88,14 +84,6 @@ import flash.utils.Timer;
   if(s.frame!=null){
    s.ui.removeEventListener(Event.EXIT_FRAME,s.frame);
    s.frame=null;
-  }
-  if(s.watching){
-   s.watching=false;
-   var items:Dynamic=s.items;
-   for(i in 0...items.length){
-    var item:Dynamic=items[i];
-    untyped __delete__(watches,item);
-   }
   }
  }
 
@@ -163,7 +151,7 @@ import flash.utils.Timer;
   var b=place(ui,items);
   if(b==null)return null;
   var s:Dynamic={ui:ui,items:items,button:b,label:b.getChildAt(0),running:false,
-   query:null,frame:null,previous:null,arm:null,removed:null,watching:false,timer:new Timer(15000,1)};
+   query:null,frame:null,previous:null,arm:null,removed:null,timer:new Timer(15000,1)};
   s.removed=function(_:Event){close(ui);};
   s.timer.addEventListener(TimerEvent.TIMER_COMPLETE,function(_:TimerEvent){
    stop(s,"超时，请重开");
@@ -198,87 +186,69 @@ import flash.utils.Timer;
   }catch(_:Dynamic){close(ui);}
  }
 
- // Copy only the progress fields actually passed to each native render.
- // Public getters can change after the command has finished dispatching.
- public static function paint(item:Dynamic,data:Dynamic):Void {
-  if(watches==null || item==null)return;
-  try {
-   var watch:Dynamic=untyped watches[item];
-   if(watch==null)return;
-   watch.value=null;
-   if(data!=null)watch.value={difficulty:data.difficulty,id:data.id,limit:data.limit,state:data.state};
-  }catch(_:Dynamic){}
- }
-
- public static function reply(ui:Dynamic,event:Dynamic):Void {
+ // Only invoked at the successful end of the verified native assignment
+ // loop. Repainting an item is not evidence that the whole list changed.
+ public static function reply(ui:Dynamic,event:Dynamic,assigned:Dynamic,items:Dynamic):Void {
   var s=find(ui);
   if(s==null || s.query==null)return;
   try {
    var query=event.currentTarget;
    if(query!=s.query || s.frame!=null)return;
-   if(query.ecode!=0){stop(s,"请重开面板");return;}
+   if(query.ecode!=0 || query!=assigned || items!=s.items || items.length!=3){
+    stop(s,"面板数据已变化");return;
+   }
    // Like the panel items, the native reply is a typed Flash Vector.
    var data:Dynamic=query.list;
    if(data==null || data.length!=3){
     stop(s,"请重开面板");return;
    }
-   var expected=snapshot([data[0],data[1],data[2]]);
+   var rows:Array<Dynamic>=[data[0],data[1],data[2]];
+   var indices=rowIndices(rows);
+   var expected=snapshot(rows);
    if(expected==null){stop(s,"难度或状态异常");return;}
-   // Keep the native Vector dynamic, otherwise AVM2 casts it to Array (#1034).
-   var items:Dynamic=s.items;
-   if(watches==null)watches=new Dictionary(true);
-   var slots:Array<Dynamic>=[];
-   s.watching=true;
-   for(i in 0...3){
-    var slot:Dynamic={value:null};
-    slots.push(slot);
-    // Keep an object key for the Flash Dictionary, including Vector elements.
-    var item:Dynamic=items[i];
-    untyped watches[item]=slot;
+   var states:Array<Int>=[for(row in expected)row.state];
+   var index=next(states,s.previous);
+   if(index<0){stop(s,"进度未确认");return;}
+   if(index==3){stop(s,"全部已领取");return;}
+   if(!s.running){
+    cancelWait(s);
+    caption(s,"一键完成",true);
+    return;
    }
-   // Process on the next frame, outside the game's own render callback.
+   // Already claimed rows may no longer repaint. Only the unfinished
+   // difficulty selected from this receipt needs an actionable control.
+   var slot=indices[index];
+   var item:Dynamic=items[slot];
+   var difficulty=["简单","普通","困难"][index];
    var frames=0;
    s.frame=function(_:Event){
     if(find(ui)!=s || s.query!=query)return;
     try {
-     var rows:Array<Dynamic>=[slots[0].value,slots[1].value,slots[2].value];
-     var indices=rowIndices(rows);
-     var reason=mismatch(expected,rows,indices);
+     if(item==null || items[slot]!=item || item.view==null || !ui.contains(item.view)){
+      stop(s,difficulty+"控件已变化");return;
+     }
+     var reason=mismatch(expected,item.data,index);
      if(reason!=""){
-      if(++frames>=8){
-       var count=0;
-       for(row in rows)if(row!=null)count++;
-       stop(s,count==3?reason:"已停止，仅"+count+"/3档");
-      }
+      if(++frames>=8)stop(s,reason);
       return;
      }
      cancelWait(s);
-     advance(s,rows,indices);
+     advance(s,item,states,difficulty,states[index]==0);
     }catch(_:Dynamic){stop(s,"请重开面板");}
    };
    ui.addEventListener(Event.EXIT_FRAME,s.frame);
   }catch(_:Dynamic){stop(s,"请重开面板");}
  }
 
- static function advance(s:Dynamic,rows:Array<Dynamic>,indices:Array<Int>):Void {
-  var items:Dynamic=s.items, ui:Dynamic=s.ui;
-  var states:Array<Int>=[];
-  for(i in indices)states.push(rows[i].state);
-  var index=next(states,s.previous);
-  if(index<0){stop(s,"进度未确认");return;}
-  if(index==3){stop(s,"全部已领取");return;}
-  if(!s.running){caption(s,"一键完成",true);return;}
-
-  var item=items[indices[index]], row=item.view;
-  var play=states[index]==0;
+ static function advance(s:Dynamic,item:Dynamic,states:Array<Int>,difficulty:String,play:Bool):Void {
+  var ui:Dynamic=s.ui, row:Dynamic=item.view;
   var target:Dynamic=play?row.gameBtn:row.recieveBtn;
   if(ui.stage==null || !ui.visible || !row.visible || !ui.contains(row) ||
      target==null || target.stage!=ui.stage || !row.contains(target) ||
      !target.visible || !target.mouseEnabled || !target.enabled){
-   stop(s,"请检查面板");return;
+   stop(s,difficulty+(play?"暂不能开始":"暂不能领奖"));return;
   }
   s.previous=states;
-  var difficulty=["简单","普通","困难"][index];
   waitFor(s,play?210000:15000,difficulty+(play?"拼图中":"领奖中"));
   s.arm=play?item:null;
   target.dispatchEvent(new MouseEvent(MouseEvent.CLICK,true));
