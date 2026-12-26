@@ -5,7 +5,7 @@ window.EasyCurrencyPanel = (() => {
     timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
   });
 
-  let closeCurrent = null;
+  let current = null;
 
   function dayKey(date) {
     const d = date instanceof Date ? date : new Date(date + 'T12:00:00+08:00');
@@ -58,7 +58,7 @@ window.EasyCurrencyPanel = (() => {
   }
 
   function open({ guestId, invoke, restoreFocus }) {
-    if (closeCurrent) closeCurrent();
+    current?.close();
     injectStyle();
     const overlay = document.createElement('div');
     overlay.className = 'currency-overlay';
@@ -81,7 +81,7 @@ window.EasyCurrencyPanel = (() => {
             <button type="button" data-action="folder">打开文件夹</button>
             <button type="button" data-action="refresh">刷新</button>
           </div>
-          <p>每 3 秒采样一次前台余额。期间多笔收支会合并，切回角色后的差额按采样日期统计。</p>
+          <p>每 3 秒检查前台角色余额，记账后自动更新。点「刷新」可立即检查当前角色。采样间的多笔收支合并计算。</p>
           <div class="currency-cards" data-role="cards"></div>
           <div class="currency-list" data-role="list"></div>
           <button type="button" data-action="more" hidden>查看更多</button>
@@ -98,13 +98,16 @@ window.EasyCurrencyPanel = (() => {
     const cardsEl = $('[data-role="cards"]');
     const listEl = $('[data-role="list"]');
     let closed = false;
-    let timer = null;
+    let loading = false;
+    let pending = false;
     let requestVersion = 0;
-    let currentDate = dayKey(new Date());
+    let today = dayKey(new Date());
+    let currentDate = today;
     let selectedIdentity = '';
     let limit = 100;
     let previous = null;
     const more = $('[data-action="more"]');
+    const refreshButton = $('[data-action="refresh"]');
     dateInput.value = currentDate;
     dateInput.max = currentDate;
 
@@ -190,15 +193,38 @@ window.EasyCurrencyPanel = (() => {
       identityEl.textContent = `QQ ${data.qq || '未知'} · ${data.zone || '未知'} 区 · ${data.date || currentDate}` + (data.enabled === false ? ' · 记录开关未开启' : '');
     }
 
-    async function load(automatic = false) {
-      if (closed || !guestId) {
+    async function load(mode) {
+      if (closed) return;
+      if (!guestId) {
         setError('请先选择游戏标签页。');
         return;
       }
+      const automatic = mode === 'auto';
+      if (automatic && (loading || document.hidden || document.activeElement === datesSelect ||
+          document.activeElement === dateInput)) {
+        pending = true;
+        return;
+      }
+      loading = true;
+      pending = false;
+      const sampling = mode === 'manual';
+      refreshButton.disabled = sampling;
+      refreshButton.textContent = sampling ? '刷新中…' : '刷新';
       const version = ++requestVersion;
       try {
-        if (automatic !== true) previous = null;
+        const day = dayKey(new Date());
+        if (day !== today) {
+          if (currentDate === today) {
+            currentDate = day;
+            limit = 100;
+            previous = null;
+          }
+          today = day;
+          dateInput.max = today;
+        }
+        if (!automatic) previous = null;
         const payload = { date: currentDate, limit, ...previous };
+        if (sampling) payload.sampleNow = true;
         if (selectedIdentity) {
           try {
             const [qq, zone] = decodeURIComponent(selectedIdentity).split('|');
@@ -209,7 +235,6 @@ window.EasyCurrencyPanel = (() => {
         if (closed || version !== requestVersion) return;
         if (data.unchanged) return;
         currentDate = data.date || currentDate;
-        dateInput.value = currentDate;
         setError('');
         render(data);
         previous = { revision: data.revision, enabled: data.enabled };
@@ -218,25 +243,35 @@ window.EasyCurrencyPanel = (() => {
           previous = null;
           setError(error.message || '读取货币日志失败');
         }
+      } finally {
+        if (!closed && version === requestVersion) {
+          loading = false;
+          refreshButton.disabled = false;
+          refreshButton.textContent = '刷新';
+          if (pending) changed();
+        }
       }
     }
 
-    function schedule() {
-      clearInterval(timer);
-      timer = setInterval(() => {
-        const active = document.activeElement;
-        if (active && overlay.contains(active) && (active.tagName === 'SELECT' || active.tagName === 'INPUT')) return;
-        if (!document.hidden) load(true);
-      }, 5000);
+    // The main process only sends an invalidation, never player or balance data.
+    // Coalesce bursts while reading. Manual date/role changes always take priority.
+    function changed() { return load('auto'); }
+    function resume() {
+      if (pending && !document.hidden) changed();
     }
+    const timer = setInterval(changed, 30000);
+    document.addEventListener('visibilitychange', resume);
+    dateInput.addEventListener('blur', resume);
+    datesSelect.addEventListener('blur', resume);
 
     function close() {
       if (closed) return;
       closed = true;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', resume);
       popEscape?.();
       overlay.remove();
-      closeCurrent = null;
+      current = null;
       restoreFocus?.focus?.();
     }
 
@@ -257,18 +292,18 @@ window.EasyCurrencyPanel = (() => {
       selectedIdentity = button.dataset.identity;
       load();
     });
-    $('[data-action="refresh"]').addEventListener('click', load);
+    refreshButton.addEventListener('click', () => load('manual'));
     $('[data-action="folder"]').addEventListener('click', async () => {
       try { await invoke('currency-log', 'openFolder'); } catch (error) { setError(error.message || '无法打开日志文件夹'); }
     });
-    closeCurrent = close;
+    current = { close, changed, reload: () => load('manual') };
     overlay.tabIndex = -1;
     document.activeElement?.blur?.();
     overlay.querySelector('.currency-close').focus({ preventScroll: true });
     load();
-    schedule();
-    return { close, reload: load };
+    return current;
   }
 
-  return { open, close: () => closeCurrent?.(), dismiss: () => { if (!closeCurrent) return false; closeCurrent(); return true; } };
+  return { open, close: () => current?.close(), changed: () => current?.changed(),
+    dismiss: () => { if (!current) return false; current.close(); return true; } };
 })();

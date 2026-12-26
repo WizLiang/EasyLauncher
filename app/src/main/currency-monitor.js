@@ -50,68 +50,77 @@ function startCurrencyMonitor({
   controller,
   eligible,
   onChange,
+  onRecorded = () => {},
   onError = () => {},
   session = { baselines: new Map() },
   schedule = setTimeout,
+  now = Date.now,
   pollInterval = 3000,
   timeoutMs = 5000
 }) {
   let stopped = false;
   let timer;
+  let inFlight;
   const { baselines } = session;
   let failed = false;
 
-  async function poll() {
-    if (stopped) return;
-    try {
-      if (eligible() && !session.busy) {
-        session.busy = true;
+  async function sampleBalances() {
+    if (stopped || !eligible()) return;
+    const sample = await readCurrency(controller, timeoutMs);
+    if (stopped || !sample || !eligible()) return;
+    const key = controller.currencyKey?.(sample.uin, sample.url) ||
+      controller.combatPowerKey?.(sample.uin, sample.url);
+    if (!key) return;
+    failed = false;
+    const next = { ...baselines.get(key) };
+    let recorded = false;
+    for (const currency of ['money', 'dianquan']) {
+      const oldValue = next[currency], newValue = sample[currency];
+      if (!validAmount(newValue) || oldValue === newValue) continue;
+      if (validAmount(oldValue)) {
         try {
-          const sample = await readCurrency(controller, timeoutMs);
-          if (!stopped && sample && eligible()) {
-            const key = controller.currencyKey?.(sample.uin, sample.url) ||
-              controller.combatPowerKey?.(sample.uin, sample.url);
-            if (key) {
-              failed = false;
-              const current = { money: sample.money, dianquan: sample.dianquan };
-              const previous = baselines.get(key);
-              if (previous) {
-                const next = { ...previous };
-                for (const currency of ['money', 'dianquan']) {
-                  const oldValue = previous[currency];
-                  const newValue = current[currency];
-                  if (validAmount(oldValue) && validAmount(newValue) && oldValue !== newValue) {
-                    try {
-                      await onChange(key, { currency, oldValue, newValue });
-                      next[currency] = newValue;
-                    } catch (_) {
-                      // Keep the previous value so the next poll retries this change.
-                    }
-                  } else if (validAmount(newValue)) {
-                    next[currency] = newValue;
-                  }
-                }
-                baselines.set(key, next);
-              } else {
-                baselines.set(key, current);
-              }
-            }
-          }
-        } finally {
-          session.busy = false;
+          if (await onChange(key, { currency, oldValue, newValue }) === null) continue;
+          recorded = true;
+        } catch (_) {
+          // Keep the previous value so the next poll retries this change.
+          continue;
         }
       }
-    } catch (_) {
-      if (!stopped && !failed) onError();
-      failed = true;
-    } finally {
-      if (!stopped) timer = schedule(poll, pollInterval);
+      next[currency] = newValue;
     }
+    baselines.set(key, next);
+    // Both currencies can change together. Notify only after the writes settle.
+    if (recorded) onRecorded();
   }
 
-  timer = schedule(poll, pollInterval);
+  function poll() {
+    if (stopped || inFlight) return inFlight;
+    clearTimeout(timer);
+    // A fast tab switch may leave a previous write for this role in progress.
+    // Finish it before comparing the first sample after returning to the tab.
+    inFlight = Promise.resolve(session.pending).then(sampleBalances).catch(() => {
+      if (!stopped && !failed) onError();
+      failed = true;
+    }).finally(() => {
+      if (session.pending === inFlight) delete session.pending;
+      inFlight = null;
+      if (!stopped) timer = schedule(poll, pollInterval);
+    });
+    session.pending = inFlight;
+    return inFlight;
+  }
+
+  session.refresh = () => {
+    if (inFlight) return inFlight;
+    const time = now();
+    if (time - session.lastRefresh < 500) return;
+    session.lastRefresh = time;
+    return poll();
+  };
+  timer = schedule(poll, 0);
   return () => {
     stopped = true;
+    delete session.refresh;
     clearTimeout(timer);
   };
 }
@@ -143,7 +152,11 @@ function foregroundCurrency(activeId, start = startCurrencyMonitor) {
     };
   }
 
-  return { bind, sync };
+  function refresh(id) {
+    if (current && current.guest.id === id && activeId() === id) return current.session.refresh?.();
+  }
+
+  return { bind, sync, refresh };
 }
 
 module.exports = {

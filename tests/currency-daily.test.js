@@ -12,7 +12,7 @@ const {
   normalizeChange,
   currentDayKey
 } = require('../app/src/main/currency-gain-log');
-const { startCurrencyMonitor } = require('../app/src/main/currency-monitor');
+const { startCurrencyMonitor, foregroundCurrency } = require('../app/src/main/currency-monitor');
 
 function temporaryRoot() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'easylauncher-currency-'));
@@ -35,8 +35,9 @@ test('currency changes are normalized and ignore unchanged or invalid balances',
   assert.equal(normalizeChange('dianquan', 1.5, 2), null);
 });
 
-test('currency journal records by Beijing day and reader summarizes income and spending', async () => {
+test('currency journal records by Beijing day and reader summarizes income and spending', async t => {
   const root = temporaryRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const log = createCurrencyGainLog(root);
   const at = Date.parse('2026-12-24T10:30:45+08:00');
 
@@ -126,6 +127,7 @@ test('failed journal writes retain the previous balance for a later retry', asyn
   let fail = true;
   const samples = [100, 130, 130, 140];
   const writes = [];
+  let notifications = 0;
   let poll;
   const controller = {
     readyContexts: new Set([1]),
@@ -140,6 +142,7 @@ test('failed journal writes retain the previous balance for a later retry', asyn
     controller,
     eligible: () => true,
     schedule: fn => { poll = fn; },
+    onRecorded: () => { notifications++; },
     onChange: async (_key, change) => {
       writes.push(change.newValue);
       if (fail) throw new Error('disk locked');
@@ -152,7 +155,83 @@ test('failed journal writes retain the previous balance for a later retry', asyn
   fail = false;
   await poll();
   assert.deepEqual(writes, [130, 130, 140]);
+  assert.equal(notifications, 1);
   stop();
+});
+
+test('first read is immediate, manual reads join a poll and notify once after both balances are saved', async t => {
+  const root = temporaryRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const log = createCurrencyGainLog(root);
+  let active = 7, time = 0, next, reads = 0;
+  const events = [];
+  const monitor = foregroundCurrency(() => active);
+  const stop = monitor.bind({
+    guest: { id: 7 }, eligible: () => active === 7, now: () => time,
+    schedule: (fn, delay) => { next = { fn, delay }; },
+    controller: {
+      readyContexts: new Set([1]), combatPowerKey: () => '1-2区',
+      api: { async sendCommand() {
+        reads++;
+        return { result: { value: reads === 1 ? { money: 0, dianquan: 80 } : { money: 70, dianquan: 0 } } };
+      } }
+    },
+    onChange: (key, change) => log.record(key, change),
+    onRecorded: (...args) => events.push([log.revision, args])
+  });
+  assert.equal(next.delay, 0);
+  await next.fn();
+  assert.equal(next.delay, 3000);
+  assert.deepEqual(events, []);
+  await monitor.refresh(8);
+  assert.equal(reads, 1);
+  await Promise.all([monitor.refresh(7), monitor.refresh(7), next.fn()]);
+  assert.equal(reads, 2);
+  assert.deepEqual(events, [[2, []]]);
+  assert.equal((await createCurrencyLogReader(root).readDay('1', '2')).total, 2);
+  time += 100;
+  await monitor.refresh(7);
+  assert.equal(reads, 2);
+  time += 500;
+  await monitor.refresh(7);
+  assert.equal(reads, 3);
+  assert.equal(events.length, 1);
+  active = null;
+  await monitor.refresh(7);
+  active = 7;
+  stop();
+  await monitor.refresh(7);
+  assert.equal(reads, 3);
+});
+
+test('returning to a role waits for its unfinished write and never counts a change twice', async () => {
+  let active = 1, poll, money = 100, finish;
+  const writes = [];
+  const monitor = foregroundCurrency(() => active);
+  const stop = monitor.bind({
+    guest: { id: 1 }, eligible: () => active === 1,
+    schedule: fn => { poll = fn; },
+    controller: { readyContexts: new Set([1]), combatPowerKey: () => '1-2区',
+      api: { sendCommand: async () => ({ result: { value: { money } } }) } },
+    onChange: async (_key, change) => {
+      writes.push([change.oldValue, change.newValue]);
+      if (writes.length === 1) await new Promise(resolve => { finish = resolve; });
+    }
+  });
+  await poll();
+  money = 130;
+  const writing = poll();
+  await new Promise(resolve => setImmediate(resolve));
+  active = null;
+  monitor.sync();
+  active = 1;
+  monitor.sync();
+  money = 160;
+  const returning = poll();
+  finish();
+  await Promise.all([writing, returning]);
+  stop();
+  assert.deepEqual(writes, [[100, 130], [130, 160]]);
 });
 
 test('currency IPC, preload, toolbar and Flash bridge are wired into the game window', () => {
@@ -170,6 +249,9 @@ test('currency IPC, preload, toolbar and Flash bridge are wired into the game wi
   assert.match(application, /selectedGuests\.set\(win,guest\.id\)[^}]+currency\.sync\(\)/);
   assert.match(application, /recordCurrencyChanges/);
   assert.match(preload, /invoke\.add\('currency-log'\)/);
+  assert.match(preload, /receive\.add\('currency-log-changed'\)/);
+  assert.match(application, /onRecorded: \(\) => broadcast\('currency-log-changed'\)/);
+  assert.match(game, /on\('currency-log-changed', \(\) => window\.EasyCurrencyPanel\.changed\(\)\)/);
   assert.match(html, /id="btn-currency-log"/);
   assert.match(html, /src="currency-panel\.js"/);
   assert.match(game, /EasyCurrencyPanel\.open/);
@@ -180,7 +262,6 @@ test('currency IPC, preload, toolbar and Flash bridge are wired into the game wi
 });
 
 test('foreground switches retain independent balances and opt-out clears them', async () => {
-  const { foregroundCurrency } = require('../app/src/main/currency-monitor');
   let active = 1;
   const monitor = foregroundCurrency(() => active);
   const changes = [];

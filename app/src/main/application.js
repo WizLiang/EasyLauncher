@@ -638,7 +638,8 @@ function start({ app, paths, settings, resource }) {
                 visibleGuests.get(win) === guest.id && controller.hasAuthenticatedPlayer() &&
                 require('./ninja-awakening').officialGuest(guest),
               onError: () => log('货币日报：余额采样失败，将自动重试'),
-              onChange: (key, change) => currencyChanges.record(key, change)
+              onChange: (key, change) => currencyChanges.record(key, change),
+              onRecorded: () => broadcast('currency-log-changed')
             });
             controller.dailyProfileReady=(async()=>{
               dailyPlans=dailyPlans || new (require('./daily-plans').DailyPlans)(path.join(paths.root,'daily-plans.json'));
@@ -977,7 +978,10 @@ function start({ app, paths, settings, resource }) {
       if (key === 'theme' || key === 'followSystem') updateTheme();
       if (key === 'shortcuts') broadcast('shortcuts-update', settings.get('shortcuts'));
       if (key === 'recordWeeklyPower') power.sync();
-      if (key === 'recordCurrencyChanges') currency.sync(!value);
+      if (key === 'recordCurrencyChanges') {
+        currency.sync(!value);
+        broadcast('currency-log-changed');
+      }
       if (key === 'foregroundAudioOnly') broadcast('foreground-audio',settings.get(key));
       if (key === 'tabDisplayMode') broadcast('tab-display-mode-update', value);
       if (key === 'renderWidth') updateRenderConfig();
@@ -1464,6 +1468,16 @@ function start({ app, paths, settings, resource }) {
       const requestedZone = currencyLog.validIdentity(payload.qq, payload.zone) ? String(payload.zone) : currentZone;
       const qq = requestedQq;
       const zone = requestedZone;
+      const date = typeof payload.date === 'string' ? payload.date : currencyLog.currentDayKey();
+      // Only a manual refresh of today's active character may request a fresh balance.
+      if (action === 'read' && payload.sampleNow === true && qq === currentQq && zone === currentZone &&
+          date === currencyLog.currentDayKey() && settings.get('recordCurrencyChanges')) {
+        await currency.refresh(id);
+        if (guest.isDestroyed() || loginContexts.get(guest) !== login || login.revoked || login.unverified?.size ||
+            normalizeUin(login.qq) !== currentQq || String(login.zone) !== currentZone) {
+          throw new Error('角色已切换，请重新打开货币日报');
+        }
+      }
       const enabled = settings.get('recordCurrencyChanges') === true;
       const revision = currencyChanges.revision;
       if (action === 'read' && payload.revision === revision && payload.enabled === enabled) {
@@ -1476,7 +1490,6 @@ function start({ app, paths, settings, resource }) {
       }
       if (action !== 'read') throw new Error('不支持的操作');
 
-      const date = typeof payload.date === 'string' ? payload.date : currencyLog.currentDayKey();
       const limit = Number.isSafeInteger(payload.limit) && payload.limit > 0 ? payload.limit : 100;
       const { records, total, summary } = await currencyReader.readDay(qq, zone, date, limit);
       return {

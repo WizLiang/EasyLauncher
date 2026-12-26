@@ -48,6 +48,7 @@ receive.add('cdn-preview-state');
 receive.add('cdn-preview-notify');
 invoke.add('clear-weekly-power');
 invoke.add('currency-log');
+receive.add('currency-log-changed');
 invoke.add('update-account-group');
 invoke.add('reorder-account-group-cards');
 invoke.add('account-context-menu');

@@ -146,6 +146,7 @@
       closeMoreMenu(); closeSpeedMenu();
       window.EasyDailyPanel.open({activitiesOnly:!dailyEnabled,guestId:activeGuestId(),invoke:(...args)=>ipcRenderer.invoke(...args),restoreFocus:btnDaily});
     });
+    window.easyIPC.on('currency-log-changed', () => window.EasyCurrencyPanel.changed());
     btnCurrencyLog.addEventListener('click', () => {
       closeMoreMenu(); closeSpeedMenu();
       window.EasyCurrencyPanel.open({guestId:activeGuestId(),invoke:(...args)=>ipcRenderer.invoke(...args),restoreFocus:btnCurrencyLog});
