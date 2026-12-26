@@ -10,6 +10,9 @@ const errors = new Map([
   ['net::ERR_CONNECTION_RESET','assetConnection'],
   ['net::ERR_CONNECTION_CLOSED','assetConnection'],
   ['net::ERR_CONNECTION_REFUSED','assetConnection'],
+  ['net::ERR_EMPTY_RESPONSE','assetIncomplete'],
+  ['net::ERR_CONTENT_LENGTH_MISMATCH','assetIncomplete'],
+  ['net::ERR_INCOMPLETE_CHUNKED_ENCODING','assetIncomplete'],
   ['net::ERR_TIMED_OUT','assetTimeout'],
   ['net::ERR_CONNECTION_TIMED_OUT','assetTimeout']
 ]);

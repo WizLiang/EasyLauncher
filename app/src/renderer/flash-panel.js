@@ -9,6 +9,7 @@
   exception:'处理异常',resumeFailed:'放行原版失败'};
  const stages={game:'游戏入口已加载',player:'已检测到角色',confirmed:'角色已确认',
   assetDns:'游戏资源域名解析失败',assetOffline:'游戏资源加载时网络中断或切换',
+  assetIncomplete:'游戏资源返回为空或不完整',
   assetConnection:'游戏资源连接中断',assetTimeout:'游戏资源加载超时',assetHttp:'游戏入口资源返回异常',
   loadSlow:'等待角色加载',loadTimeout:'角色加载超时',timeout:'身份确认超时',
   loginPage:'官方登录页',loginFrame:'内嵌登录页',homePage:'返回官网',selectionPage:'选区页',hallPage:'游戏大厅',

@@ -55,6 +55,27 @@ test('only the first public resource failure per pending guest enters diagnostic
   assert.deepEqual(b.events,['assetHttp']);
 });
 
+test('Flash reports an empty or truncated response separately from disconnection, abort and timeout',()=>{
+  const f=fixture(),a=f.make(1);
+  for(const [code,key] of [
+    ['ERR_CONTENT_LENGTH_MISMATCH','assetIncomplete'],
+    ['ERR_INCOMPLETE_CHUNKED_ENCODING','assetIncomplete'],
+    ['ERR_EMPTY_RESPONSE','assetIncomplete'],
+    ['ERR_CONNECTION_REFUSED','assetConnection'],
+    ['ERR_CONNECTION_TIMED_OUT','assetTimeout'],
+    ['ERR_NETWORK_CHANGED','assetOffline']
+  ]){
+    a.step('game');
+    f.fail(1,'net::ERR_ABORTED');
+    f.fail(1,'net::'+code);
+    assert.equal(a.step('loadSlow').resourceError,true);
+    assert.equal(a.events.at(-1),key);
+    assert.equal(f.report().flashTabs[0].gameLoading.at(-1).event,key);
+    a.step('player');
+    assert.equal(a.step('loadTimeout'),undefined);
+  }
+});
+
 test('manual recovery is offered only for a stalled direct page, once, and never after the player appears',()=>{
   const f=fixture(),a=f.make(1);
   assert.equal(a.step('loadTimeout'),undefined);
