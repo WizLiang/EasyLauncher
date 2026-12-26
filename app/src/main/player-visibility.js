@@ -142,6 +142,7 @@ class PlayerVisibility {
     this.combatPowerKey = options.combatPowerKey || (() => '');
     this.onCombatPowerGain = options.onCombatPowerGain || (() => {});
     this.featureAttempts = 0;
+    this.carnival = options.carnival && require('./carnival-reminder').carnivalReminder(options.carnival);
     this.shopEnabled = options.shopEnabled || (() => false);
     this.replayEnabled = options.replayEnabled || (() => false);
     this.fpsVisible = false;
@@ -210,7 +211,7 @@ class PlayerVisibility {
       if (method === 'Runtime.executionContextDestroyed') {
         if (!this.contexts.delete(params.executionContextId)) return;
         this.potionContexts.delete(params.executionContextId);
-        this.officialGameContexts.delete(params.executionContextId);
+        if (this.officialGameContexts.delete(params.executionContextId)) this.carnival?.reset();
         this.merchantContexts.delete(params.executionContextId);
         this.probeContexts.delete(params.executionContextId);
         this.clearCombatPowerContext(params.executionContextId);
@@ -223,6 +224,7 @@ class PlayerVisibility {
       if (method === 'Runtime.executionContextsCleared') {
         this.resetMerchantPreference();
         this.featureContexts.clear();
+        this.carnival?.reset();
         this.resetShopWatch();
         this.festivalGifts.stop();
         this.onlineGifts.stop(); this.fairyActivity.stop(); this.dailyQueue.stop('游戏页面已变化，任务队列已停止'); this.meowQuiz.stop('游戏页面已变化，喵问答已停止'); this.sealedNinja.stop(); this.teamDungeon.stop(); this.treasure.stop(); this.abundance.stop(); this.ninjaQuiz.stop(); this.survival.stop(); this.rankedBattle.stop(); this.arena.stop(); this.befall.stop(); this.wanted.stop(); this.escort.stop();
@@ -256,6 +258,10 @@ class PlayerVisibility {
         try { signal = JSON.parse(params.payload); } catch (_) { return; }
         if (!Array.isArray(signal)) return;
         const [kind, value] = signal;
+        if (kind === 'carnival' && this.carnival && this.hasAuthenticatedPlayer() &&
+            this.readyContexts.size === 1 && this.officialGameContexts.has(params.executionContextId)) {
+          this.carnival.update(value);
+        }
         if (kind === 'shop' && typeof value === 'boolean' && this.shopEnabled()) {
           if (value) {
             this.shopContext = params.executionContextId;
@@ -355,7 +361,7 @@ class PlayerVisibility {
     const replay = gameConfirmed ? this.replayEnabled() : (installed?.replay ?? false);
     const fps = this.fpsVisible;
     if (!installed) {
-      if (!shop && !replay && !fps) return true;
+      if (!shop && !replay && !fps && !(gameConfirmed && this.carnival)) return true;
       await this.api.sendCommand('Runtime.addBinding', { name: FEATURE_BINDING, executionContextId: contextId });
       if (this.stopped || !this.readyContexts.has(contextId)) return true;
       installed = { shop: false, replay: false, fps: false };
@@ -459,6 +465,7 @@ class PlayerVisibility {
     }
   }
   resetRole() {
+    this.carnival?.reset();
     this.loginConfirmed = false;
     this.revision++;
     this.resetMerchantPreference();
@@ -618,6 +625,7 @@ class PlayerVisibility {
   }
   stop() {
     if (this.stopped) return;
+    this.carnival?.reset();
     if(this.battleReplays)this.battleReplays.stop();
     this.festivalGifts.stop();
     this.stopped = true; this.onlineGifts.stop(); this.fairyActivity.stop(); this.dailyQueue.stop('游戏页面已变化，任务队列已停止'); this.meowQuiz.stop('游戏页面已变化，喵问答已停止'); this.sealedNinja.stop(); this.teamDungeon.stop(); this.treasure.stop(); this.abundance.stop(); this.ninjaQuiz.stop(); this.survival.stop(); this.rankedBattle.stop(); this.arena.stop(); this.befall.stop(); this.wanted.stop(); this.escort.stop(); clearTimeout(this.timer); this.timer = null; this.contexts.clear(); this.readyContexts.clear();

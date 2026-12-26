@@ -24,7 +24,8 @@ const {isCrew,patchCrew}=require('./crew-refresh');
 const targetResource = url => isCrew(url) || isEntryResource(url) || isCoreFrameRateResource(url) || isHuntLifeResource(url) || isDamoResource(url) || isRankingStoreResource(url) || isJigsawResource(url) || isFashionResource(url) || isAssistResource(url) || isMapPlayerResource(url) || isSecretRollResource(url) || isFilteredPracticeResource(url) || isMeowQuizResource(url) || isMailboxResource(url) || isPeinEffectResource(url) || isBattleUnitResource(url) || isMadaraEffectResource(url);
 const activityLabels = [
   ['autoDamo', '一键达摩', 'd'], ['autoNinjaJigsaw', '忍者拼图', 'j'],
-  ['missionCardsAssist', '任务总动员辅助', 'm'], ['weaponTrainingAssist', '忍具特训辅助', 'w']
+  ['missionCardsAssist', '任务总动员辅助', 'm'], ['weaponTrainingAssist', '忍具特训辅助', 'w'],
+  ['carnivalOdds', '嘉年华概率', 'c']
 ];
 // Whole-movie replacements are keyed to the original response. Never stack
 // two replacements. Apply compatible view hooks to the selected base once.
@@ -79,6 +80,39 @@ function combineActivityFallbacks(bytes, features, movie, report, adapters = {
   return output;
 }
 
+function patchActivities(bytes, enabled, report) {
+  const wantsOdds = enabled('carnivalOdds');
+  const features = activityLabels.filter(([key,,id]) => id !== 'c' && enabled(key)).map(([,,id]) => id).join('');
+  if (!features && !wantsOdds) return null;
+  const movie = readActivityCode(bytes);
+  let base = null, applied = '', mode;
+  if (features) {
+    base = patchActivityCode(bytes, features, movie);
+    if (base) applied = features;
+    else base = combineActivityFallbacks(bytes, features, movie, (keys, how) => {
+      applied = keys;
+      mode = how;
+    });
+  }
+  // Existing variants are keyed to the original bytes. Attach the read-only
+  // overlay last, even if a legacy variant already supplied the other features.
+  if (wantsOdds) {
+    let odds;
+    try {
+      odds = patchActivityViews(base || bytes, 'c', base ? undefined : movie, !!base);
+    } catch (error) {
+      // A failure in the optional overlay must not discard an already verified variant.
+      if (!base) throw error;
+    }
+    if (odds) {
+      report?.(applied + 'c', mode || '结构适配');
+      return odds.bytes;
+    }
+  }
+  if (base && (mode || applied !== features || wantsOdds)) report?.(applied, mode);
+  return base;
+}
+
 const patchResource = (bytes, url, enabled, report) => {
   if(isCrew(url))return patchCrew(bytes);
   if (isMadaraEffectResource(url)) return patchMadaraEffect(bytes, url);
@@ -106,17 +140,7 @@ const patchResource = (bytes, url, enabled, report) => {
   if (isAssistResource(url)) return patchAssist(bytes);
   if (isFashionResource(url)) return patchFashion(bytes);
   if (isHuntLifeResource(url)) return patchHuntLife(bytes);
-  if (isDamoResource(url)) {
-    const features = (enabled('autoDamo') ? 'd' : '') +
-      (enabled('autoNinjaJigsaw') ? 'j' : '') +
-      (enabled('missionCardsAssist') ? 'm' : '') +
-      (enabled('weaponTrainingAssist') ? 'w' : '');
-    if (!features) return null;
-    const movie = readActivityCode(bytes);
-    const combined = patchActivityCode(bytes, features, movie);
-    if (combined) return combined;
-    return combineActivityFallbacks(bytes, features, movie, report);
-  }
+  if (isDamoResource(url)) return patchActivities(bytes, enabled, report);
   if (isRankingStoreResource(url)) return patchRankingStore(bytes);
   if (isJigsawResource(url)) return patchJigsaw(bytes);
   return patchEntry(bytes);
@@ -124,7 +148,7 @@ const patchResource = (bytes, url, enabled, report) => {
 
 class VisibilityResource {
   constructor(contents, log, { target = targetResource, patch = patchResource, diagnostics,
-    enabled = key => key !== 'reduceStreetEffects' && key !== 'autoMerchantPotions' && key !== 'autoNinjaJigsaw' && key !== 'mapPlayersHidden' && key !== 'gameFrameRate',
+    enabled = key => key !== 'carnivalOdds' && key !== 'reduceStreetEffects' && key !== 'autoMerchantPotions' && key !== 'autoNinjaJigsaw' && key !== 'mapPlayersHidden' && key !== 'gameFrameRate',
     patterns = [
       '*://res.huoying.qq.com/*/entry.swf*',
       '*://res.huoying.qq.com/*/flash/crew/CrewPlugin.swf*',

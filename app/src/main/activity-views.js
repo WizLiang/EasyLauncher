@@ -6,6 +6,7 @@ const zlib = require('zlib');
 
 const prefix = 'com.tencent.morefun.naruto.plugin.operatingActivity.activitys.';
 const targets = new Map();
+targets.set(prefix + 'carnival_2017.Carnival_2017Page3View', 'c');
 for (const suffix of ['', '2']) {
   targets.set(prefix + 'ninjaPropsTraining' + suffix + '.NinjaPropsTrainingView' + suffix, 'w');
 }
@@ -18,7 +19,7 @@ for (const variant of ['daMoTiaoZhan', 'yuanDanJi']) {
 function bindings(abc, owner, feature) {
   const members = abc.classes.get(owner);
   const calls = [];
-  const helper = feature === 'w' ? 'EasyWeaponTraining' : 'EasyDamo';
+  const helper = {w:'EasyWeaponTraining', d:'EasyDamo', c:'EasyCarnivalOdds'}[feature];
   function method(name, signature) {
     const field = members.get(name);
     const body = field?.kind === 1 && abc.methods.get(field.value);
@@ -26,12 +27,24 @@ function bindings(abc, owner, feature) {
   }
   function call(name, signature, action, fields, before = false) {
     const body = method(name, signature);
-    if (!body) return false;
+    if (!body || !body.locals) return false;
     // Without decoding branch targets, reject ambiguous bytes too. A missed
     // optimization is preferable to a hook that fires only on some exits.
     if (!before && body.code.indexOf(0x47) !== body.code.length-1) return false;
-    calls.push({body, helper, action, fields:fields.map(key => members.get(key).id), before});
+    calls.push({body, helper, action, fields:fields.map(key => key === null ? 0 : members.get(key).id), before});
     return true;
+  }
+  if (feature === 'c') {
+    const ui = members.get('_ui'), response = members.get('_rsp');
+    const uiType = ui?.kind === 2 ? abc.signatures[ui.value]?.join(',') : ui?.kind === 0 && ui.type;
+    if (uiType !== 'Carnival_2017Page3UI' ||
+        response?.kind !== 0 || response.type !== 'ProtoSuperCarnivalLotteryRsp') return null;
+    // refreshUI has early exits. Schedule one paint at the end of the frame.
+    // Pass the page itself (local 0) so cleanup never has to invoke its getter.
+    if (!call('refreshUI','void','refresh',[null,'_ui','_rsp'],true) ||
+        !call('hidden','void','clear',[null],true) ||
+        !call('destroy','void','clear',[null],true)) return null;
+    return calls;
   }
   const fields = feature === 'w' ? {
     _ui:'MovieClip', _startBtn:'MovieClipButton', _rsp:'ProtoNinjaPropsTrainRsp',
@@ -78,13 +91,17 @@ function trainingHelper(profiles) {
   return null;
 }
 
-function patchViews(movie, features, training, damo) {
-  if (!movie || !/[dw]/.test(features) || movie.code.length > 128 ||
-      movie.code.some(block => block.data.toString('ascii',4,17) === 'EasyLauncher.')) return null;
+function patchViews(movie, features, training, damo, extendBase = false) {
+  if (!movie || !/[cdw]/.test(features) || movie.code.length > 128) return null;
+  const append = extendBase && features === 'c';
+  if (movie.code.some(({data}) =>
+    (!append && data.toString('ascii',4,17) === 'EasyLauncher.') ||
+    (features.includes('c') && data.includes('EasyCarnivalOdds')))) return null;
   const used = new Set(), output = [];
   let cursor = 0;
   for (const block of movie.code) {
     if (!block.data.includes('operatingActivity.activitys.')) continue;
+    if (features === 'c' && !block.data.includes('Carnival_2017Page3View')) continue;
     let abc;
     try { abc = activityClasses(block.data, targets); } catch { continue; }
     if (!abc) continue;
@@ -102,7 +119,11 @@ function patchViews(movie, features, training, damo) {
     const bytes = abc.assemble(calls);
     output.push(movie.body.subarray(cursor,block.offset));
     for (const key of keys) {
-      if (!used.has(key)) output.push(tag(82, key === 'w' ? training : damo()));
+      if (!used.has(key)) {
+        const data = key === 'c' ? Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.carnivalOdds\0'),
+          Buffer.from(require('./carnivalodds-adapter.json').abc,'base64')]) : key === 'w' ? training : damo();
+        output.push(tag(82, data));
+      }
       used.add(key);
     }
     output.push(tag(82,bytes));

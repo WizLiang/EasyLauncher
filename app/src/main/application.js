@@ -462,6 +462,13 @@ function start({ app, paths, settings, resource }) {
         onPotionGain: payload => { if (settings.get('recordPotionGains')) onPotionGain(payload); },
         potionLoggingEnabled: () => settings.get('recordPotionGains'),
         onMerchantPurchase,
+        carnival: settings.get('carnivalOdds') ? {
+          threshold: () => settings.get('carnivalThreshold'),
+          send: data => {
+            if ((!data || roleActive) && !guest.isDestroyed() && !win.isDestroyed() && !win.webContents.isDestroyed())
+              win.webContents.send('carnival-reminder',guest.id,data);
+          }
+        } : null,
         shopEnabled: () => settings.get('shopAutoPurchase'),
         replayEnabled: () => settings.get('battleReplayCapture'),
         onShopVisibility: open => { if (!win.isDestroyed()) win.webContents.send('shop-visibility-changed', guest.id, open); },

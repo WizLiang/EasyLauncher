@@ -8,7 +8,7 @@
 const reloadSettings = Object.freeze([
   'flashRenderMode', 'gameFrameRate', 'reduceStreetEffects', 'isolateMapPlayers', 'battleStatusDisplay',
   'mailAssist', 'meowQuizAssist', 'assistLevels', 'fashionFilters',
-  'autoEightGates', 'autoDamo', 'weaponTrainingAssist', 'autoNinjaJigsaw',
+  'autoEightGates', 'autoDamo', 'carnivalOdds', 'weaponTrainingAssist', 'autoNinjaJigsaw',
   'missionCardsAssist', 'autoMerchantPotions',
 ]);
 

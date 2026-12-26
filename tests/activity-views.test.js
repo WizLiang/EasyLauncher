@@ -37,6 +37,82 @@ function movie(...blocks) {
   return Buffer.concat([header,body]);
 }
 
+const carnivalPackage = 'com.tencent.morefun.naruto.plugin.operatingActivity.activitys.carnival_2017';
+// Synthetic page with a getter and a refresh method with an early return.
+function carnival({ uiType='Carnival_2017Page3UI', destroy='destroy', response='ProtoSuperCarnivalLotteryRsp',
+  getter=true, hidden=2 }={}) {
+  const keys=['Carnival_2017Page3View','_ui',uiType,'_rsp',response,'refreshUI','hidden',destroy,'void'];
+  const names=[carnivalPackage,...keys], b=(...items)=>Buffer.from(items);
+  return Buffer.concat([
+    b(0,0,0,0,0,16,0,46,0,1,1,1,names.length+1),
+    ...names.map(name=>Buffer.concat([b(name.length),Buffer.from(name)])),
+    b(3,22,1,22,0,1,keys.length+1),
+    ...keys.map((_,i)=>b(7,i===0?1:2,i+2)),
+    b(4,0,3,0,0, 0,9,0,0, 0,9,0,0, 0,9,0,0),
+    b(0,1,1,0,0,0,0,5),
+    getter?b(2,2,0,0):b(2,0,1,3,0),
+    b(4,0,2,5,0, 6,1,0,1, 7,1,0,hidden, 8,1,0,3),
+    b(0,0,0,3),
+    b(1,1,1,0,1,9,0xd0,0x30,0x26,0x12,1,0,0,0x47,0x47,0,0),
+    ...[2,3].map(id=>b(id,1,1,0,1,3,0xd0,0x30,0x47,0,0))
+  ]);
+}
+
+test('carnival overlays require the complete page contract and leave all native instructions intact',()=>{
+  const target=new Set([carnivalPackage+'.Carnival_2017Page3View']);
+  for(const getter of [true,false]){
+    const raw=carnival({getter});
+    const patched=patchActivityViews(movie(raw),'c');
+    assert.equal(patched.applied,'c');
+    const blocks=readActivityCode(patched.bytes).code;
+    assert.equal(blocks.length,2);
+    assert.ok(blocks[0].data.includes(Buffer.from(require('../app/src/main/carnivalodds-adapter.json').abc,'base64')));
+    const abc=activityClasses(blocks[1].data,target);
+    const original=activityClasses(raw,target);
+    for(const id of [1,2,3]){
+      const before=original.methods.get(id).code, after=abc.methods.get(id);
+      assert.equal(after.stack,id===1?4:2);
+      assert.deepEqual(after.code.subarray(0,2),before.subarray(0,2));
+      assert.deepEqual(after.code.subarray(2+after.code.length-before.length),before.subarray(2));
+    }
+    assert.equal(patchActivityViews(patched.bytes,'c'),null);
+    assert.equal(patchActivityViews(patched.bytes,'c',undefined,true),null);
+  }
+  for(const options of [{uiType:'MovieClip'},{response:'Changed'},{destroy:'dispose'},{hidden:1}]){
+    assert.equal(patchActivityViews(movie(carnival(options)),'c'),null);
+  }
+});
+
+test('the carnival overlay composes with Damo and reports partial support to diagnostics',async t=>{
+  const {EventEmitter}=require('node:events');
+  const {VisibilityResource}=require('../app/src/main/visibility-resource');
+  const {flashDiagnostics}=require('../app/src/main/flash-diagnostics');
+  const url='https://res.huoying.qq.com/NarutoBeta11.43Build301/flash/operatingActivity/OperatingActivityPlugin.swf';
+  for(const [damo,odds,expected] of [[true,true,2],[true,false,1],[false,true,1],[false,false,0]]){
+    const guest=new EventEmitter(),diagnostics=flashDiagnostics(), enabled=k=>['autoDamo','carnivalOdds'].includes(k);
+    const input=movie(fixture(!damo),carnival(odds?{}:{response:'Wrong'}));
+    const replies=[];
+    guest.isDestroyed=()=>false;
+    guest.debugger=Object.assign(new EventEmitter(),{sendCommand:async(command,params)=>{
+      if(command==='Fetch.getResponseBody')return {body:input.toString('base64'),base64Encoded:true};
+      if(command==='Fetch.fulfillRequest'||command==='Fetch.continueRequest')replies.push(params.body);
+    }});
+    const resource=new VisibilityResource(guest,()=>{},{enabled,diagnostics:diagnostics.attach(guest)});
+    t.after(()=>resource.stop());
+    await resource.respond({requestId:'test',responseStatusCode:200,request:{url}});
+    assert.equal(replies.length,1);
+    if(expected){
+      const {code}=readActivityCode(Buffer.from(replies[0],'base64'));
+      assert.equal(code.length,expected+2);
+      assert.equal(code.some(b=>b.data.includes('EasyLauncher.carnivalOdds')),odds);
+      assert.equal(code.some(b=>b.data.includes('EasyLauncher.damoControls')),damo);
+    }else assert.equal(replies[0],undefined);
+    const adapters=diagnostics.report({get:enabled}).flashTabs[0].resourceAdapters;
+    assert.equal(adapters['一键达摩'].status,damo?'loaded':'unsupported');
+    assert.equal(adapters['嘉年华概率'].status,odds?'loaded':'unsupported');
+  }
+});
+
 test('Damo requires the expected signatures, supports multiple ABC blocks and does not patch twice', () => {
   const unaffected = Buffer.from('other activity');
   const bytes = movie(unaffected, fixture());

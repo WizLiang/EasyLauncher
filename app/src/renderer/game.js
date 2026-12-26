@@ -99,7 +99,7 @@
         if(item.dataset.guest===String(id)&&(!warOnly||item.dataset.war))item.remove();
       }
     }
-    function showReminder(id,text,war=false){
+    function showReminder(id,text,war=false,ttl=15000,visit=false){
       if(!text)return;
       const tab=tabs.find(item=>guestIdFor(item)===id);
       if(!tab)return;
@@ -107,11 +107,24 @@
       toast.className='activity-toast';
       toast.dataset.guest=String(id);
       if(war)toast.dataset.war='1';
-      toast.textContent=(tab.name||'标签 '+id)+' · '+text+'　×';
-      toast.onclick=()=>toast.remove();
+      toast.textContent=(tab.name||'标签 '+id)+' · '+text+(visit?'　查看奖池':'　×');
+      toast.onclick=()=>{
+        toast.remove();
+        if(visit && tabs.includes(tab) && guestIdFor(tab)===id)switchTab(tab.id);
+      };
       reminders.appendChild(toast);
-      setTimeout(()=>toast.remove(),15000);
+      setTimeout(()=>toast.remove(),ttl);
+      return toast;
     }
+    window.easyIPC.on('carnival-reminder',(_event,id,data)=>{
+      for(const toast of Array.from(reminders.children)){
+        if(toast.dataset.carnival && toast.dataset.guest===String(id))toast.remove();
+      }
+      if(!data)return;
+      const toast=showReminder(id,'五折券单抽估算 '+data.percent+'% · 免费 '+data.free+' 次',
+        false,Math.min(15,data.seconds)*1000,true);
+      if(toast)toast.dataset.carnival='1';
+    });
     window.easyIPC.on('gvg-status',(_event,id,text)=>text?showReminder(id,text,true):clearActivityReminders(id,true));
     window.easyIPC.on('daily-incomplete',(_event,id,text)=>showReminder(id,text));
     window.easyIPC.on('activity-round-status',(_event,id,message,running)=>{

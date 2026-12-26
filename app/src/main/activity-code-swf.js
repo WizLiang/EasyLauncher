@@ -75,9 +75,9 @@ function damoHelper() {
     Buffer.from(require('./damo-adapter.json').abc, 'base64')]);
 }
 
-function patchActivityViews(bytes, features, movie = readActivityCode(bytes)) {
+function patchActivityViews(bytes, features, movie = readActivityCode(bytes), extendBase = false) {
   const training = features.includes('w') && trainingHelper(assets.optional('activity-code-patches.json'));
-  return patchViews(movie, features, training, damoHelper);
+  return patchViews(movie, features, training, damoHelper, extendBase);
 }
 
 function attachDamoControls(bytes, withTraining = false, movie = readActivityCode(bytes)) {

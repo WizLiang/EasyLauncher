@@ -202,13 +202,15 @@ async function initialize() {
     const input = document.getElementById(key); if (!input) continue;
     if (key === 'speedToggleRate' && ![...input.options].some(option => Number(option.value) === value)) input.add(new Option(String(value), String(value)));
     if (input.type === 'checkbox') input.checked = value; else input.value = value;
+    const thresholdRow = key === 'carnivalOdds' && document.getElementById('carnivalThresholdRow');
+    if (thresholdRow) thresholdRow.hidden = !input.checked;
     const dailyStep = key === 'dailyTasks' && document.getElementById('dailyGuideStep');
     if (dailyStep) dailyStep.hidden = !input.checked;
     const feedback = key === 'speedMode' ? document.getElementById('speedModeError') : message;
     input.addEventListener('change', async () => {
       const previous = state.settings[key];
       saving.add(input);
-      const numeric = key === 'speedToggleRate' || key === 'gameFrameRate' || (key === 'renderWidth' && input.value !== 'auto');
+      const numeric = (key === 'carnivalThreshold' && input.value !== '') || key === 'speedToggleRate' || key === 'gameFrameRate' || (key === 'renderWidth' && input.value !== 'auto');
       const next = input.type === 'checkbox' ? input.checked : numeric ? Number(input.value) : input.value;
       input.disabled = true;
       try {
@@ -222,6 +224,7 @@ async function initialize() {
           input.checked = next;
         }
         state.settings = await api.invoke('set-setting', key, next); feedback.textContent = '';
+        if (thresholdRow) thresholdRow.hidden = !state.settings.carnivalOdds;
         if (dailyStep) dailyStep.hidden = !state.settings.dailyTasks;
       }
       catch (error) {
