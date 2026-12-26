@@ -211,7 +211,7 @@ test('control lookup rejects covered movies, invalid positions and unrelated fox
  response='foxOff2:1600:1200;700:310';
  const beast=adapter({readyContexts:new Set([1]),api},'beast',()=>{});
  assert.equal(await beast('controls'),'unknown');
- for(const reason of ['confirm-covered','confirm-dialog']){
+ for(const reason of ['confirm-covered','confirm-dialog','confirm-child']){
   response=reason;
   assert.equal((await beast('controls')).reason,reason);
   assert.equal(await call('controls'),'unknown');

@@ -334,14 +334,17 @@ import flash.system.ApplicationDomain;
     while(cursor!=null && cursor!=stage) {
      if(dispatchable && sprite!=null && sprite.hitArea==cursor) hitArea=true;
      if(!cursor.visible || cursor.alpha<=0){hidden=true;break;}
-     if((centerOnly || dispatchable || beastConfirm) && !inTarget && cursor!=target) {
+     // The retreat prompt may itself be a Dialog. Only a separate
+     // branch above it can be a competing modal.
+     var owner:DisplayObjectContainer=untyped __as__(cursor,DisplayObjectContainer);
+     var promptAncestor=beastConfirm && owner!=null && owner.contains(actionPanel);
+     if((centerOnly || dispatchable || beastConfirm) && !promptAncestor && !inTarget && cursor!=target) {
       var layerType:String=untyped __global__["flash.utils.getQualifiedClassName"](cursor);
       var tag=layerType.toLowerCase()+" "+(cursor.name==null ? "" : cursor.name.toLowerCase());
       if(tag.indexOf("dialog")>=0 || tag.indexOf("modal")>=0 || tag.indexOf("alert")>=0 ||
          tag.indexOf("messagebox")>=0 || tag.indexOf("popupwindow")>=0) modal=true;
      }
-     var container:DisplayObjectContainer=untyped __as__(cursor,DisplayObjectContainer);
-     if(receiver==null || (container!=null && !container.mouseChildren)) {
+     if(receiver==null || (owner!=null && !owner.mouseChildren)) {
       receiver=untyped __as__(cursor,flash.display.InteractiveObject);
       inTarget=false;
      }
@@ -355,6 +358,15 @@ import flash.system.ApplicationDomain;
     if(hitArea && eventType!="") { direct=true;break; }
     if(receiver==null || !receiver.mouseEnabled) continue;
     if(inTarget) {
+     // A decorative label can bubble to yes. An independent clickable
+     // child at the centre must not be redirected to the parent button.
+     if(beastConfirm && i==0) {
+      var part:DisplayObject=receiver;
+      while(part!=null && part!=target){
+       if(part.hasEventListener("click") || part.hasEventListener("mouseDown"))return "confirm-child";
+       part=part.parent;
+      }
+     }
      // On some skins a sibling catches an outer sample even though the
      // centre belongs to the unique button inside the retreat prompt.
      // Only dispatch to that Flash control, never to the overlapping edge.
@@ -719,9 +731,9 @@ import flash.system.ApplicationDomain;
  // Only the active battle HUD's own yes button. Decorative effects
  // are not blockers, but never click through a separate game dialog.
  static function beastPrompt(ui:Dynamic,area:Dynamic,ask:Dynamic,button:Dynamic,boxes:Dynamic):String {
-  if(button==null || !ui.contains(area) || !area.contains(ask) || !ask.contains(button) ||
-     !available(button))return "confirm-covered";
-  if(boxes==null)return "confirm-dialog";
+  if(button==null || !ui.contains(area) || !area.contains(ask) || !ask.contains(button))return "confirm-detached";
+  if(!available(button))return "confirm-disabled";
+  if(boxes==null)return "confirm-unknown";
   var k=0;
   while(untyped __has_next__(boxes,k)){
    var other:Dynamic=untyped __foreach__(boxes,k);

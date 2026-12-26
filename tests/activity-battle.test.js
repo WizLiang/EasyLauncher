@@ -141,7 +141,7 @@ test('a fallback map uses only BattleView to confirm each retreat, even with a v
  assert.deepEqual(sent,['map2','fight','native','reward','map1','fight','native','reward']);
 });
 test('losing a dedicated prompt, a real dialog or an unknown result cannot redirect a confirm click',async()=>{
- for(const fault of ['lost','lost-blocked','confirm-dialog','confirm-covered','ambiguous']){
+ for(const fault of ['lost','lost-blocked','confirm-dialog','confirm-covered','confirm-child','confirm-disabled','confirm-detached','confirm-unknown','ambiguous']){
   let probes=0,presses=0;
   const sent=[];
   const f=simulation({left:1,modify:({view})=>{

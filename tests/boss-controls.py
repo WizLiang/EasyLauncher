@@ -158,9 +158,11 @@ class Smoke {
   stage.overlay=stage.add(new Item());
   verify("covered",true,false);
   if(controls(stage,true,true,"controls")!="confirm-covered")throw "unrelated overlay";
+  if(stage.top.clicks!=0 || stage.overlay.clicks!=0 || stage.top.downs!=0 || stage.overlay.downs!=0)throw "probe dispatched input";
   stage.overlay=prompt.add(new Item("otherButton")).add(new Item());
   if(controls(stage,true,true,"controls")!="confirm-covered")throw "clickable ancestor";
   stage.overlay=prompt.add(new Item());
+  prompt.cls="ui::RetreatDialog";
   if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "missing dedicated confirmation";
   if(controls(stage,true,true,"press-fight-click")=="sent" || stage.top.clicks!=0)throw "stale retreat";
   if(controls(stage,true,true,"press-confirm-click")!="sent" || stage.top.clicks!=1)throw "confirm event";
@@ -168,7 +170,8 @@ class Smoke {
   if(controls(stage,true,true,"press-confirm-click")=="sent" || stage.top.clicks!=1)throw "covered confirmation";
   stage.edgeOnly=true;
   if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "clear centre";
-  if(controls(stage,true,false,"press-confirm-click")=="sent")throw "not a fox fallback";
+  if(controls(stage,true,false,"press-confirm-click")=="sent")throw "not a map action";
+  if(controls(stage,false,true,"press-confirm-click")=="sent")throw "not a fox fallback";
   if(controls(stage,true,true,"press-confirm-click")!="sent" || stage.top.clicks!=2 || stage.overlay.clicks!=0)throw "wrong confirmation";
   stage.overlay.cls="ui::ConfirmDialog";
   if(controls(stage,true,true,"press-confirm-click")!="confirm-dialog")throw "unrelated modal";
@@ -176,6 +179,16 @@ class Smoke {
   stage.edgeOnly=false;
   stage.centerOnly=true;
   if(controls(stage,true,true,"press-confirm-click")!="confirm-covered" || stage.top.clicks!=2)throw "centre covered before send";
+  stage.overlay=stage.top.add(new Item("otherButton"));
+  if(controls(stage,true,true,"press-confirm-click")!="confirm-child" || stage.top.clicks!=2 ||
+     stage.overlay.clicks!=0 || stage.overlay.downs!=0)throw "nested action";
+  stage.overlay.name="";
+  if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "passive nested label";
+  var outer=stage.add(new Item("","ui::ModalContainer"));
+  prompt.parent=outer;
+  stage.overlay=prompt.add(new Item());
+  if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "own dialog ancestry";
+  prompt.parent=stage;
   stage.centerOnly=false;
   stage.overlay=null;
   prompt.add(new Item("btnConfirm"));

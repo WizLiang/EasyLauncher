@@ -4,8 +4,7 @@ const controlReasons=new Map([
  ['no-fox-count','未读到九尾剩余次数'],['no-auto','未找到九尾自动战斗标签'],
  ['auto-unknown','未确认九尾自动战斗勾选状态'],['auto-dialog','九尾自动战斗上有弹窗'],
  ['retreat-dialog','撤退按钮上有游戏弹窗，请手动核对战斗状态'],
- ['confirm-dialog','撤退确认框上有其他弹窗，请手动核对'],
- ['confirm-covered','撤退确认按钮被遮挡，请手动核对'],
+ ...require('./beast-controls').confirmReasons,
  ['portrait-dialog','通灵兽头像上有游戏弹窗，请关闭后重试'],
  ['portrait-blocked','旧桥接报告头像区域由其他控件接收'],
  ['portrait-empty','已找到头像，但没有找到能接收点击的位置'],
@@ -49,7 +48,7 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
     nativeConfirm=true;
     return {view:'confirm',native:true};
    }
-   if(state==='confirm-dialog'||state==='confirm-covered'){
+   if(typeof state==='string' && state.startsWith('confirm-')){
     nativeConfirm=true;
     return {view:'unknown',reason:state};
    }
@@ -149,7 +148,8 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
    if(!beast || view!=='confirm' || !awaitingConfirm || !nativeConfirm || !beastConfirm)
     throw Error('未确认通灵兽撤退提示，未操作');
    check();
-   if(await beastConfirm(true)!=='sent')throw Error('通灵兽撤退确认结果不明，请手动核对');
+   const sent=await beastConfirm(true);
+   if(sent!=='sent')throw Error(controlReasons.get(sent)||'通灵兽撤退确认结果不明，请手动核对');
    notify('已向通灵兽撤退确认按钮发送点击，等待游戏返回');
    return;
   }
