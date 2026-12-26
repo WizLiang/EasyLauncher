@@ -204,7 +204,7 @@ class Activities{
    binding.gvg=mode?new Gvg(controller,mode,undefined,this.gvgHistory.get(binding.key),binding.notify,binding.bossBusy):null;
    const stops=this.roles?.[binding.key]?.stops,now=Date.now();
    if(first&&stops?.day===beijingDate(now)&&Array.isArray(stops.rounds)){
-    for(const key of stops.rounds)if(typeof key==='string'&&/^(war|cross):[0-9]+$/.test(key))
+    for(const key of stops.rounds)if(typeof key==='string'&&/^(war|cross):([0-9]+|visible)$/.test(key))
      binding.gvg.skipRound(key,windowAt(now).day,Array.isArray(stops.pendingRounds)&&stops.pendingRounds.includes(key));
    }
   }

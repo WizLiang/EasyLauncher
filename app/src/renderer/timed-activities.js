@@ -59,7 +59,7 @@ window.mountTimedActivities=function(root,invoke,id,overview,onControl){
   ];
   if(wars.includes(k))return [
 
-   hint('普通忍战周三、周六 19:30–23:00 检查，跨服忍战每天 19:00–23:00 检查，可能打开组织页面。两项均可进场时按列表顺序选择。请自行报名和战斗。识别人满就停止本轮，请手动鼓舞（自动鼓舞待开发）。未确认进场最多重试 3 次。'),
+   hint('忍界大战含混战（乱斗），周三、周六 19:30–23:00 检查。跨服忍战每天 19:00–23:00 检查。每轮只进游戏确认的一个战场。可能打开组织页面，请自行报名和战斗。混战每轮只发起一次匹配，普通和跨服未确认进场最多重试 3 次。人满就停止本轮，请手动鼓舞。'),
    el('small',{'data-gvg':''})
   ];
   const action={type:'button',class:'activity-auto','data-kind':k,'data-round':'auto'};
