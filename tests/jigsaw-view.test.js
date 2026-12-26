@@ -23,6 +23,32 @@ test('the opt-in puzzle helper matches its Haxe source and only drives panel con
   for (const name of ['ExternalInterface','NinjaJigsawRecieveCommand','URLLoader','sendCommand'])assert.ok(!bytes.includes(name));
 });
 
+test('Flash never casts native puzzle items or query results to Array',()=>{
+  // The interpreter accepts ordinary arrays. AVM2 throws #1034 for both
+  // Vector.<NinjaJigsawItem> and Vector.<NinjaJigsawActivityInfo>.
+  const abc=Buffer.from(require('../app/src/main/jigsaw-adapter.json').abc,'base64');
+  const {names}=activityClasses(Buffer.concat([Buffer.alloc(5),abc]),new Set(['.EasyJigsaw']));
+  function operand(name){
+    let id=names.findIndex(n=>n?.name===name);
+    assert.ok(id>0,name);
+    const bytes=[];
+    while(id>=128){bytes.push((id&127)|128);id>>>=7;}
+    return [...bytes,id];
+  }
+  const cast=Buffer.from([0x80,...operand('Array')]); // coerce Array
+  for(const name of ['items','list']){
+    const read=Buffer.from([0x66,...operand(name)]); // getproperty
+    let offset=abc.indexOf(read);
+    assert.ok(offset>=0,name);
+    while(offset>=0){
+      let end=offset+read.length;
+      while(abc[end]===0x82)end++; // optional coerce_a
+      assert.notDeepEqual(abc.subarray(end,end+cast.length),cast,name);
+      offset=abc.indexOf(read,end);
+    }
+  }
+});
+
 test('the three puzzle difficulties progress only after the requested state changes',t=>{
   if(spawnSync('haxe',['--version']).error?.code==='ENOENT')return t.skip('requires Haxe');
   execFileSync('haxe',['-cp','scripts/activity','-main','JigsawTest','--interp']);

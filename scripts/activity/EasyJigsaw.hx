@@ -1,5 +1,4 @@
 #if flash
-import flash.display.DisplayObject;
 import flash.display.Sprite;
 import flash.events.Event;
 import flash.events.MouseEvent;
@@ -158,10 +157,13 @@ import flash.utils.Timer;
   try {
    var query=event.currentTarget;
    if(query!=s.query || s.frame!=null)return;
-   if(query.ecode!=0 || query.list==null || query.list.length!=3){
+   if(query.ecode!=0){stop(s,"请重开面板");return;}
+   // Like the panel items, the native reply is a typed Flash Vector.
+   var data:Dynamic=query.list;
+   if(data==null || data.length!=3){
     stop(s,"请重开面板");return;
    }
-   var rows:Array<Dynamic>=[query.list[0],query.list[1],query.list[2]];
+   var rows:Array<Dynamic>=[data[0],data[1],data[2]];
    // Let the native handler render its own controls before checking them.
    s.frame=function(_:Event){
     ui.removeEventListener(Event.EXIT_FRAME,s.frame);
@@ -175,7 +177,9 @@ import flash.utils.Timer;
  }
 
  static function advance(s:Dynamic,rows:Array<Dynamic>):Void {
-  var items=s.items, ui=s.ui;
+  // The game owns a Vector.<NinjaJigsawItem>. Inferring Array here makes
+  // AVM2 coerce the vector and throw #1034 before the first button is ready.
+  var items:Dynamic=s.items, ui:Dynamic=s.ui;
   var states:Array<Int>=[];
   for(i in 0...3){
    var row=rows[i];
