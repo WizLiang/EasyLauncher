@@ -24,7 +24,7 @@ package {
             var names:Class = lookup("def.BoxDef");
             if (boxes["isShowingByName"]("MixGvgMainView") ||
                 ("MIX_GVG_VIEW" in names && boxes["isShowingByName"](names["MIX_GVG_VIEW"]))) return "inside:mix";
-            if (boxes["isShowingByName"]("CrossgvgQualifiersView")) return "inside:cross";
+            if (boxes["isShowingByName"]("CrossgvgQualifiersView")) return "qualifying";
             if (boxes["isShowingByName"]("GVGMainView") ||
                 ("GVG_VIEW" in names && boxes["isShowingByName"](names["GVG_VIEW"]))) return "inside:war";
             if (boxes["isShowingByName"]("MixGvgEnterView")) return "matching";
@@ -58,22 +58,33 @@ package {
                     if (event.type != events["FINISH"] || ("ecode" in cmd && cmd.ecode) ||
                         ("errorCode" in cmd && cmd.errorCode) || new Date().time >= expires ||
                         lookup("base.ApplicationData")["singleton"].selfInfo !== player) return;
-                    if (snapshot) {
+                    if (snapshot && !snapshot.recheck) {
                         var facade:Object = lookup("com.tencent.morefun.framework.apf.core.facade.Facade")["getInstance"]();
                         var model:Object = facade.getPluginManager().retrieveModel(lookup("def.ModelDef")["CROSS_GVG"]);
                         if (!model || model.canEnter == null) return;
+                        if ("round" in model && model.round != null && model.round != snapshot.round) return;
                         if (model.canEnter == 1) snapshot.route = "cross";
-                        info = snapshot;
+                        // The cross model need not carry the guild round. Confirm
+                        // the registration and round again before issuing a ticket.
+                        snapshot.recheck = true;
+                        var verify:Class = lookup("gvg.command.RequestGvgInfoCommand");
+                        ask(new verify(), id, snapshot);
                         return;
                     }
                     var data:Object = cmd.gvgInfo;
                     if (!data || data.round == null || !(data.round >= 0) || int(data.round) != data.round) return;
+                    if (snapshot) {
+                        if (data.round == snapshot.round && data.canEnterMixGvg !== true &&
+                            "signedUpCrossGvg" in data && data.signedUpCrossGvg == 1) info = snapshot;
+                        return;
+                    }
                     // Resolve the exclusive battlefield before applying user settings.
                     // An unavailable or disabled route must not select another one.
                     var state:Object = {round:int(data.round),route:"none"};
                     if (data.canEnterMixGvg === true) {
-                        if (requested != "cross") state.route = "mix";
+                        state.route = requested == "cross" ? "wait-mix" : "mix";
                     } else if ("signedUpCrossGvg" in data && data.signedUpCrossGvg == 1) {
+                        state.route = "wait-cross";
                         if (requested != "war") {
                             var cross:Class;
                             try { cross = lookup("crossgvg.command.QueryCrossGvgInfoCommand"); }
@@ -81,7 +92,7 @@ package {
                             ask(new cross(), id, state);
                             return;
                         }
-                    } else if (requested != "cross" && ordinary(data)) state.route = "war";
+                    } else if (ordinary(data)) state.route = requested == "cross" ? "wait-war" : "war";
                     info = state;
                 } catch (ignored:Error) { pending = false; info = null; }
             };

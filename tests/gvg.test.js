@@ -249,12 +249,12 @@ test('the game selects one route before settings, without falling back when it i
    const flags={canEnter:true,status:1,signedUpCrossGvg:1,canEnterMixGvg:mix};
    const t=springWar({flags,cross});
    t.self.mobile=true;
-   const route=mix?(mode==='cross'?'none':'mix'):(mode!=='war'&&cross?'cross':'none');
+   const route=mix?(mode==='cross'?'wait-mix':'mix'):(mode!=='war'&&cross?'cross':'wait-cross');
    t.call('query',mode);
    assert.equal(t.call('poll',mode),'ready:1:'+route);
    for(const other of ['war','cross','mix'])if(other!==route)assert.equal(t.call('enter',other),'blocked');
    assert.equal(t.actions.includes('check-cross'),!mix&&mode!=='war');
-   if(route!=='none')assert.equal(t.call('enter',route),'sent');
+   if(!route.startsWith('wait-'))assert.equal(t.call('enter',route),'sent');
   }
  }
 });
@@ -264,7 +264,7 @@ test('mix belongs to ordinary war and opens the official matching view exactly o
   const t=springWar({flags});
   t.self.mobile=true;
   assert.equal(t.call('query',mode),'pending');
-  assert.equal(t.call('poll',mode),mode==='cross'?'ready:1:none':'ready:1:mix');
+  assert.equal(t.call('poll',mode),mode==='cross'?'ready:1:wait-mix':'ready:1:mix');
   assert.equal(t.call('enter','cross'),'blocked');
   assert.equal(t.call('enter','war'),'blocked');
   assert.equal(t.call('enter','mix'),mode==='cross'?'blocked':'sent');
@@ -289,7 +289,7 @@ test('only a current cross-server query can authorize the cross-server entrance'
   t.answers[0].finish();
   assert.equal(t.call('poll','cross'),'pending');
   t.answers[1].finish();
-  assert.equal(t.call('poll','cross'),cross?'ready:1:cross':'ready:1:none');
+  assert.equal(t.call('poll','cross'),cross?'ready:1:cross':'ready:1:wait-cross');
   assert.equal(t.call('enter','mix'),'blocked');
   assert.equal(t.call('enter','cross'),cross?'sent':'blocked');
   assert.equal(t.actions.includes('cross'),!!cross);
@@ -304,10 +304,18 @@ test('only a current cross-server query can authorize the cross-server entrance'
  changed.app.selfInfo={...changed.self};
  changed.answers[0].finish();
  assert.equal(changed.call('poll','cross'),'expired');
+ for(const update of [{round:2},{signedUpCrossGvg:0},{canEnterMixGvg:true}]){
+  const data={...flags},stale=springWar({flags:data,cross:1,delayed:true});
+  stale.call('query','cross');
+  Object.assign(data,update);
+  stale.answers[0].finish();
+  assert.equal(stale.call('poll','cross'),'unknown');
+  assert.deepEqual(stale.actions,['query','check-cross','query']);
+ }
 });
 test('existing battlefields and matchmaking block entry, including transport from the spring',()=>{
  for(const [name,state] of Object.entries({MixGvgEnterView:'matching',MixGvgMainView:'inside:mix',
-  mixed:'inside:mix',GVGMainView:'inside:war',regular:'inside:war',CrossgvgQualifiersView:'inside:cross'})){
+  mixed:'inside:mix',GVGMainView:'inside:war',regular:'inside:war',CrossgvgQualifiersView:'qualifying'})){
   const t=springWar();
   t.showing.add(name);
   assert.equal(t.call('query'),state);
@@ -318,6 +326,51 @@ test('existing battlefields and matchmaking block entry, including transport fro
   t.call('query');
   assert.equal(t.call('poll'),[1,2].includes(status)?'ready:1:war':'ready:1:none');
  }
+});
+test('a visible match holds the daily boundary and the next eligibility poll cannot rematch',async()=>{
+ const {ActivityPriority}=require('../app/src/main/activity-priority');
+ const {DailyQueue}=require('../app/src/main/daily-queue');
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ for(const view of ['matching','inside:mix','qualifying']){
+  const history=new Map(),{g,c,step}=fixture('both',history);
+  const waits=[],tasks=[],log=[];
+  const q=c.dailyQueue=new DailyQueue({wanted:{start(){log.push('started');},state(){return {};}}},
+   {now:()=>start,setTimeout:fn=>tasks.push(fn),clearTimeout(){}});
+  q.save([{type:'wanted',enabled:true}]);
+  let scene='busy';
+  const priority=g.priority=new ActivityPriority(c,{read:async()=>scene},()=>true,
+   ()=>new Promise(resolve=>waits.push(resolve)));
+  q.start();
+  await step(view);
+  assert.equal(priority.owner.key,view==='qualifying'?'autoCross':'autoWar');
+  await tasks.shift()();
+  assert.equal(q.paused,true);
+  waits.shift()();
+  await tick();
+  assert.deepEqual(log,[]);
+  scene='village';
+  waits.shift()();
+  await tick();
+  assert.equal(priority.owner,null);
+  const again=fixture('both',history);
+  await again.step('pending');
+  await again.step('ready:3:'+(view==='qualifying'?'cross':'mix'));
+  assert.ok(!again.events.some(e=>e.action==='enter'));
+  await again.step('pending');
+  await again.step('ready:4:war','sent');
+ }
+});
+test('a registered but ineligible cross round never falls back to another battlefield',async()=>{
+ const {g,step,events}=fixture();
+ await step('pending');
+ await step('ready:1:wait-cross');
+ await step('pending');
+ await step('ready:1:war');
+ await step('pending');
+ await step('ready:1:cross','qualifying');
+ assert.match(g.message,/资格赛面板/);
+ assert.doesNotMatch(g.message,/已进入/);
+ assert.deepEqual(events.filter(e=>e.action==='enter').map(e=>e.kind),['cross']);
 });
 test('a shared war slot holds matchmaking without reporting a win or re-entering',async()=>{
  const {step,g,events}=fixture('war'),outcomes=[];

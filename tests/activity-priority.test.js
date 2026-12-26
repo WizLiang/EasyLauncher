@@ -211,9 +211,10 @@ test('ordinary, mixed and cross-server war recheck eligibility after leaving the
   const t=inSpring(key),calls=[];
   t.c.readyContexts=new Set([1]);
   t.c.api={async sendCommand(_,args){
-   const action=args.expression.match(/\("([^"]+)","[^"]+","[^"]+"\)$/)[1];
+   const [,action,actual]=args.expression.match(/\("([^"]+)","[^"]+","([^"]+)"\)$/);
    calls.push(action);
-   const value=action==='query'?'pending':action==='poll'?'ready:1:'+route:'inside:'+route;
+   assert.equal(actual,action==='enter'?route:mode);
+   const value=action==='query'?'pending':action==='poll'?'ready:1:'+route:'inside:'+actual;
    return {result:{value}};
   }};
   const gvg=new Gvg(t.c,mode,{now:()=>hour(20),setTimeout(){},clearTimeout(){}});
