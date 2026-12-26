@@ -4,6 +4,7 @@ import flash.display.DisplayObject;
 import flash.events.Event;
 import flash.events.MouseEvent;
 import flash.events.KeyboardEvent;
+import flash.events.FocusEvent;
 import flash.system.ApplicationDomain;
 import flash.text.TextField;
 import flash.text.TextFormat;
@@ -113,7 +114,7 @@ import flash.utils.Dictionary;
  static function row(panel:Sprite,name:String,y:Int):Sprite {
   var r=new Sprite();
   r.name=name;
-  r.buttonMode=true; r.mouseChildren=false;
+  r.buttonMode=true; r.mouseChildren=false; r.tabEnabled=true;
   r.y=y; r.x=8;
   label(r,name,7,14,0xffefd2);
   panel.addChild(r);
@@ -162,6 +163,16 @@ import flash.utils.Dictionary;
   hint.x=8;
   var day=row(panel,"跳过日印",30), moon=row(panel,"跳过月印",68);
   var take=row(panel,"确认领取",111);
+  var rows=[day,moon,take];
+  var outline=new Sprite();
+  outline.mouseEnabled=false;
+  outline.graphics.lineStyle(2,0xffcf77);
+  outline.graphics.drawRoundRect(-1,-1,206,38,7,7);
+  panel.addChild(outline);
+  for(r in rows)r.addEventListener(FocusEvent.FOCUS_IN,function(e:FocusEvent){
+   var target:Sprite=cast e.currentTarget;
+   outline.x=target.x; outline.y=target.y;
+  });
   var caption:TextField=cast take.getChildAt(0);
   var mask=0;
   var preview:Array<Int>=[];
@@ -170,7 +181,8 @@ import flash.utils.Dictionary;
    paint(day,(mask&DAY)!=0); paint(moon,(mask&MOON)!=0);
    hint.text=changed?"邮件已更新，请重新确认":"含所选印记的邮件将整封保留";
    var enabled=preview.length>0 && button.enabled && !busy();
-   take.mouseEnabled=take.buttonMode=enabled;
+   take.mouseEnabled=take.tabEnabled=take.buttonMode=enabled;
+   if(!enabled && stage.focus==take)stage.focus=day;
    take.alpha=enabled?1:0.52;
    take.graphics.clear();
    take.graphics.beginFill(enabled?0x1b759f:0x41617a);
@@ -178,18 +190,32 @@ import flash.utils.Dictionary;
    take.graphics.endFill();
    caption.text=mask==0?"确认领取":"确认领取（"+preview.length+" 封）";
   }
-  var escape:KeyboardEvent->Void=null;
+  var key:KeyboardEvent->Void=null;
   function dismiss(_:Event){
    if(state.close!=dismiss)return;
    state.close=null;
+   var restore=stage.focus!=null && panel.contains(stage.focus);
    if(screen.parent!=null)screen.parent.removeChild(screen);
-   stage.removeEventListener(KeyboardEvent.KEY_DOWN,escape,true);
-   stage.removeEventListener(KeyboardEvent.KEY_DOWN,escape);
+   stage.removeEventListener(KeyboardEvent.KEY_DOWN,key,true);
+   stage.removeEventListener(KeyboardEvent.KEY_DOWN,key);
    stage.removeEventListener(Event.RESIZE,dismiss);
    stage.removeEventListener(Event.DEACTIVATE,dismiss);
+   if(restore && trigger.stage==stage)stage.focus=cast trigger;
   }
-  escape=function(e:KeyboardEvent){
-   if(e.keyCode==27){e.stopImmediatePropagation();dismiss(e);}
+  key=function(e:KeyboardEvent){
+   var code=e.keyCode;
+   var count=take.mouseEnabled?3:2;
+   var current=rows.indexOf(cast stage.focus);
+   if(code!=27 && code!=32 && code!=13 && code!=9 && (code<37 || code>40))return;
+   e.preventDefault();
+   e.stopImmediatePropagation();
+   if(code==27){dismiss(e);return;}
+   if(code==13 || code==32){
+    if(current>=0 && current<count)rows[current].dispatchEvent(new MouseEvent(MouseEvent.CLICK,false));
+    return;
+   }
+   var back=code==37 || code==38 || (code==9 && e.shiftKey);
+   stage.focus=rows[current<0?0:(current+count+(back?-1:1))%count];
   };
   day.addEventListener(MouseEvent.CLICK,function(_){mask^=DAY;render(false);});
   moon.addEventListener(MouseEvent.CLICK,function(_){mask^=MOON;render(false);});
@@ -208,14 +234,17 @@ import flash.utils.Dictionary;
   render(false);
   stage.addChild(screen);
   state.close=dismiss;
-  stage.addEventListener(KeyboardEvent.KEY_DOWN,escape,true,10);
+  stage.addEventListener(KeyboardEvent.KEY_DOWN,key,true,10);
   // With no focused child the Stage itself is the keyboard event target.
-  stage.addEventListener(KeyboardEvent.KEY_DOWN,escape,false,10);
+  stage.addEventListener(KeyboardEvent.KEY_DOWN,key,false,10);
   stage.addEventListener(Event.RESIZE,dismiss);
   stage.addEventListener(Event.DEACTIVATE,dismiss);
+  stage.focus=day;
  }
 
  public static function setup(parent:Dynamic,button:Dynamic):Void {
+  // fitNote receives only the legacy day-only assistant. Never expose it
+  // on a binding failure. The game's own 提取全部 stays visible and untouched.
   button.visible=false;
   try {
    if(panels==null)return;
@@ -225,12 +254,20 @@ import flash.utils.Dictionary;
    var trigger:Dynamic=untyped __new__(kind);
    trigger.setSize(120,button.height);
    trigger.label="筛选领取";
+   trigger.tabEnabled=true;
+   trigger.focusRect=true;
    button.x=button.x+button.width-trigger.width;
    trigger.x=button.x;
    trigger.y=button.y;
    trigger.addEventListener(MouseEvent.CLICK,function(e:MouseEvent){
     e.stopPropagation();
     if(!dispatching && !busy())show(button,trigger,state);
+   });
+   trigger.addEventListener(KeyboardEvent.KEY_DOWN,function(e:KeyboardEvent){
+    if(e.keyCode!=13 && e.keyCode!=32)return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    show(button,trigger,state);
    });
    function hide(e:Event){if(state.close!=null)state.close(e);}
    trigger.addEventListener(Event.REMOVED_FROM_STAGE,hide);
