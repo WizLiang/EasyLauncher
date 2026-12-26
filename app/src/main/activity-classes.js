@@ -220,6 +220,20 @@ function activityClasses(data, owners, mailFilter=false) {
         // A true guard skips this action. False resumes the original method.
         ...(guard?[guardBranch(guard)]:[])]);
       const { at, end, stack, rest, lengthAt, code } = body;
+      if (body.handlers.length && mailFilter) {
+        // EasyMailAssist.sync protects its own update block. Insert after the
+        // scope prologue and keep every range relative to the original code.
+        ensure(before && helper === 'EasyMailFilter' && action === 'update');
+        const n = invoke.length;
+        const rows = body.handlers.map(({from,to,target,type,name}) => {
+          ensure(from >= 2 && target >= 2);
+          return [from+n,to+n,target+n,type,name];
+        });
+        edits.push({at,end:body.exceptionEnd,bytes:Buffer.concat([index(Math.max(stack,fields.length+1)),
+          data.subarray(rest,lengthAt),index(code.length+n),code.subarray(0,2),invoke,code.subarray(2),
+          index(rows.length),...rows.flat().map(index)])});
+        continue;
+      }
       if (optionalCleanup) {
         ensure(before && helper==='EasyBattleEffectCleanup' && action==='releaseOptimizedEffects');
         // Keep the entire native body together, including its scope prologue.
