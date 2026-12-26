@@ -28,6 +28,35 @@ test('formation must be confirmed before a single entry',async()=>{
  assert.deepEqual(actions,['state','formation:3','selected:3','state','enter','state']);
 });
 
+test('native retreat reports a disabled or detached confirmation without replaying the request',async()=>{
+ for(const blockedAt of ['inspect','dispatch']){
+  let t=0,frame='map1';
+  const messages=[],sent=[];
+  await assert.rejects(capture({scene:7,now:()=>t,sleep:async ms=>{t+=ms;},check(){},notify:m=>messages.push(m),
+   read:async()=>({scene:7,contextId:1,type:1,battling:frame!=='map1',fighting:frame!=='map1'}),
+   call:async action=>{
+    if(action==='inspect:7'){
+     if(frame==='confirm'&&blockedAt==='inspect')return 'confirm-disabled';
+     return 'native:'+frame+':'+(frame==='fight'?'100/200':'');
+    }
+    sent.push(action);
+    if(action==='activate:7:map1')frame='fight';
+    if(action==='activate:7:fight')frame='confirm';
+    if(action==='activate:7:confirm')return 'confirm-detached';
+    return 'sent';
+   }}),blockedAt==='dispatch'?/不在当前战斗面板/:/未确认/);
+  assert.equal(messages.filter(m=>m.includes('按钮当前不可用')).length,blockedAt==='inspect'?1:0);
+  assert.deepEqual(sent,['activate:7:map1','auto:7','activate:7:fight',...(blockedAt==='dispatch'?['activate:7:confirm']:[])]);
+ }
+});
+
+test('a reward left open before starting cannot authorize a new beast attack or a close',async()=>{
+ for(const observed of ['native:reward:','reward-ambiguous','reward-dialog','reward-disabled']){
+  const calls=[];
+  await assert.rejects(capture({scene:7,call:async action=>{calls.push(action);return observed;}}),/上一次通灵兽奖励/);
+  assert.deepEqual(calls,['inspect:7']);
+ }
+});
 test('native controls confirm HP, retreat, reward and reduced quota before next attempt',async()=>{
  for(const stale of [false,true]){
   let t=0,n=2,frame='map2',hp=4500;

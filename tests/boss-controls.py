@@ -6,12 +6,14 @@ import tempfile
 import subprocess
 import re
 s=Path(__file__).resolve().parents[1].joinpath('scripts/activity/EasyBoss.hx').read_text(encoding='utf-8')
-s=s[s.index(' static function controls'):s.index(' static function run')]
+s=(s[s.index(' static function controls'):s.index(' static function run')]+
+   s[s.index(' static function confirmConflict'):s.index(' static function beastPrompt')])
 s=re.sub(r'untyped __global__\["flash.utils.getQualifiedClassName"\]\((\w+)\)',r'\1.cls',s)
 s=re.sub(r'untyped __as__\((\w+),[\w.]+\)',r'\1',s)
 s=s.replace('untyped __in__(key,button)','Reflect.hasField(button,key)').replace('untyped button[key]','Reflect.field(button,key)').replace('untyped __typeof__(value)!="boolean"','!Std.isOfType(value,Bool)')
 s=s.replace('untyped __in__("enabled",candidate)','true').replace('untyped __in__("enabled",button)','true').replace('new flash.geom.Point(box.x+box.width/2,box.y+box.height/2)','{x:box.x+box.width/2,y:box.y+box.height/2}')
 s=s.replace('flash.text.TextFieldType.INPUT','"input"').replace('available(button)','button.enabled && button.mouseEnabled')
+s=s.replace('available(target)','(target.enabled && target.mouseEnabled)')
 s=s.replace('new flash.events.MouseEvent("click",true,false)','"click"')
 s=re.sub(r'flash.display.Stage|flash.display.InteractiveObject|DisplayObjectContainer|DisplayObject|TextField','Item',s)
 s=re.sub(r'new flash.events.MouseEvent\(eventType,[^)]*\)','eventType',s)
@@ -38,6 +40,7 @@ class Item {
  public var overlay:Item;
  public var hitArea:Item;
  public var centerOnly=false;
+ public var edgeOnly=false;
  public var stageWidth=1200;
  public var stageHeight=800;
  public var width=300;
@@ -52,7 +55,8 @@ class Item {
  public var box={width:40,height:30,x:100,y:100};
  public function getBounds(s:Item) return box;
  public function place(x:Int,y:Int,w:Int,h:Int){box={x:x,y:y,width:w,height:h}; return this;}
- public function getObjectsUnderPoint(p:Dynamic) return overlay==null || (centerOnly && p.x!=top.box.x+top.box.width/2) ? [top] : [top,overlay];
+ public function getObjectsUnderPoint(p:Dynamic) return overlay==null ||
+  (centerOnly && p.x!=top.box.x+top.box.width/2) || (edgeOnly && p.x==top.box.x+top.box.width/2) ? [top] : [top,overlay];
 }
 class Smoke {
 '''+s+'''
@@ -154,15 +158,48 @@ class Smoke {
   verify("confirm:120:115:1200:800",true,false);
   stage.overlay=stage.add(new Item());
   verify("covered",true,false);
-  if(controls(stage,true,true,"controls")!="covered")throw "unrelated overlay";
+  if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "passive foreground decoration";
+  if(confirmConflict(stage,stage.top)!="")throw "passive art above native button";
+  stage.overlay.name="differentButton";
+  if(controls(stage,true,true,"controls")!="confirm-covered")throw "unrelated overlay";
+  if(stage.top.clicks!=0 || stage.overlay.clicks!=0 || stage.top.downs!=0 || stage.overlay.downs!=0)throw "probe dispatched input";
+  if(confirmConflict(stage,stage.top)!="confirm-covered")throw "independent button over native centre";
+  stage.overlay.mouseEnabled=false;
+  if(confirmConflict(stage,stage.top)!="")throw "pass-through artwork";
   stage.overlay=prompt.add(new Item("otherButton")).add(new Item());
-  if(controls(stage,true,true,"controls")!="covered")throw "clickable ancestor";
+  if(controls(stage,true,true,"controls")!="confirm-covered")throw "clickable ancestor";
+  if(confirmConflict(stage,stage.top)!="confirm-covered")throw "native clickable ancestor";
   stage.overlay=prompt.add(new Item());
+  prompt.cls="ui::RetreatDialog";
   if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "missing dedicated confirmation";
   if(controls(stage,true,true,"press-fight-click")=="sent" || stage.top.clicks!=0)throw "stale retreat";
   if(controls(stage,true,true,"press-confirm-click")!="sent" || stage.top.clicks!=1)throw "confirm event";
   stage.overlay.name="otherButton";
   if(controls(stage,true,true,"press-confirm-click")=="sent" || stage.top.clicks!=1)throw "covered confirmation";
+  stage.edgeOnly=true;
+  if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "clear centre";
+  if(confirmConflict(stage,stage.top)!="")throw "native edge";
+  if(controls(stage,true,false,"press-confirm-click")=="sent")throw "not a map action";
+  if(controls(stage,false,true,"press-confirm-click")=="sent")throw "not a fox fallback";
+  if(controls(stage,true,true,"press-confirm-click")!="sent" || stage.top.clicks!=2 || stage.overlay.clicks!=0)throw "wrong confirmation";
+  stage.overlay.cls="ui::ConfirmDialog";
+  if(controls(stage,true,true,"press-confirm-click")!="confirm-dialog")throw "unrelated modal";
+  stage.overlay.cls="";
+  stage.edgeOnly=false;
+  stage.centerOnly=true;
+  if(controls(stage,true,true,"press-confirm-click")!="confirm-covered" || stage.top.clicks!=2)throw "centre covered before send";
+  stage.overlay=stage.top.add(new Item("otherButton"));
+  if(confirmConflict(stage,stage.top)!="confirm-child")throw "nested native action";
+  if(controls(stage,true,true,"press-confirm-click")!="confirm-child" || stage.top.clicks!=2 ||
+     stage.overlay.clicks!=0 || stage.overlay.downs!=0)throw "nested action";
+  stage.overlay.name="";
+  if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "passive nested label";
+  var outer=stage.add(new Item("","ui::ModalContainer"));
+  prompt.parent=outer;
+  stage.overlay=prompt.add(new Item());
+  if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "own dialog ancestry";
+  prompt.parent=stage;
+  stage.centerOnly=false;
   stage.overlay=null;
   prompt.add(new Item("btnConfirm"));
   verify("unknown",true);
@@ -171,6 +208,35 @@ class Smoke {
   stage.top=reward.add(new Item("okBtn"));
   verify("reward:120:115:1200:800");
   if(controls(stage,true,false,"press-reward-click")!="sent" || stage.top.clicks!=1) throw "reward event";
+  // The actual reward is a second dialog after retreat, with the 0/2 HUD behind it.
+  stage.add(new Item("","","剩余攻击次数：0/2"));
+  reward.add(new Item("","","你们完成了与通灵兽的切磋，这些奖励是对你们实力的认可。"));
+  stage.overlay=stage.add(new Item());
+  if(controls(stage,true,false,"controls")!="flash-click-reward")throw "passive reward layer";
+  stage.overlay.name="otherButton";
+  stage.edgeOnly=true;
+  if(controls(stage,true,false,"press-reward-click")!="sent" || stage.top.clicks!=2 ||
+     stage.overlay.clicks!=0)throw "reward with edge interference";
+  stage.edgeOnly=false;
+  if(controls(stage,true,false,"press-reward-click")!="reward-covered" ||
+     stage.top.clicks!=2 || stage.overlay.clicks!=0)throw "blocked reward centre";
+  stage.overlay=new Item("","ui::ConfirmDialog");
+  if(controls(stage,true,false,"press-reward-click")!="reward-dialog")throw "unrelated reward dialog";
+  stage.overlay=stage.top.add(new Item("childAction"));
+  if(controls(stage,true,false,"press-reward-click")!="reward-child")throw "nested reward action";
+  stage.overlay=null;
+  if(controls(stage,true,true,"press-reward-click")=="sent" ||
+     controls(stage,false,false,"press-reward-click")=="sent")throw "reward in wrong activity";
+  reward.add(new Item("btnConfirm"));
+  if(controls(stage,true,false,"press-reward-click")=="sent" || stage.top.clicks!=2)throw "ambiguous reward";
+  stage=new Item();
+  var nameless=stage.add(new Item("","ui::Dialog"));
+  var details=nameless.add(new Item("","","你们完成了与通灵兽的切磋，这些奖励是对你们实力的认可。"));
+  stage.top=nameless.add(new Item("btnOk"));
+  stage.overlay=stage.add(new Item());
+  if(controls(stage,true,false,"controls")!="flash-click-reward")throw "alternate reward skin";
+  details.text="是否花费元宝购买通灵兽奖励？";
+  if(controls(stage,true,false,"press-reward-click")=="sent" || stage.top.clicks!=0)throw "unrelated offer";
   stage=new Item();
   stage.stageWidth=1440;
   stage.stageHeight=810;

@@ -4,6 +4,7 @@ const controlReasons=new Map([
  ['no-fox-count','未读到九尾剩余次数'],['no-auto','未找到九尾自动战斗标签'],
  ['auto-unknown','未确认九尾自动战斗勾选状态'],['auto-dialog','九尾自动战斗上有弹窗'],
  ['retreat-dialog','撤退按钮上有游戏弹窗，请手动核对战斗状态'],
+ ...require('./beast-controls').confirmReasons,
  ['portrait-dialog','通灵兽头像上有游戏弹窗，请关闭后重试'],
  ['portrait-blocked','旧桥接报告头像区域由其他控件接收'],
  ['portrait-empty','已找到头像，但没有找到能接收点击的位置'],
@@ -22,20 +23,53 @@ for(const [mode,label] of [['named','名称'],['layout','布局']]){
  }
 }
 
-async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,frame,check,click,pressControl,notify,sleep,now,untilStart=()=>0,layoutRevision=()=>0}){
+async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,frame,check,click,pressControl,beastConfirm,beastReward,notify,sleep,now,untilStart=()=>0,layoutRevision=()=>0}){
  if(!['beast','fox'].includes(kind))throw Error('活动无效');
  let revision=layoutRevision();
  const initial=await read();
  const beast=kind==='beast';
  const matches=(s,battle)=>s.contextId===initial.contextId&&s.scene===initial.scene&&
   s.battling===battle&&s.fighting===battle;
- let type,target;
+ let type,target,panel=null;
  function failed(fallback){
   const prefix=target?.reason==='retreat-dialog'?(beast?'通灵兽':'九尾'):'';
+  if(panel?.view==='reward'&&target?.reason==='covered')throw Error('通灵兽奖励按钮被遮挡或不可点击，已重试 2 次，已停止');
   throw Error(prefix+(controlReasons.get(target?.reason)||fallback)+'，已重试 2 次，已停止');
  }
  // Retry observations only. Every new sample must still belong to this battle.
  let awaitingFight=false,battleSince,lastNotice;
+ async function controls(s){
+  // The portrait, retreat prompt and reward can use different UI versions.
+  // Bind to the native panel only for this step, never a later fight.
+  if(panel?.probe){
+   if(!matches(s,panel.view==='confirm'))return {view:'unknown'};
+   const state=await panel.probe(false);
+   check();
+   // The map counter can update behind the open reward. Confirm that the
+   // native dialog went away before accepting the next map observation.
+   if(panel.closing){
+    if(state==='native:reward:')return {view:'unknown',reason:'reward-open'};
+    if(state==='portrait-dialog')return {view:'unknown',reason:'reward-dialog'};
+    if(typeof state==='string' && state.startsWith('reward-'))return {view:'unknown',reason:state};
+    // Missing legacy HUD fields occur after the native box scan. A broken
+    // bridge or a conflicting native count is not evidence of dismissal.
+    if(!['missing','no-count','no-timer',panel.remaining===0?'map0':'native:map1:'].includes(state))
+     return {view:'unknown',reason:'reward-unverified'};
+    return frame();
+   }
+   if(state==='native:'+panel.view+':'){
+    panel.pinned=true;
+    return {view:panel.view,native:true};
+   }
+   if(typeof state==='string' && state.startsWith(panel.view+'-')){
+    panel.pinned=true;
+    return {view:'unknown',reason:state};
+   }
+   // A disappearing native prompt must never redirect us to a different button.
+   if(panel.pinned)return {view:'unknown',reason:'no-'+panel.view};
+  }
+  return frame();
+ }
  async function settleLayout(){
   if(revision===layoutRevision())return;
   notify('窗口尺寸已变化，正在重新定位活动控件');
@@ -57,7 +91,7 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
    if(s.contextId!==initial.contextId||s.scene!==initial.scene)throw Error('活动地图已变化，已停止');
    if(s.fighting&&type!==undefined&&type!==s.type)throw Error('战斗类型已变化，已停止');
    if(required&&!matches(s,required==='fight'||required==='confirm'))throw Error('战斗状态变化，未点击');
-   target=await frame();
+   target=await controls(s);
    check();
    if(revision!==layoutRevision())continue;
    const view=target?.view||'unknown';
@@ -66,7 +100,7 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
     if(fighting)battleSince=battleSince??now();
     else battleSince=undefined;
     const message=fighting?(view==='fight'?'已进入战斗，已定位撤退按钮':
-     '已进入战斗，'+(controlReasons.get(target?.reason)||'等待撤退按钮加载')):
+     controlReasons.get(target?.reason)||'已进入战斗，等待撤退按钮加载'):
      (s.battling||s.fighting||view==='fight'?'战斗状态正在同步':'');
     if(message && message!==lastNotice)notify(message);
     lastNotice=message;
@@ -116,19 +150,29 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
   for(let i=0;i<2;i++){
    if(await observe(view)!==view)throw Error('画面已变化，未点击');
    if(sampled!==revision)return relocate();
-   if(['x','y','width','height','direct','flash'].some(k=>target[k]!==previous[k]))throw Error('活动控件位置已变化，未点击');
+   if(['x','y','width','height','direct','flash','native'].some(k=>target[k]!==previous[k]))throw Error('活动控件位置已变化，未点击');
   }
   // frame() crosses the Flash boundary. The fight can finish during its last sample.
   const current=await read();
   const battle=view==='fight'||view==='confirm';
   if(!matches(current,battle)||(battle&&current.type!==type))throw Error('战斗状态变化，未点击');
   if(sampled!==layoutRevision())return relocate();
+  if(target.native){
+   if(!beast || !panel?.pinned || panel.view!==view || !panel.probe)
+    throw Error('通灵兽弹窗已变化，未操作');
+   check();
+   const sent=await panel.probe(true);
+   if(sent!=='sent')throw Error(controlReasons.get(sent)||
+    (view==='reward'?'通灵兽奖励弹窗关闭结果不明，请手动核对':'通灵兽撤退确认结果不明，请手动核对'));
+   return;
+  }
   if(target.flash){
    const allowed=beast?/^(map[12]|fight|confirm|reward)$/:/^(fight|confirm|fox(On|Off)[12])$/;
    if(!allowed.test(view)||!pressControl||!['click','mouseDown'].includes(target.flash))throw Error('Flash 控件无效，未操作');
    check();
-   if(await pressControl(view,target.flash)!=='sent')throw Error('未确认 Flash 控件操作，已停止');
-   if(view==='confirm')notify('已向撤退确认按钮发送点击，等待游戏返回');
+   const sent=await pressControl(view,target.flash);
+   if(sent!=='sent')throw Error(controlReasons.get(sent)||'未确认 Flash 控件操作，已停止');
+   if(!beast && view==='confirm')notify('已向撤退确认按钮发送点击，等待游戏返回');
    return;
   }
   if(flashOnly)throw Error('未识别九尾 Flash 控件，未点击');
@@ -146,6 +190,19 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
   }
   click(x,y,width,height);
  }
+ async function handlePanel(view,probe,timeout,remaining){
+  panel=beast?{view,probe,pinned:false,remaining}:null;
+  try{
+   await waitFor([view],timeout);
+   await press(view);
+   if(view==='reward'){
+    notify('已请求关闭通灵兽奖励弹窗，核对剩余攻击次数');
+    if(panel.pinned)panel.closing=true;
+    else panel=null;
+    await waitFor(['map'+remaining],9000);
+   }
+  }finally{panel=null;}
+ }
  async function retreat(){
   awaitingFight=true;
   await waitFor(['fight'],45000,3000);
@@ -154,8 +211,8 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
   lastNotice=undefined;
   notify('已检测到持续战斗 3 秒，正在核对撤退提示');
   await press('fight');
-  await waitFor(['confirm'],5500);
-  await press('confirm');
+  if(beast)notify('已点击撤退，等待确认框');
+  await handlePanel('confirm',beastConfirm,5500);
  }
  if(!beast){
   // The game keeps auto-battle enabled after retreat. Restore only a switch
@@ -236,10 +293,9 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
   await press('map'+left);
   notify('已点击通灵兽头像，等待开战');
   await retreat();
-  await waitFor(['reward'],16000);
-  await press('reward');
+  notify('已发送撤退确认，等待通灵兽奖励弹窗');
+  await handlePanel('reward',beastReward,16000,left-1);
   left--;
-  await waitFor(['map'+left],9000);
  }
  return '已确认通灵兽奖励，剩余攻击次数为 0';
 }
