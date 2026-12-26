@@ -1297,6 +1297,21 @@ function start({ app, paths, settings, resource }) {
       mapPlayersToggle = work;
       return work;
     });
+    handle('escort-watch', async (event, id, options) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!games.has(win) || win.webContents !== event.sender || !Number.isInteger(id)) return { state:'changed' };
+      const guest = [...(guests.get(win) || [])].find(item => !item.isDestroyed() && item.id === id);
+      const controller = guest && visibilityControllers.get(guest);
+      const binding = controller && activities.bindings.get(controller);
+      if (!binding?.priority?.foreground) return { state:'changed' };
+      const current = () => games.has(win) && !win.isDestroyed() && win.isVisible() && !win.isMinimized() &&
+        win.isFocused() && selectedGuests.get(win) === id && activities.bindings.get(controller) === binding &&
+        binding.priority.foreground();
+      const watch = require('./escort-watch');
+      const result = await watch.read(controller, current, options);
+      log(watch.diagnostic(result));
+      return result;
+    });
     handle('shop-purchase', async (event, action, id, plan) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       if (!games.has(win) || !['locate', 'load', 'save', 'start', 'state', 'resume', 'cancel'].includes(action)) throw Error('不支持的杂货屋操作');

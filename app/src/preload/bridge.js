@@ -30,6 +30,7 @@ receive.add('carnival-reminder');
 receive.add('activity-round-status');
 invoke.add('daily-queue');
 invoke.add('meow-quiz');
+invoke.add('escort-watch');
 invoke.add('shop-purchase');
 invoke.add('map-players');
 invoke.add('batch-card');

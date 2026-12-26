@@ -43,6 +43,8 @@ app/src/main/cdn-preview.js
 app/src/main/daily-copy.js
 app/src/main/diagnostics.js
 app/src/main/error-report.js
+app/src/main/escort-watch.js
+app/src/main/escortwatch-adapter.json
 app/src/main/flash-assets.js
 app/src/main/game-page-settings.js
 app/src/main/guest-listeners.js
@@ -68,6 +70,7 @@ app/src/main/timed-escort.js
 app/src/main/wine-compat.js
 app/src/preload/import-runtime.js
 app/src/renderer/crash-recovery.js
+app/src/renderer/escort-watch-panel.js
 app/src/renderer/import-runtime.css
 app/src/renderer/import-runtime.html
 app/src/renderer/import-runtime.js
@@ -84,6 +87,7 @@ scripts/activity-flow.js
 scripts/activity/CarnivalOddsTest.hx
 scripts/activity/EasyBoss.hx
 scripts/activity/EasyCarnivalOdds.hx
+scripts/activity/EasyEscortWatch.hx
 scripts/activity/EasyJigsaw.hx
 scripts/activity/JigsawTest.hx
 scripts/activity/build.py
@@ -136,6 +140,7 @@ tests/daily-queue.test.js
 tests/diagnostics.test.js
 tests/easyplusplus-layout.test.js
 tests/error-report.test.js
+tests/escort-watch.test.js
 tests/fox-activity.test.js
 tests/fox-toast.test.js
 tests/guest-listeners.test.js
