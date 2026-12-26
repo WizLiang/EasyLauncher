@@ -280,6 +280,119 @@ test('returning to a role waits for its unfinished write and never counts a chan
   assert.deepEqual(writes, [[100, 130], [130, 160]]);
 });
 
+function currencyTabs(t, beforeWrite = async () => {}) {
+  const root = temporaryRoot();
+  const log = createCurrencyGainLog(root);
+  const reader = createCurrencyLogReader(root);
+  const time = Date.parse('2026-12-24T12:00:00+08:00');
+  let active = null;
+  const monitor = foregroundCurrency(() => active);
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  function tab(id, zone = '2') {
+    let poll, money;
+    const stop = monitor.bind({
+      guest: { id }, roleKey: '1:' + zone, now: () => time,
+      eligible: () => active === id,
+      schedule: fn => { poll = fn; },
+      controller: {
+        readyContexts: new Set([1]), combatPowerKey: () => '1-' + zone + '区',
+        api: { sendCommand: async () => ({ result: { value: { money, dianquan: 80 } } }) }
+      },
+      async onChange(key, change) {
+        await beforeWrite(id, change);
+        return log.record(key, change);
+      }
+    });
+    t.after(stop);
+    return {
+      stop,
+      sample(value) {
+        active = id;
+        monitor.sync();
+        money = value;
+        return poll();
+      }
+    };
+  }
+
+  return {
+    tab,
+    disable() { active = null; monitor.sync(true); },
+    day: (zone = '2') => reader.readDay('1', zone, currentDayKey(new Date(time)))
+  };
+}
+
+test('two tabs for the same verified role record one change, independently of other zones', async t => {
+  const { tab, day } = currencyTabs(t);
+  const a = tab(1), b = tab(2), other = tab(3, '3');
+  await a.sample(100);
+  await b.sample(100);
+  await other.sample(900);
+  await a.sample(130);
+  await b.sample(130);
+  await other.sample(870);
+  const changes = await day();
+  assert.deepEqual(changes.records.map(record => record.delta), [30]);
+  assert.equal(changes.summary.money.net, 30);
+  assert.equal((await day('3')).summary.money.net, -30);
+});
+
+function tabsWithDelayedWrite(t) {
+  let release, started;
+  const writing = new Promise(resolve => { started = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const tabs = currencyTabs(t, async id => {
+    if (id === 1) { started(); await gate; }
+  });
+  return { ...tabs, writing, release };
+}
+
+test('a second tab waits for an unfinished write even after the source tab closes', async t => {
+  const { tab, day, writing, release } = tabsWithDelayedWrite(t);
+  const a = tab(1), b = tab(2);
+  await a.sample(100);
+  await b.sample(100);
+  const first = a.sample(130);
+  await writing;
+  a.stop();
+  const second = b.sample(160);
+  release();
+  await Promise.all([first, second]);
+  assert.deepEqual((await day()).records.map(r => [r.oldValue, r.newValue]), [[100, 130], [130, 160]]);
+});
+
+test('opt-out resets shared balances and closing the last tab drops the role baseline', async t => {
+  const { tab, disable, day } = currencyTabs(t);
+  const a = tab(1), b = tab(2);
+  await a.sample(100);
+  await b.sample(100);
+  disable();
+  await a.sample(700);
+  await b.sample(740);
+  await a.sample(780);
+  b.stop();
+  a.stop();
+  const fresh = tab(3);
+  await fresh.sample(900);
+  await fresh.sample(880);
+  assert.deepEqual((await day()).records.map(r => r.delta), [40, 40, -20]);
+});
+
+test('a write that finishes after opt-out cannot restore a previous role balance', async t => {
+  const { tab, day, disable, writing, release } = tabsWithDelayedWrite(t);
+  const a = tab(1), b = tab(2);
+  await a.sample(100);
+  const first = a.sample(130);
+  await writing;
+  disable();
+  const resumed = b.sample(500);
+  release();
+  await Promise.all([first, resumed]);
+  await b.sample(507);
+  assert.deepEqual((await day()).records.map(r => r.delta), [30, 7]);
+});
+
 test('currency IPC, preload, toolbar and Flash bridge are wired into the game window', () => {
   const read = relative => fs.readFileSync(path.join(__dirname, '..', relative), 'utf8');
   const application = read('app/src/main/application.js');
@@ -291,7 +404,7 @@ test('currency IPC, preload, toolbar and Flash bridge are wired into the game wi
   const abc = Buffer.from(bridge.abc, 'base64');
 
   assert.match(application, /handle\('currency-log'/);
-  assert.match(application, /currency\.bind\(/);
+  assert.match(application, /currency\.bind\(\{\s*guest, controller, roleKey: qq \+ ':' \+ zoneId/);
   assert.match(application, /selectedGuests\.set\(win,guest\.id\)[^}]+currency\.sync\(\)/);
   assert.match(application, /recordCurrencyChanges/);
   assert.match(preload, /invoke\.add\('currency-log'\)/);

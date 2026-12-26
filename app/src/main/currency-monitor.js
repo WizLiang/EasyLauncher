@@ -133,18 +133,29 @@ function foregroundCurrency(activeId, start = startCurrencyMonitor) {
   let stop;
 
   function sync(reset = false) {
-    // Keep a baseline across blur/tab changes, never across opt-out or rebind.
-    if (reset) for (const role of roles.values()) role.session = { baselines: new Map() };
     const next = roles.get(activeId());
-    if (next === current) return;
+    if (!reset && next === current) return;
     if (stop) stop();
+    if (reset) {
+      // Replace the map instead of clearing it. A pending write can still finish
+      // against its old map, but cannot repopulate balances after opt-out.
+      for (const { session } of roles.values()) {
+        session.baselines = new Map();
+        delete session.lastRefresh;
+      }
+    }
     current = next;
     stop = next ? start(next) : null;
   }
 
   function bind(options) {
     const id = options.guest.id;
-    const binding = { ...options, session: { baselines: new Map() } };
+    // Only live bindings of the same confirmed character share balances and
+    // pending writes. The last unbind releases the session without a global cache.
+    const peer = options.roleKey && [...roles.values()].find(
+      role => role.guest.id !== id && role.roleKey === options.roleKey
+    );
+    const binding = { ...options, session: peer?.session || { baselines: new Map() } };
     roles.set(id, binding);
     sync();
     return () => {

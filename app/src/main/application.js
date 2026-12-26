@@ -627,7 +627,7 @@ function start({ app, paths, settings, resource }) {
             });
             stopCurrency?.();
             stopCurrency = currency.bind({
-              guest, controller,
+              guest, controller, roleKey: qq + ':' + zoneId,
               eligible: () => roleActive && !loginContext.revoked && !loginContext.unverified.size &&
                 loginContext.qq === qq && loginContext.zone === zoneId && settings.get('recordCurrencyChanges') &&
                 !guest.isDestroyed() && !win.isDestroyed() && activeGuest() === guest.id &&
