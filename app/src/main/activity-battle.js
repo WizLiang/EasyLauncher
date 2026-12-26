@@ -24,7 +24,7 @@ for(const [mode,label] of [['named','名称'],['layout','布局']]){
  }
 }
 
-async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,frame,check,click,pressControl,notify,sleep,now,untilStart=()=>0,layoutRevision=()=>0}){
+async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,frame,check,click,pressControl,beastConfirm,notify,sleep,now,untilStart=()=>0,layoutRevision=()=>0}){
  if(!['beast','fox'].includes(kind))throw Error('活动无效');
  let revision=layoutRevision();
  const initial=await read();
@@ -38,6 +38,26 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
  }
  // Retry observations only. Every new sample must still belong to this battle.
  let awaitingFight=false,battleSince,lastNotice;
+ let awaitingConfirm=false,nativeConfirm=false;
+ async function controls(){
+  // The portrait can require the legacy map adapter even when BattleView
+  // exposes its own exitAskPanel.yes. Only probe after our retreat request.
+  if(beast && awaitingConfirm && beastConfirm){
+   const state=await beastConfirm(false);
+   check();
+   if(state==='native:confirm:'){
+    nativeConfirm=true;
+    return {view:'confirm',native:true};
+   }
+   if(state==='confirm-dialog'||state==='confirm-covered'){
+    nativeConfirm=true;
+    return {view:'unknown',reason:state};
+   }
+   // A disappearing native prompt must never redirect us to a different button.
+   if(nativeConfirm)return {view:'unknown',reason:'no-confirm'};
+  }
+  return frame();
+ }
  async function settleLayout(){
   if(revision===layoutRevision())return;
   notify('窗口尺寸已变化，正在重新定位活动控件');
@@ -59,7 +79,7 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
    if(s.contextId!==initial.contextId||s.scene!==initial.scene)throw Error('活动地图已变化，已停止');
    if(s.fighting&&type!==undefined&&type!==s.type)throw Error('战斗类型已变化，已停止');
    if(required&&!matches(s,required==='fight'||required==='confirm'))throw Error('战斗状态变化，未点击');
-   target=await frame();
+   target=await controls();
    check();
    if(revision!==layoutRevision())continue;
    const view=target?.view||'unknown';
@@ -118,13 +138,21 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
   for(let i=0;i<2;i++){
    if(await observe(view)!==view)throw Error('画面已变化，未点击');
    if(sampled!==revision)return relocate();
-   if(['x','y','width','height','direct','flash'].some(k=>target[k]!==previous[k]))throw Error('活动控件位置已变化，未点击');
+   if(['x','y','width','height','direct','flash','native'].some(k=>target[k]!==previous[k]))throw Error('活动控件位置已变化，未点击');
   }
   // frame() crosses the Flash boundary. The fight can finish during its last sample.
   const current=await read();
   const battle=view==='fight'||view==='confirm';
   if(!matches(current,battle)||(battle&&current.type!==type))throw Error('战斗状态变化，未点击');
   if(sampled!==layoutRevision())return relocate();
+  if(target.native){
+   if(!beast || view!=='confirm' || !awaitingConfirm || !nativeConfirm || !beastConfirm)
+    throw Error('未确认通灵兽撤退提示，未操作');
+   check();
+   if(await beastConfirm(true)!=='sent')throw Error('通灵兽撤退确认结果不明，请手动核对');
+   notify('已向通灵兽撤退确认按钮发送点击，等待游戏返回');
+   return;
+  }
   if(target.flash){
    const allowed=beast?/^(map[12]|fight|confirm|reward)$/:/^(fight|confirm|fox(On|Off)[12])$/;
    if(!allowed.test(view)||!pressControl||!['click','mouseDown'].includes(target.flash))throw Error('Flash 控件无效，未操作');
@@ -156,9 +184,13 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
   lastNotice=undefined;
   notify('已检测到持续战斗 3 秒，正在核对撤退提示');
   await press('fight');
+  awaitingConfirm=beast;
+  nativeConfirm=false;
   if(beast)notify('已点击撤退，等待确认框');
-  await waitFor(['confirm'],5500);
-  await press('confirm');
+  try{
+   await waitFor(['confirm'],5500);
+   await press('confirm');
+  }finally{awaitingConfirm=false;nativeConfirm=false;}
  }
  if(!beast){
   // The game keeps auto-battle enabled after retreat. Restore only a switch

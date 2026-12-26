@@ -124,6 +124,53 @@ test('battle time starts before the retreat button loads, and Flash dispatch is 
  assert.deepEqual(events,['fight']);
  assert.equal(f.clicks.length,1);
 });
+test('a fallback map uses only BattleView to confirm each retreat, even with a visual layer',async()=>{
+ const sent=[];
+ const f=simulation({modify:({view})=>{
+  assert.notEqual(view,'confirm','no fallback hit testing while the dedicated prompt is live');
+  return {view,flash:'click'};
+ }});
+ const answer=await f.run({click:assert.fail,pressControl:async view=>{
+  sent.push(view);f.advance();return 'sent';
+ },beastConfirm:async press=>{
+  assert.equal(sent[sent.length-1],'fight');
+  if(!press)return 'native:confirm:';
+  sent.push('native');f.advance();return 'sent';
+ }});
+ assert.match(answer,/剩余攻击次数为 0/);
+ assert.deepEqual(sent,['map2','fight','native','reward','map1','fight','native','reward']);
+});
+test('losing a dedicated prompt, a real dialog or an unknown result cannot redirect a confirm click',async()=>{
+ for(const fault of ['lost','lost-blocked','confirm-dialog','confirm-covered','ambiguous']){
+  let probes=0,presses=0;
+  const sent=[];
+  const f=simulation({left:1,modify:({view})=>{
+   assert.notEqual(view,'confirm');
+   return {view,flash:'click'};
+  }});
+  await assert.rejects(f.run({click:assert.fail,pressControl:async view=>{
+   sent.push(view);f.advance();return 'sent';
+  },beastConfirm:async press=>{
+   if(press){presses++;return 'unknown';}
+   if(fault==='lost')return ++probes===1?'native:confirm:':'unknown';
+   if(fault==='lost-blocked')return ++probes===1?'confirm-dialog':'unknown';
+   if(fault==='ambiguous')return 'native:confirm:';
+   return fault;
+  }}),/确认/);
+  assert.deepEqual(sent,['map1','fight']);
+  assert.equal(presses,fault==='ambiguous'?1:0);
+ }
+});
+test('older bridges may use a unique prompt, and the beast probe is never run for fox',async()=>{
+ for(const kind of ['beast','fox']){
+  const f=simulation({kind,left:1,modify:({view})=>({view,flash:'click'})});
+  const sent=[];
+  await f.run({click:assert.fail,beastConfirm:async press=>{
+   assert.equal(kind,'beast');assert.equal(press,false);return 'unknown';
+  },pressControl:async view=>{sent.push(view);f.advance();return 'sent';}});
+  assert.deepEqual(sent,kind==='beast'?['map1','fight','confirm','reward']:['fight','confirm']);
+ }
+});
 test('a blocked beast confirmation stops after a single retreat, without replaying it',async()=>{
  for(const [reason,expected] of [['confirm-covered',/撤退确认按钮被遮挡/],['confirm-dialog',/撤退确认框上有其他弹窗/]]){
   const f=simulation({left:1,modify:p=>p.view==='confirm'?{view:'unknown',reason}:{view:p.view,flash:'click'}});

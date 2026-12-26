@@ -716,6 +716,20 @@ import flash.system.ApplicationDomain;
    return true;
   }catch(_:Dynamic){return false;}
  }
+ // Only the active battle HUD's own yes button. Decorative effects
+ // are not blockers, but never click through a separate game dialog.
+ static function beastPrompt(ui:Dynamic,area:Dynamic,ask:Dynamic,button:Dynamic,boxes:Dynamic):String {
+  if(button==null || !ui.contains(area) || !area.contains(ask) || !ask.contains(button) ||
+     !available(button))return "confirm-covered";
+  if(boxes==null)return "confirm-dialog";
+  var k=0;
+  while(untyped __has_next__(boxes,k)){
+   var other:Dynamic=untyped __foreach__(boxes,k);
+   if(other!=null && other!=ask && other.isShow && other.stage!=null && other.visible)
+    return "confirm-dialog";
+  }
+  return "";
+ }
  static function beastControl(app:Dynamic,id:Int,request:String,fox:Bool=false):String {
   var game="com.tencent.morefun.naruto.plugin.";
   var scene=game+"guildBeast.view.scene::";
@@ -749,14 +763,24 @@ import flash.system.ApplicationDomain;
     button=ui.bossUI.head;
    }
   }else{
-   var data=battleComponent(app,"data.BattleData");
-   if(data==null || data.singleton==null)return "loading";
    var fight=childOf(layerOf("FIGHT_UI"),game+"battle.view::BattleView");
    var ui=childOf(fight,"ui.battle::BattleViewUI");
    if(ui==null || ui.giveUpArea==null)return "no-retreat";
    var area=ui.giveUpArea;
+   // The battle model can be loading while the beast confirmation is
+   // already displayed. The retreat request itself still requires it.
+   var data:Dynamic=null;
+   if(fox || !area.exitAskPanel.visible){
+    data=battleComponent(app,"data.BattleData");
+    if(data==null || data.singleton==null)return "loading";
+   }
    if(area.exitAskPanel.visible){
     view="confirm";button=area.exitAskPanel.yes;
+    if(!fox){
+     var manager=lookup(game+"ui.box.BoxManager");
+     var blocked=beastPrompt(ui,area,area.exitAskPanel,button,manager==null?null:manager.showingList);
+     if(blocked!="")return blocked;
+    }
    }else{
     if(data.singleton.fightState!=data.FIGHT_STATE_FIGHTING)return "loading";
     view="fight";
