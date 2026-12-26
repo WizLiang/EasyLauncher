@@ -728,6 +728,41 @@ import flash.system.ApplicationDomain;
    return true;
   }catch(_:Dynamic){return false;}
  }
+ // Distinguish an independent button from passive artwork. This only
+ // vetoes conflicting controls: the event always goes to the native yes.
+ static function confirmConflict(stage:flash.display.Stage,button:DisplayObject):String {
+  var box=button.getBounds(stage);
+  if(!(box.width>0 && box.height>0))return "confirm-disabled";
+  var point=new flash.geom.Point(box.x+box.width/2,box.y+box.height/2);
+  var hits=stage.getObjectsUnderPoint(point);
+  while(hits.length>0){
+   var leaf:DisplayObject=hits.pop();
+   var receiver:flash.display.InteractiveObject=null;
+   var cursor:DisplayObject=leaf;
+   var hidden=false;
+   while(cursor!=null && cursor!=stage){
+    if(!cursor.visible || cursor.alpha<=0){hidden=true;break;}
+    var group:DisplayObjectContainer=untyped __as__(cursor,DisplayObjectContainer);
+    if(receiver==null || (group!=null && !group.mouseChildren))
+     receiver=untyped __as__(cursor,flash.display.InteractiveObject);
+    cursor=cursor.parent;
+   }
+   if(hidden || receiver==null || !receiver.mouseEnabled)continue;
+   cursor=receiver;
+   while(cursor!=null && cursor!=stage){
+    if(cursor==button)return "";
+    var ancestor:DisplayObjectContainer=untyped __as__(cursor,DisplayObjectContainer);
+    if(ancestor!=null && ancestor.contains(button))break;
+    if(cursor.hasEventListener("click") || cursor.hasEventListener("mouseDown")){
+     var parent:DisplayObjectContainer=untyped __as__(button,DisplayObjectContainer);
+     return parent!=null && parent.contains(cursor) ? "confirm-child" : "confirm-covered";
+    }
+    cursor=cursor.parent;
+   }
+   // A passive sibling must not hide an interactive layer beneath it.
+  }
+  return "";
+ }
  // Only the active battle HUD's own yes button. Decorative effects
  // are not blockers, but never click through a separate game dialog.
  static function beastPrompt(ui:Dynamic,area:Dynamic,ask:Dynamic,button:Dynamic,boxes:Dynamic):String {
@@ -740,7 +775,7 @@ import flash.system.ApplicationDomain;
    if(other!=null && other!=ask && other.isShow && other.stage!=null && other.visible)
     return "confirm-dialog";
   }
-  return "";
+  return confirmConflict(button.stage,button);
  }
  static function beastControl(app:Dynamic,id:Int,request:String,fox:Bool=false):String {
   var game="com.tencent.morefun.naruto.plugin.";

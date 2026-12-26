@@ -6,7 +6,8 @@ import tempfile
 import subprocess
 import re
 s=Path(__file__).resolve().parents[1].joinpath('scripts/activity/EasyBoss.hx').read_text(encoding='utf-8')
-s=s[s.index(' static function controls'):s.index(' static function run')]
+s=(s[s.index(' static function controls'):s.index(' static function run')]+
+   s[s.index(' static function confirmConflict'):s.index(' static function beastPrompt')])
 s=re.sub(r'untyped __global__\["flash.utils.getQualifiedClassName"\]\((\w+)\)',r'\1.cls',s)
 s=re.sub(r'untyped __as__\((\w+),[\w.]+\)',r'\1',s)
 s=s.replace('untyped __in__(key,button)','Reflect.hasField(button,key)').replace('untyped button[key]','Reflect.field(button,key)').replace('untyped __typeof__(value)!="boolean"','!Std.isOfType(value,Bool)')
@@ -159,8 +160,14 @@ class Smoke {
   verify("covered",true,false);
   if(controls(stage,true,true,"controls")!="confirm-covered")throw "unrelated overlay";
   if(stage.top.clicks!=0 || stage.overlay.clicks!=0 || stage.top.downs!=0 || stage.overlay.downs!=0)throw "probe dispatched input";
+  if(confirmConflict(stage,stage.top)!="")throw "passive art above native button";
+  stage.overlay.name="differentButton";
+  if(confirmConflict(stage,stage.top)!="confirm-covered")throw "independent button over native centre";
+  stage.overlay.mouseEnabled=false;
+  if(confirmConflict(stage,stage.top)!="")throw "pass-through artwork";
   stage.overlay=prompt.add(new Item("otherButton")).add(new Item());
   if(controls(stage,true,true,"controls")!="confirm-covered")throw "clickable ancestor";
+  if(confirmConflict(stage,stage.top)!="confirm-covered")throw "native clickable ancestor";
   stage.overlay=prompt.add(new Item());
   prompt.cls="ui::RetreatDialog";
   if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "missing dedicated confirmation";
@@ -170,6 +177,7 @@ class Smoke {
   if(controls(stage,true,true,"press-confirm-click")=="sent" || stage.top.clicks!=1)throw "covered confirmation";
   stage.edgeOnly=true;
   if(controls(stage,true,true,"controls")!="flash-click-confirm")throw "clear centre";
+  if(confirmConflict(stage,stage.top)!="")throw "native edge";
   if(controls(stage,true,false,"press-confirm-click")=="sent")throw "not a map action";
   if(controls(stage,false,true,"press-confirm-click")=="sent")throw "not a fox fallback";
   if(controls(stage,true,true,"press-confirm-click")!="sent" || stage.top.clicks!=2 || stage.overlay.clicks!=0)throw "wrong confirmation";
@@ -180,6 +188,7 @@ class Smoke {
   stage.centerOnly=true;
   if(controls(stage,true,true,"press-confirm-click")!="confirm-covered" || stage.top.clicks!=2)throw "centre covered before send";
   stage.overlay=stage.top.add(new Item("otherButton"));
+  if(confirmConflict(stage,stage.top)!="confirm-child")throw "nested native action";
   if(controls(stage,true,true,"press-confirm-click")!="confirm-child" || stage.top.clicks!=2 ||
      stage.overlay.clicks!=0 || stage.overlay.downs!=0)throw "nested action";
   stage.overlay.name="";
