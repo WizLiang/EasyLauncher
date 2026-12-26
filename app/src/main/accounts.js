@@ -460,9 +460,11 @@ class Accounts {
     if ((isRememberedPartition(partition) || legacy) &&
         !this.items.some(a => a !== old && (a.browserPartition === partition || a.heldPartition === partition))) {
       if (old?.browserPartition && old.browserPartition !== partition) pending = [...pending, old.browserPartition];
+      // Commit the new binding without reactivating a snapshot from before
+      // verification. Only the confirmed browser can supply a replacement.
+      if (old?.browserPartition !== partition) delete card.sessionTicket;
       if (old?.browserPartition !== partition && old?.heldPartition !== partition) {
         delete card.loginRoute;
-        delete card.sessionTicket;
         delete card.originalRevision;
       }
       if (legacy) card.legacyLogin = 'verified';
@@ -485,17 +487,10 @@ class Accounts {
     zone = String(zone || '');
     if (!qq || !/^\d{1,8}$/.test(zone) || !isRememberedPartition(partition)) return false;
     const card = this.findZone(qq, zone);
-    if (!card || (card.browserPartition !== partition && !(ticket === null && card.heldPartition === partition))) return false;
-    const next = { ...card };
-    if (ticket === null) {
-      if (!next.sessionTicket) return false;
-      delete next.sessionTicket;
-    } else {
-      const verified = validSessionTicket(ticket, qq);
-      if (!verified) return false;
-      if (JSON.stringify(next.sessionTicket) === JSON.stringify(verified)) return false;
-      next.sessionTicket = verified;
-    }
+    if (!card || card.browserPartition !== partition) return false;
+    const verified = validSessionTicket(ticket, qq);
+    if (!verified || JSON.stringify(card.sessionTicket) === JSON.stringify(verified)) return false;
+    const next = { ...card, sessionTicket: verified };
     this.commit(this.items.map(a => a === card ? next : a));
     return true;
   }

@@ -162,27 +162,73 @@ test('a pending official return shows re-entry only for the previous role withou
 
 function promptFixture() {
   const source = fs.readFileSync(require.resolve('../app/src/renderer/game'), 'utf8');
-  const start = source.indexOf('const reentryBar =');
+  const start = source.indexOf('const roleLoadBar =');
   const end = source.indexOf('function renderRecovery()', start);
   const old = {id:'source', guest:4, _pendingConfirmation:true, _lastConfirmed:cards[0]};
   const other = {id:'other', guest:6, _authenticated:true, _identity:cards[1]};
   const tabs = [old,other], removed = [], requests = [], handlers = {}, label = {};
   const bar = {hidden:true,querySelector:()=>label}, now = {}, later = {};
   const safety = {hidden:true}, dismiss = {};
-  const elements = {'reentry-bar':bar,'reentry-now':now,'reentry-later':later,
+  const roleLoad = {hidden:true,querySelector:()=>label}, recover = {}, wait = {};
+  const navigation=[], reminders=[], network={onLine:true};
+  const elements = {'role-load-bar':roleLoad,'role-load-open':recover,'role-load-wait':wait,'reentry-bar':bar,'reentry-now':now,'reentry-later':later,
     'login-safety-bar':safety,'login-safety-close':dismiss};
   let active = old;
   const render = vm.runInNewContext(source.slice(start,end)+'\nrenderLoginBars;', {
-    document:{getElementById:id=>elements[id]}, ipcRenderer:{on:(id,fn)=>{handlers[id]=fn;}},
+    document:{getElementById:id=>elements[id]}, ipcRenderer:{on:(id,fn)=>{handlers[id]=fn;},invoke:async(...args)=>{navigation.push(args);}},
+    navigator:network,showReminder:(...args)=>reminders.push(args),
     window:context.window,openSidebar:null,watchGameLoad:()=>{},tabs, accounts:cards, activeTab:()=>active, guestIdFor:t=>t?.guest,
     syncGuestResize:()=>{}, setSidebar:()=>{}, accountTabName:()=> 'role',
     switchTab:id=>{active=tabs.find(t=>t.id===id);},removeTab:id=>removed.push(id),
     addTab:(name,account,mode)=>{requests.push([account.id,mode.reentryGuest]);const tab={id:'new',guest:5};tabs.push(tab);return tab;}
   });
   return {bar,label,now,later,safety,dismiss,old,other,tabs,removed,requests,
+    roleLoad,recover,wait,navigation,reminders,network,notice:handlers['role-load-notice'],
     select:tab=>{active=tab;render();},offer:()=>handlers['reentry-offer'](null,4,cards[0].id),
     finish:(id=5)=>handlers['reentry-complete'](null,4,id)};
 }
+
+test('a slow direct tab keeps its original guest and offers an explicit official route, never an automatic redirect',async()=>{
+  const f=promptFixture();
+  f.old._webview={};
+  f.old._officialEntry='https://huoying.qq.com/';
+  f.select(f.other);
+  f.notice(null,4,'loadSlow',{serial:4,resourceError:false});
+  assert.equal(f.roleLoad.hidden,true);
+  f.select(f.old);
+  assert.equal(f.roleLoad.hidden,false);
+  assert.match(f.label.textContent,/角色还没加载/);
+  f.wait.onclick();
+  assert.equal(f.roleLoad.hidden,true);
+  f.notice(null,4,'loadTimeout',{serial:4,resourceError:true});
+  assert.match(f.label.textContent,/资源加载出错/);
+  assert.deepEqual(f.navigation,[]);
+  f.network.onLine=false;
+  await f.recover.onclick();
+  assert.equal(f.roleLoad.hidden,false);
+  assert.deepEqual(f.navigation,[]);
+  assert.match(f.reminders[0][1],/网络已断开/);
+  f.network.onLine=true;
+  await Promise.all([f.recover.onclick(),f.recover.onclick()]);
+  assert.deepEqual(f.navigation,[['open-official-login',4,f.old._officialEntry,undefined,4]]);
+  assert.equal(f.roleLoad.hidden,true);
+  assert.deepEqual(f.requests,[]);
+});
+
+test('a late player, logout or switch cannot send a stale recovery into the active tab',async()=>{
+  for (const event of ['player','switch','revoked','error']){
+    const f=promptFixture();
+    f.old._webview={};
+    f.old._officialEntry='https://huoying.qq.com/';
+    f.notice(null,4,'loadSlow',{serial:1,resourceError:false});
+    if(event==='player')f.notice(null,4,'player');
+    if(event==='switch')f.select(f.other);
+    if(event==='revoked')f.old._revoked=true;
+    if(event==='error')f.old._loadError='failed';
+    await f.recover.onclick();
+    assert.deepEqual(f.navigation,[]);
+  }
+});
 
 test('the banner follows the active role and stays dismissed when switching tabs', () => {
   const f = promptFixture();

@@ -1,5 +1,5 @@
 'use strict';
-window.createCrashRecovery=function({clock=window,reload,render,valid,canAuto=()=>true}){
+window.createCrashRecovery=function({clock=window,reload,render,valid,canAuto=()=>true,online=()=>true,warnOffline=()=>{}}){
   let timer=null,attempts=[],until=0,state=null,disposed=false;
   function show(next){
     state=next;
@@ -11,7 +11,16 @@ window.createCrashRecovery=function({clock=window,reload,render,valid,canAuto=()
   }
   function refresh(manual=true){
     if(disposed || !valid())return;
+    if(!online()){
+      const text='当前网络已断开，未刷新。请在联网后重试。';
+      if(state){
+        clock.clearTimeout(timer);timer=null;
+        show({text});
+      }else warnOffline(text);
+      return;
+    }
     if(manual)until=clock.Date.now()+4000;
+    else attempts.push(clock.Date.now());
     cancel();
     try{reload(manual);}
     catch{show({text:'页面无法重载，请关闭此标签后重新打开。'});}
@@ -36,7 +45,6 @@ window.createCrashRecovery=function({clock=window,reload,render,valid,canAuto=()
       let alive=false;
       try{alive=canAuto();}catch{ /* detached renderer */ }
       if(!alive){show({text:'页面状态异常，请手动重新加载。'});return;}
-      attempts.push(clock.Date.now());
       refresh(false);
     },3000);
     show({text:'Flash 已退出，3 秒后尝试重载。',scheduled:true});
