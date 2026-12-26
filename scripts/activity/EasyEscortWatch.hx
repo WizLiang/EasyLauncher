@@ -73,11 +73,11 @@ import flash.utils.RegExp;
   var quota=new RegExp("^[0-3]/3$");
   var labelCount=0;
   var title=false,header=false,accept=false,footer=false,route=false,attack=false;
-  var todo:Array<Dynamic>=[{node:panel,path:""}];
+  var todo:Array<Dynamic>=[{node:panel,path:"",insideAttack:false}];
   var tags:Array<Dynamic>=[];
   var walked=0;
   while(todo.length>0){
-   if(++walked>3000 || tags.length>96)return "limit";
+   if(++walked>3000)return "limit";
    var next=todo.pop();
    var node:DisplayObject=next.node;
    if(!node.visible || node.alpha<=0)continue;
@@ -85,10 +85,12 @@ import flash.utils.RegExp;
    var field:TextField=untyped __as__(node,TextField);
    var group:DisplayObjectContainer=untyped __as__(node,DisplayObjectContainer);
    var key=node.name==null ? "" : node.name.toLowerCase();
+   var attackButton=key=="attackbtn" || key=="btnattack";
    if(group!=null){
     if(path.length>120 || todo.length+walked+group.numChildren>3000)return "limit";
     var below=path+walked+"/";
-    for(i in 0...group.numChildren)todo.push({node:group.getChildAt(i),path:below});
+    // A named control and its nested caption represent one marker, not two rows.
+    for(i in 0...group.numChildren)todo.push({node:group.getChildAt(i),path:below,insideAttack:next.insideAttack || attackButton});
    }
    if(field!=null && (field.type==TextFieldType.INPUT || field.displayAsPassword || field.length>180))continue;
    var raw=field==null ? "" : field.text;
@@ -108,7 +110,10 @@ import flash.utils.RegExp;
    if(quota.test(text)){kind="quota";value=text;}
    else if(text.indexOf("押送物品至")==0 || text.indexOf("押送物资至")==0){kind="route";route=true;}
    else if(text=="目标" || text.indexOf("目标:")==0){kind="target";route=true;}
-   else if(text=="传送攻击" || key=="attackbtn" || key=="btnattack"){kind="attack";attack=true;}
+   else if(text=="传送攻击" || attackButton){
+    if(next.insideAttack)continue;
+    kind="attack";attack=true;
+   }
    else if(role.test(raw) || (raw!="" && raw.length<=40 &&
       (key=="rolename" || key=="rolenametxt" || key=="playername" || key=="playernametxt" ||
        key=="nicknametxt" || key=="txtrolename" || key=="txtplayername"))){
@@ -117,12 +122,16 @@ import flash.utils.RegExp;
    else if(text=="点券" || text.indexOf("奖励:点券")==0 || key=="couponicon")kind="coupon";
    else if(text=="铜币" || text.indexOf("奖励:铜币")==0 || key=="coppericon")kind="copper";
    else if(text=="消耗" || text.indexOf("消耗:")==0)kind="cost";
-   if(kind!="")tags.push({kind:kind,path:path,y:y,value:value});
+   if(kind!=""){
+    if(tags.length>=96)return "limit";
+    tags.push({kind:kind,path:path,y:y,value:value});
+   }
   }
   // An unrelated game box must never export its labels, even if it also has player names.
   if(!header && !title && !known && !(route && attack && footer))return "other";
   var state=accept ? "offer" : (route || attack || footer || labelCount>0 ? "list" : "panel");
   if(state!="list")tags=tags.filter(function(t:Dynamic):Bool return t.kind=="quota");
-  return lookup("JSON").stringify({state:state,tags:tags});
+  var result:String=lookup("JSON").stringify({state:state,tags:tags});
+  return result.length>16384 ? "limit" : result;
  }
 }

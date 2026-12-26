@@ -53,7 +53,11 @@ test('劫掠只读 · 先按名单再按本屏上下顺序，部分命中和区�
   assert.equal(snapshot(list,options('35区-白鹭',true)).preferred,2);
   assert.equal(snapshot(list,options('9区-白鹭',true)).preferred,null);
   const items = [quota, ...row(1,'２区-雨-Ａ'), ...row(2,'6区-雨-Ａ')];
-  assert.equal(snapshot(items,options('雨- A')).preferred,0);
+  const partial = snapshot(items,options('雨- A'));
+  assert.ok(partial.rows.every(r => r.match === 1 && r.ambiguous));
+  assert.equal(partial.preferred,null);
+  assert.equal(snapshot(items,options('雨')).preferred,null);
+  assert.equal(snapshot(items,options('6区-雨')).preferred,1);
   assert.equal(snapshot(items,options('雨-Ａ',true)).rows[1].ambiguous,true);
   assert.equal(snapshot(items,options('雨-Ａ',true)).preferred,null);
   assert.equal(snapshot(items,options('6区-雨-Ａ',true)).preferred,1);
@@ -91,18 +95,25 @@ test('劫掠只读 · 次数、点券和消耗分别判断，未知奖励绝不�
 });
 
 test('劫掠只读 · 限制名单输入，不将名单、页面输入或错误文本发回页面或界面', async () => {
-  let calls = 0;
+  let calls = 0, fixed;
   const controller = {readyContexts:new Set([7]),api:{sendCommand:async (command,args) => {
     calls++;
     assert.equal(command,'Runtime.evaluate');
     assert.equal(args.contextId,7);
     assert.equal(args.returnByValue,true);
     assert.doesNotMatch(args.expression,/白鹭|小白|document\.body/);
+    if (!fixed) fixed = args.expression;
+    assert.equal(args.expression, fixed);
     const movie = new Proxy({}, {get:(_,key) => {
       assert.equal(key,'easyEscortWatch');
       return (...args) => {assert.equal(args.length,0); return page(list);};
     }});
-    const result = vm.runInNewContext(args.expression,{document:{querySelectorAll:() => [movie]}});
+    const document = Object.freeze({querySelectorAll:() => Object.freeze([movie])});
+    const context = {document};
+    const result = vm.runInNewContext(args.expression,context);
+    assert.deepEqual(Object.keys(context),['document']);
+    assert.equal(context.document,document);
+    assert.deepEqual(Object.keys(movie),[]);
     return {result:{value:result}};
   }}};
   for (const input of [null, {},options('a'.repeat(49)),options('x'.repeat(1025)),
@@ -110,9 +121,11 @@ test('劫掠只读 · 限制名单输入，不将名单、页面输入或错误�
     assert.equal((await read(controller,() => true,input)).state,'options');
   assert.equal((await read(controller,() => false,options())).state,'changed');
   assert.equal(calls,0);
+  assert.equal((await read(controller,() => true,options())).state,'list');
+  assert.equal((await read(controller,() => true,options('相似名称 1,山谷',true,true))).state,'list');
   const result = await read(controller,() => true,options('白鹭'));
   assert.equal(result.preferred,2);
-  assert.equal(calls,1);
+  assert.equal(calls,3);
   assert.doesNotMatch(JSON.stringify(result),/白鹭|青石|小白/);
   controller.api.sendCommand = async () => { throw Error('私有错误'); };
   assert.deepEqual(await read(controller,() => true,options()),{state:'unavailable'});
@@ -195,4 +208,84 @@ test('劫掠只读 · 异常帧和多个可调用实例不读取游戏对象', a
     assert.deepEqual(await read(c,()=>true,options()),{state:'unavailable'});
     assert.equal(calls,0);
   }
+});
+
+test('劫掠只读 · 含外框和文字的攻击按钮只算一次，直接同级名称能关联', t => {
+  const {spawnSync,execFileSync} = require('node:child_process');
+  const python = process.platform === 'win32' ? 'python' : 'python3';
+  if ([python,'haxe'].some(tool => spawnSync(tool,['--version']).error?.code === 'ENOENT')) {
+    t.skip('Requires Haxe and Python to exercise Flash controls');
+    return;
+  }
+  const lines = execFileSync(python,[require.resolve('./escort-watch-controls.py')],{encoding:'utf8'}).trim().split(/\r?\n/);
+  assert.equal(lines.length,3);
+  assert.equal(lines[2],'limit');
+  for (const raw of lines.slice(0,2)) {
+    const s = summarize(raw,preferences(options('样本1',true)));
+    assert.equal(s.state,'list');
+    assert.equal(s.remaining,1);
+    assert.equal(s.signals.controls,3);
+    assert.equal(s.rows.length,3);
+    assert.ok(s.rows.every(r => r.zone && r.name && r.control));
+    assert.equal(s.preferred,1);
+  }
+  const source = [quota,...row(1,'12区-甲'),...row(2,'13区-乙').filter(t => t.kind !== 'attack')];
+  assert.deepEqual(snapshot(source).rows.map(r => r.control),[true,false]);
+});
+
+test('劫掠只读 · 超时后只等原查询结束，切换上下文后旧请求不能释放新的读取', async () => {
+  const source = fs.readFileSync(require.resolve('../app/src/main/escort-watch'),'utf8');
+  let deadline;
+  const sandbox = {module:{},setTimeout:fn => {deadline=fn;},clearTimeout:()=>{}};
+  vm.runInNewContext(source,sandbox);
+  const responses = [];
+  const c = {readyContexts:new Set([7]),api:{sendCommand:() => new Promise(resolve => responses.push(resolve))}};
+  const run = () => sandbox.module.exports.read(c,()=>true,options());
+  const first = run();
+  deadline();
+  assert.equal((await first).state,'timeout');
+  assert.equal((await run()).state,'pending');
+  assert.equal(responses.length,1);
+  c.readyContexts = new Set([8]);
+  const next = run();
+  responses[0]({result:{value:page(list)}});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await run()).state,'pending');
+  responses[1]({result:{value:'closed'}});
+  assert.equal((await next).state,'closed');
+  const last = run();
+  responses[2]({result:{value:'other'}});
+  assert.equal((await last).state,'other');
+});
+
+test('劫掠只读 · 名单输入时保留空格，不吞其他角色所在窗口的快捷键', () => {
+  const {EventEmitter} = require('node:events');
+  const code = fs.readFileSync(require.resolve('../app/src/main/application'),'utf8');
+  const hooks = code.slice(code.indexOf('  function shortcuts('),code.indexOf('  function updateRenderConfig('));
+  const focus = code.slice(code.indexOf("    on('escort-watch-focus'"),code.indexOf("    handle('escort-watch'"));
+  const shortcutKeys = require('../app/src/renderer/shortcut-keys');
+  const wc = new EventEmitter(), guest = new EventEmitter(), win = {webContents:wc,isDestroyed:()=>false};
+  const calls = [];
+  wc.send = (...args) => calls.push(args);
+  let hold;
+  vm.runInNewContext(hooks + focus + '\nshortcuts(wc,win);shortcuts(guest,win);', {
+    wc,win,guest,shortcutKeys,escortWatchFocus:new WeakSet(),forwardedEscape:new Set(),games:new Set([win]),
+    settings:{get:()=>shortcutKeys.defaults},BrowserWindow:{fromWebContents:()=>win},
+    on:(name,fn)=>{assert.equal(name,'escort-watch-focus');hold=fn;}
+  });
+  const space = target => target.emit('before-input-event',{preventDefault:()=>{}},{type:'keyDown',key:' '});
+  hold({sender:guest},true);
+  space(wc);
+  hold({sender:wc},true);
+  space(wc);
+  assert.equal(calls.length,1);
+  space(guest);
+  assert.equal(calls.length,2);
+  hold({sender:wc},false);
+  space(wc);
+  assert.equal(calls.length,3);
+  hold({sender:wc},true);
+  wc.emit('did-start-navigation',{},'about:blank',false,true);
+  space(wc);
+  assert.deepEqual(calls,Array(4).fill(['shortcut','toggle-speed']));
 });

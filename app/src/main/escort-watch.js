@@ -8,7 +8,7 @@ function readOpenBox() {
   return typeof value === 'string' && value.length <= 16384 ? value : 'invalid';
 }
 const expression = '(' + readOpenBox.toString() + ')()';
-const pending = new WeakSet();
+const pending = new WeakMap();
 const states = new Set(['busy', 'closed', 'other', 'multiple', 'limit', 'unavailable']);
 const kinds = new Set(['quota', 'route', 'target', 'attack', 'role', 'coupon', 'copper', 'cost']);
 const zone = /^[0-9０-９]{1,6}区[-－—](.+)$/u;
@@ -22,10 +22,13 @@ function preferences(input) {
   return { terms, exact:input.exact, couponsOnly:input.couponsOnly };
 }
 
-function exactMatch(label, word) {
+function identity(label, word) {
   const name = zone.exec(label);
-  const target = name && !zone.test(word) ? name[1] : label;
-  return target.normalize('NFC') === word.normalize('NFC');
+  return name && !zone.test(word) ? name[1] : label;
+}
+
+function exactMatch(label, word) {
+  return identity(label, word).normalize('NFC') === word.normalize('NFC');
 }
 
 function validTag(t) {
@@ -39,7 +42,8 @@ function validTag(t) {
 // Paths are parent IDs from the visible display tree. Pick only the branch containing
 // a single row marker. Never pair labels by distance, by array order, or across branches.
 function rowScope(anchor, anchors, tags) {
-  const parts = anchor.path.split('/').slice(0, -1);
+  // A path such as "1/8/12/" includes the immediate parent (12) and a trailing separator.
+  const parts = anchor.path.split('/').filter(Boolean);
   let prefix = parts[0] + '/';
   for (const part of parts.slice(1)) {
     prefix += part + '/';
@@ -85,7 +89,9 @@ function summarize(raw, prefs) {
     const pos = label && (!prefs.couponsOnly || reward === 'coupon')
       ? prefs.terms.findIndex(term => prefs.exact ? exactMatch(label, term) : normalize(label).includes(normalize(term))) : -1;
     const term = prefs.terms[pos];
-    const ambiguous = pos >= 0 && entries.filter(e => e.label && exactMatch(e.label, term)).length > 1;
+    const ambiguous = pos >= 0 && entries.some((e, n) => n !== index && e.label &&
+      (prefs.exact ? exactMatch(e.label, term) : normalize(e.label).includes(normalize(term)) &&
+        normalize(identity(e.label, term)) === normalize(identity(label, term))));
     if (pos >= 0 && (first === null || pos < first.pos)) first = { index, pos, ambiguous };
     return { name:!!label, zone:zone.test(label), reward, cost, control, match:pos < 0 ? null : pos + 1,
       partial:pos >= 0 && !exactMatch(label, term), ambiguous };
@@ -100,13 +106,19 @@ async function read(controller, current, options) {
   if (!prefs) return { state:'options' };
   if (!current()) return { state:'changed' };
   if (controller.readyContexts.size !== 1) return { state:'unavailable' };
-  if (pending.has(controller)) return { state:'pending' };
   const [contextId] = controller.readyContexts;
-  pending.add(controller);
+  if (pending.get(controller)?.contextId === contextId) return { state:'pending' };
   let timer;
   try {
+    // Timing out the UI does not cancel an in-flight CDP command. Do not enqueue another
+    // read in that context until the original command settles. A navigation gets a fresh slot.
+    const request = { contextId };
+    const command = controller.api.sendCommand('Runtime.evaluate', { contextId, returnByValue:true, expression });
+    pending.set(controller, request);
     const response = await Promise.race([
-      controller.api.sendCommand('Runtime.evaluate', { contextId, returnByValue:true, expression }),
+      Promise.resolve(command).finally(() => {
+        if (pending.get(controller) === request) pending.delete(controller);
+      }),
       new Promise(resolve => { timer = setTimeout(() => resolve(null), 3000); })
     ]);
     if (!current() || controller.readyContexts.size !== 1 || !controller.readyContexts.has(contextId))
@@ -118,7 +130,6 @@ async function read(controller, current, options) {
     return { state:'unavailable' };
   } finally {
     clearTimeout(timer);
-    pending.delete(controller);
   }
 }
 

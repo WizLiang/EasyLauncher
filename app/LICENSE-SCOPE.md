@@ -140,6 +140,7 @@ tests/daily-queue.test.js
 tests/diagnostics.test.js
 tests/easyplusplus-layout.test.js
 tests/error-report.test.js
+tests/escort-watch-controls.py
 tests/escort-watch.test.js
 tests/fox-activity.test.js
 tests/fox-toast.test.js

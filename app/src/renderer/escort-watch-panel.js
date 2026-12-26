@@ -18,7 +18,7 @@ window.EasyEscortWatch = (() => {
     return true;
   }
 
-  function open({ owner, activeGuestId, invoke, restoreFocus }) {
+  function open({ owner, activeGuestId, invoke, restoreFocus, setFocus }) {
     if (current) { current.expand(); return; }
     const id = activeGuestId();
     const host = document.createElement('div');
@@ -47,7 +47,7 @@ window.EasyEscortWatch = (() => {
             <button type="button" class="ew-read">读取当前屏</button>
           </div>
         </div>
-        <footer class="daily-footer">仅读取本屏，不操作游戏。押镖与劫掠共用次数。名单仅保留在本窗口，关闭或切换角色时清空。</footer>
+        <footer class="daily-footer">仅读取本屏，不操作游戏。押镖与劫掠共用次数。关闭或切换角色时清空名单。</footer>
       </section>
       <div class="ew-mini" hidden>
         <button type="button" class="ew-expand">劫掠 · 重读本屏</button>
@@ -63,6 +63,7 @@ window.EasyEscortWatch = (() => {
       revision++;
       current = null;
       if (owner) delete owner._closeEscortWatch;
+      setFocus(false);
       list.value = '';
       host.remove();
       restoreFocus?.focus();
@@ -90,7 +91,8 @@ window.EasyEscortWatch = (() => {
         let hit = '—';
         if (row.match !== null) hit = '第 ' + row.match + ' 项' + (row.ambiguous ? ' · 重名' : row.partial ? ' · 部分相同' : ' · 完整相同');
         else if (row.name && list.value.trim()) hit = coupons.checked && row.reward !== 'coupon' ? '未确认点券' : '未匹配';
-        for (const text of ['第 ' + (i+1) + ' 行', who, reward + (row.cost ? ' · 有消耗' : ''), hit]) {
+        const control = row.control ? '有攻击标记' : '未见攻击标记';
+        for (const text of ['第 ' + (i+1) + ' 行', who, reward + (row.cost ? ' · 有消耗' : ''), control, hit]) {
           const cell = document.createElement('span');
           cell.textContent = text;
           line.appendChild(cell);
@@ -100,14 +102,18 @@ window.EasyEscortWatch = (() => {
     }
     async function refresh() {
       if (!id || id !== activeGuestId()) { clear(messages.changed); return; }
+      // Keep the focused button in the tab order until the asynchronous read finishes.
+      if (read.hasAttribute('aria-disabled')) return;
       const version = ++revision;
-      read.disabled = get('.ew-fold').disabled = true;
+      read.setAttribute('aria-disabled','true');
+      get('.ew-fold').disabled = true;
       clear('正在读取本屏…');
       const options = { list:list.value, exact:exact.checked, couponsOnly:coupons.checked };
       let result;
       try { result = await invoke('escort-watch', id, options); }
       catch { result = { state:'unavailable' }; }
-      read.disabled = get('.ew-fold').disabled = false;
+      read.removeAttribute('aria-disabled');
+      get('.ew-fold').disabled = false;
       if (version !== revision) return;
       if (id !== activeGuestId()) { close(); return; }
       render(result);
@@ -136,10 +142,14 @@ window.EasyEscortWatch = (() => {
       clear('名单或筛选已更改，请重新读取。');
     }));
     read.addEventListener('click', refresh);
+    host.addEventListener('focusin', () => setFocus(true));
+    host.addEventListener('focusout', event => {
+      if (!host.contains(event.relatedTarget)) setFocus(false);
+    });
     host.addEventListener('keydown', event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
       if (event.key !== 'Tab' || dialog.hidden) return;
-      const first = get('.daily-close'), last = read.disabled ? coupons : read;
+      const first = get('.daily-close'), last = read;
       if (event.shiftKey && event.target === first) { event.preventDefault(); last.focus(); }
       if (!event.shiftKey && event.target === last) { event.preventDefault(); first.focus(); }
     });
