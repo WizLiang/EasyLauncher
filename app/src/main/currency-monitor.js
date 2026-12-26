@@ -72,6 +72,8 @@ function startCurrencyMonitor({
       controller.combatPowerKey?.(sample.uin, sample.url);
     if (!key) return;
     failed = false;
+    // Both amounts came from one snapshot, even if the first write crosses midnight.
+    const timestamp = now();
     const next = { ...baselines.get(key) };
     let recorded = false;
     for (const currency of ['money', 'dianquan']) {
@@ -79,7 +81,7 @@ function startCurrencyMonitor({
       if (!validAmount(newValue) || oldValue === newValue) continue;
       if (validAmount(oldValue)) {
         try {
-          if (await onChange(key, { currency, oldValue, newValue }) === null) continue;
+          if (await onChange(key, { currency, oldValue, newValue, timestamp }) === null) continue;
           recorded = true;
         } catch (_) {
           // Keep the previous value so the next poll retries this change.

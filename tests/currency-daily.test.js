@@ -94,6 +94,7 @@ function monitorFixture(samples, key = '2010198423-25区') {
   const changes = [];
   const stop = startCurrencyMonitor({
     controller,
+    now: () => 1234567890000,
     eligible: () => true,
     schedule: fn => { poll = fn; },
     onChange: async (roleKey, change) => changes.push([roleKey, change])
@@ -113,14 +114,41 @@ test('currency monitor establishes a baseline and reports only later balance cha
   await fixture.poll();
   assert.deepEqual(fixture.changes, [[
     '2010198423-25区',
-    { currency: 'money', oldValue: 1000, newValue: 1250 }
+    { currency: 'money', oldValue: 1000, newValue: 1250, timestamp: 1234567890000 }
   ]]);
   await fixture.poll();
   assert.equal(fixture.changes.length, 2);
   assert.deepEqual(fixture.changes[1][1], {
-    currency: 'dianquan', oldValue: 80, newValue: 60
+    currency: 'dianquan', oldValue: 80, newValue: 60, timestamp: 1234567890000
   });
   fixture.stop();
+});
+
+test('one balance sample stays on one Beijing date when the first write crosses midnight', async t => {
+  const root = temporaryRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const log = createCurrencyGainLog(root), reader = createCurrencyLogReader(root);
+  const sampled = Date.parse('2026-12-24T23:59:59.900+08:00');
+  let time = sampled, poll, value = 10;
+  const stop = startCurrencyMonitor({
+    now: () => time, eligible: () => true, schedule: fn => { poll = fn; },
+    controller: {
+      readyContexts: new Set([1]), currencyKey: () => '1-2区',
+      api: { async sendCommand() { return { result: { value: { money: value, dianquan: value } } }; } }
+    },
+    onChange: async (key, change) => {
+      const written = await log.record(key, change);
+      time += 200;
+      return written;
+    }
+  });
+  t.after(stop);
+  await poll();
+  value++;
+  await poll();
+  const day = await reader.readDay('1', '2', '2026-12-24');
+  assert.deepEqual(day.records.map(record => record.timestamp), [sampled, sampled]);
+  assert.equal((await reader.readDay('1', '2', '2026-12-25')).total, 0);
 });
 
 test('failed journal writes retain the previous balance for a later retry', async () => {
@@ -163,7 +191,7 @@ test('first read is immediate, manual reads join a poll and notify once after bo
   const root = temporaryRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const log = createCurrencyGainLog(root);
-  let active = 7, time = 0, next, reads = 0;
+  let active = 7, time = Date.now(), next, reads = 0;
   const events = [];
   const monitor = foregroundCurrency(() => active);
   const stop = monitor.bind({
@@ -188,7 +216,7 @@ test('first read is immediate, manual reads join a poll and notify once after bo
   await Promise.all([monitor.refresh(7), monitor.refresh(7), next.fn()]);
   assert.equal(reads, 2);
   assert.deepEqual(events, [[2, []]]);
-  assert.equal((await createCurrencyLogReader(root).readDay('1', '2')).total, 2);
+  assert.equal((await createCurrencyLogReader(root).readDay('1', '2',currentDayKey(new Date(time)))).total, 2);
   time += 100;
   await monitor.refresh(7);
   assert.equal(reads, 2);
