@@ -55,6 +55,38 @@ test('only the first public resource failure per pending guest enters diagnostic
   assert.deepEqual(b.events,['assetHttp']);
 });
 
+test('one completion observer covers nested HTTP failures only while loading and preserves the preview filter',()=>{
+  const versions=[],events=[],filters=[];
+  const service=roleLoadRecovery(version=>versions.push(version));
+  let completed;
+  const session={webRequest:{onCompleted(filter,fn){filters.push(filter.urls);completed=fn;}}};
+  const a=Object.assign(new EventEmitter(),{id:1,session});
+  const b=Object.assign(new EventEmitter(),{id:2,session});
+  const first=service.attach(a,id=>events.push([1,id]));
+  const second=service.attach(b,id=>events.push([2,id]));
+  const root='https://res.huoying.qq.com/NarutoBeta11.43Build301/';
+  const http=(id,path,status)=>completed({webContentsId:id,statusCode:status,url:root+path});
+  assert.equal(filters.length,1);
+  assert.equal(filters[0].length,2);
+  first('game');second('game');
+  assert.deepEqual(filters.at(-1),['https://res.huoying.qq.com/NarutoBeta*/*']);
+  http(1,'flash/other.swf',200);
+  http(2,'resource.cfg-extra',200);
+  http(1,'entry.swf',503);
+  http(2,'flash/module.swf?ignored',404);
+  assert.deepEqual(events,[[1,'assetHttp'],[2,'assetHttp']]);
+  assert.deepEqual(versions,[]);
+  first('player');
+  assert.equal(filters.length,2);
+  http(2,'entry.swf?cache=no',200);
+  b.emit('destroyed');
+  assert.deepEqual(filters[2],filters[0]);
+  http(1,'resource.cfg',200);
+  http(2,'flash/other.swf',500);
+  assert.deepEqual(versions,['NarutoBeta11.43Build301','NarutoBeta11.43Build301']);
+  assert.equal(events.length,2);
+});
+
 test('Flash reports an empty or truncated response separately from disconnection, abort and timeout',()=>{
   const f=fixture(),a=f.make(1);
   for(const [code,key] of [

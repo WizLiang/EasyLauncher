@@ -17,30 +17,48 @@ const errors = new Map([
   ['net::ERR_CONNECTION_TIMED_OUT','assetTimeout']
 ]);
 
-function roleLoadRecovery() {
+const assets = ['https://res.huoying.qq.com/NarutoBeta*/*'];
+const preview = ['https://res.huoying.qq.com/NarutoBeta*/entry.swf*',
+  'https://res.huoying.qq.com/NarutoBeta*/resource.cfg*'];
+
+function roleLoadRecovery(observeVersion = () => {}) {
   const sessions = new WeakMap(), attempts = new WeakMap();
   function watch(session) {
     if (sessions.has(session)) return sessions.get(session);
     const listeners = new Map();
-    sessions.set(session, listeners);
-    session.webRequest?.onErrorOccurred?.({
-      urls:['https://res.huoying.qq.com/NarutoBeta*/*']
-    }, details => {
+    // Electron keeps a single completion listener per session. Restrict it
+    // to the two version probes once every pending guest has finished.
+    let expanded;
+    function completed(details) {
+      if (details.statusCode !== 200) return http(session, details);
+      const m = /^https:\/\/res\.huoying\.qq\.com\/(NarutoBeta\d+\.\d+Build\d+)\/(?:entry\.swf|resource\.cfg)(?:[?#]|$)/.exec(details.url);
+      if (m) observeVersion(m[1]);
+    }
+    function syncFilter() {
+      const loading = listeners.size > 0;
+      if (loading === expanded) return;
+      session.webRequest?.onCompleted?.({urls:loading ? assets : preview}, completed);
+      expanded = loading;
+    }
+    const state = {listeners,syncFilter};
+    sessions.set(session, state);
+    syncFilter();
+    session.webRequest?.onErrorOccurred?.({urls:assets}, details => {
       const code = errors.get(details.error);
       if (code) listeners.get(details.webContentsId)?.(code);
     });
-    return listeners;
+    return state;
   }
   function http(session, details) {
     if (details.statusCode >= 400 && details.statusCode <= 599)
-      sessions.get(session)?.get(details.webContentsId)?.('assetHttp');
+      sessions.get(session)?.listeners.get(details.webContentsId)?.('assetHttp');
   }
   function attach(guest, record) {
-    const listeners = watch(guest.session), id = guest.id;
+    const {listeners,syncFilter} = watch(guest.session), id = guest.id;
     let serial = 0, pending = false, firstFailure;
     function clear() {
       attempts.delete(guest);
-      listeners.delete(id);
+      if (listeners.delete(id)) syncFilter();
       pending = false;
       firstFailure = undefined;
     }
@@ -58,6 +76,7 @@ function roleLoadRecovery() {
           firstFailure = reason;
           record(reason);
         });
+        syncFilter();
       } else if (['player','confirmed','failed','timeout','pluginCrash','rendererExit'].includes(name)) {
         clear();
       } else if (pending && (name === 'loadSlow' || name === 'loadTimeout') &&

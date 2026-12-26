@@ -807,14 +807,12 @@
       tab.recovery=window.createCrashRecovery({
         valid:()=>tabs.includes(tab) && tab._webview===webview && !tab._revoked,
         render:renderRecovery,
+        online:()=>navigator.onLine!==false,
+        warnOffline:text=>showReminder(guestIdFor(tab),text),
         canAuto:()=>!webview.isCrashed() && !webview.getURL().startsWith('https://minigame.qq.com/'),
         reload:manual=>{
           if(manual && !webview.isCrashed()){
             if(tab.id!==activeTabId || tab._refreshPending)return;
-            if(navigator.onLine===false){
-              showReminder(guestIdFor(tab),'当前网络已断开，未刷新。请在联网后重试。');
-              return;
-            }
             setTabThrottle(tab,false);
             tab._refreshPending=true;
             const started=tab._loadSerial;
@@ -1709,6 +1707,10 @@
       if (act === 'official-login') {
         const tab = tabs.find(t => t.id === activeTabId);
         if (tab?._webview && tab._officialEntry) {
+          if (navigator.onLine === false) {
+            showReminder(guestIdFor(tab),'当前网络已断开，请联网后再打开官方登录页。');
+            return;
+          }
           tab._pendingAccount = tab._account;
           if(tab._webview.getAttribute('partition')?.startsWith('persist:'))tab._pendingConfirmation=true;
           ipcRenderer.invoke('open-official-login', guestIdFor(tab), tab._officialEntry)

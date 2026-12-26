@@ -47,7 +47,7 @@ class OfficialSessions {
     // A failed login still owns this profile. Only its original guest may retry.
     if (role?.heldPartition && !role.browserPartition) {
       const held = this.live.get(role.heldPartition);
-      if (held && !held.revoked && !this.pendingUnlinks.has(role.heldPartition)) {
+      if (held && !held.switchingZone && !held.revoked && !this.pendingUnlinks.has(role.heldPartition)) {
         const loginGuests = [...(guests || [])]
           .filter(guest => !guest.isDestroyed() && held.unverified.has(guest))
           .map(guest => guest.id);
@@ -294,8 +294,8 @@ class OfficialSessions {
     if (!qq || !ctx || !ctx.remembered || ctx.legacyBrowser || ctx.switchingZone || ctx.revoked || ctx.unverified.size || !ses?.cookies?.get) return false;
     if (this.live.get(ctx.partition) !== ctx || this.pendingUnlinks.has(ctx.partition)) return false;
     try {
-      // Reconfirmation can finish before an earlier browser read resolves.
-      const revision = ctx.loginRevision;
+      // Reconfirmation or a second read can finish before this read resolves.
+      const revision = ++ctx.loginRevision;
       const cookies = await ses.cookies.get({});
       if (ctx.loginRevision !== revision || ctx.revoked || ctx.unverified.size || ctx.qq !== qq || this.live.get(ctx.partition) !== ctx ||
           this.pendingUnlinks.has(ctx.partition)) return false;
@@ -308,11 +308,16 @@ class OfficialSessions {
     }
   }
 
+  beginOfficialLogin(ctx, guest) {
+    if (!this.markUnverified(ctx, guest)) return false;
+    ctx.confirmed = false;
+    return true;
+  }
+
   handleLoginReturn(ctx, guest) {
     // A redirect alone says nothing about expiry. Keep the profile isolated
     // until the provider confirms the role, including across a restart.
-    if (!this.markUnverified(ctx, guest)) return false;
-    ctx.confirmed = false;
+    if (!this.beginOfficialLogin(ctx, guest)) return false;
     if (ctx.continuingLocal && !ctx.switchingZone) {
       // Stop offering the one-time 1.4.1 continuation, not the original record.
       this.loginStep('localReturned');
@@ -404,8 +409,16 @@ class OfficialSessions {
     try {
       // The old browser is already held, so the first navigation changes
       // only the retry target in this window, not the encrypted card.
-      if (!ctx.switchingZone && (ctx.verifyingLegacy || this.accounts.holdLogin(ctx.partition, ctx.qq, ctx.zone))) {
-        if (!ctx.verifyingLegacy) this.loginStep('loginHeld');
+      if (ctx.verifyingLegacy) {
+        this.changed();
+        return true;
+      }
+      // A visit to another zone borrows the source browser. Hold its owner
+      // immediately and never associate that browser with the target card.
+      const held = ctx.switchingZone ? this.accounts.holdLogin(ctx.partition) :
+        this.accounts.holdLogin(ctx.partition, ctx.qq, ctx.zone);
+      if (held) {
+        this.loginStep('loginHeld');
         this.changed();
       }
       return true;
@@ -491,12 +504,6 @@ class OfficialSessions {
     if (!ctx) return;
     if (resetRole) ctx.resetTabs.delete(resetRole);
     if (ctx.unverified.delete(guest) && !ctx.revoked) {
-      // A cancelled switch must not erase the source role. Isolate it if
-      // the provider took us back to a login page without confirming who.
-      if (ctx.sameAccount) {
-        try { if (this.accounts.holdLogin(ctx.partition)) this.changed(); }
-        catch (_) { this.log('换区后无法保存待确认状态'); this.invalidate(ctx); }
-      }
       if (this.accounts.items.some(card => card.heldPartition === ctx.partition)) {
         this.loginStep('retry');
         this.revoke(ctx);

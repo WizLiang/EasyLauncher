@@ -46,7 +46,6 @@ function start({ app, paths, settings, resource }) {
   const preload = path.join(__dirname, '../preload/bridge.js');
   const {diagnostics,notifyExport}=require('./diagnostics');
   const diagnostic=diagnostics();
-  const loadRecovery = require('./role-load-recovery').roleLoadRecovery();
   const exporting=new WeakSet();
   let backupWarning = '';
   let launcher = null, tray = null, trayMenu = null, accounts, speed, scheduler, videoCache, requestRouter;
@@ -118,21 +117,7 @@ function start({ app, paths, settings, resource }) {
     log
   });
   let previewWindow = null;
-  const observedPreviewSessions = new WeakSet();
-  function attachPreviewVersionObserver(ses) {
-    if (!ses || observedPreviewSessions.has(ses) || !ses.webRequest?.onCompleted) return;
-    observedPreviewSessions.add(ses);
-    ses.webRequest.onCompleted({
-      urls: [
-        'https://res.huoying.qq.com/NarutoBeta*/entry.swf*',
-        'https://res.huoying.qq.com/NarutoBeta*/resource.cfg*'
-      ]
-    }, details => {
-      if (details.statusCode !== 200) return loadRecovery.http(ses, details);
-      const m = /^https:\/\/res\.huoying\.qq\.com\/(NarutoBeta\d+\.\d+Build\d+)\//.exec(details.url);
-      if (m) cdnPreview.observeLiveVersion(m[1]);
-    });
-  }
+  const loadRecovery = require('./role-load-recovery').roleLoadRecovery(version => cdnPreview.observeLiveVersion(version));
   cdnPreview.on('state-changed', snap => { if (!quitting) broadcast('cdn-preview-state', snap); });
   cdnPreview.on('notify', payload => {
     if (quitting) return;
@@ -383,7 +368,7 @@ function start({ app, paths, settings, resource }) {
       guest.on('did-navigate', (_event, url) => {
         if (!isReturnPage(url) && !gameLocation(url)) confirmedEntries.delete(guest);
         const previous = confirmedEntries.get(guest);
-        if (previous && !previous.offered && isReturnPage(url) && !loginContext.revoked && !win.isDestroyed() &&
+        if (previous && !previous.offered && isReturnPage(url) && loginContext.confirmed && !loginContext.revoked && !win.isDestroyed() &&
             loginContext.unverified.has(guest) && loginContext.unverified.size === 1 && loginContext.uses === 1) {
           const card = accounts.findZone(previous.qq, previous.zone);
           if (card && card.heldPartition === loginContext.partition) {
@@ -415,7 +400,6 @@ function start({ app, paths, settings, resource }) {
         log(`游戏标签 ${guest.id}：${isMainFrame ? '主页面' : '内嵌页面'}加载失败 ${pageHost(url)} ${description} (${code})`);
       });
       requestRouter.attach(guest.session);
-      attachPreviewVersionObserver(guest.session);
       guest.once('destroyed', () => {
         set.delete(guest);
         syncPageSettings();
@@ -1571,7 +1555,9 @@ function start({ app, paths, settings, resource }) {
           throw Error('登录状态已变化，请重新选择角色');
       }
       if (ctx.remembered) {
-        if (!officialSessions.markUnverified(ctx, guest)) throw Error('无法安全切换登录，请稍后重试');
+        if (!officialSessions.beginOfficialLogin(ctx, guest)) throw Error('无法安全切换登录，请稍后重试');
+        if (confirmedEntries.get(guest)?.offered) win.webContents.send('reentry-offer', guest.id, null);
+        confirmedEntries.delete(guest);
         win.webContents.send('game-authenticated', guest.id, null, false, true);
       }
       await guest.loadURL(entry);

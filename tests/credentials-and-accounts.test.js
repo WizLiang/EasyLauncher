@@ -1484,6 +1484,21 @@ test('a late read begun before the login redirect cannot overwrite the newly ver
   assert.deepEqual(f.accounts.find(card.id).sessionTicket,saved);
 });
 
+test('only the newest overlapping browser read may update a single verified login', async () => {
+  const f = fixture([card]), guest = {};
+  const {ctx} = f.open('remember',f.accounts.find(card.id));
+  assert.ok(f.sessions.confirm(ctx,qq,'1','一区',null,guest));
+  let finish;
+  const pending = new Promise(resolve => {finish = resolve;});
+  const late = f.sessions.captureTicket(ctx,{cookies:{get:()=>pending}},qq);
+  const cookies = cookieJar([{domain:'.huoying.qq.com',name:'skey',value:'SYNTHETIC_LATEST'}]);
+  assert.ok(await f.sessions.captureTicket(ctx,{cookies},qq));
+  const saved = f.vault.read().accounts[0].sessionTicket;
+  finish([{domain:'.huoying.qq.com',name:'skey',value:'SYNTHETIC_OLD'}]);
+  assert.equal(await late,false);
+  assert.deepEqual(f.accounts.find(card.id).sessionTicket,saved);
+});
+
 test('a held snapshot is never promoted when the provider confirms the role without a new ticket', async () => {
   const f = fixture([card]), guest = {};
   const tab = f.open('remember',f.accounts.find(card.id));
@@ -1589,6 +1604,34 @@ test('wrong guest, competing opens and cancellation cannot take the held role', 
   f.sessions.forget(f.accounts.find(card.id),false);
   assert.equal(await f.sessions.restoreTicket(f.owner,'tab-2000-3'),false);
   assert.equal(f.sessions.authorize(f.owner,retry.partition,retry.url),false);
+});
+
+test('opening the official login from a stalled tab discards its earlier re-entry offer', async () => {
+  const {QQGAME} = require('../app/src/main/game-runtime');
+  const f = await pendingReentry();
+  const source = fs.readFileSync(require.resolve('../app/src/main/application'),'utf8');
+  const start = source.indexOf("handle('open-official-login',");
+  const end = source.indexOf("handle('clear-login-environment',",start);
+  assert.ok(start>=0 && end>start);
+  const win = {webContents:{send(){}}}, loads = [];
+  const guest = Object.assign(f.guest,{id:5,isDestroyed:()=>false,loadURL:async url=>loads.push(url)});
+  const confirmedEntries = new Map([[guest,{qq,zone:'1',offered:true}]]);
+  let open;
+  require('node:vm').runInNewContext(source.slice(start,end),{
+    handle:(_,fn)=>{open=fn;},BrowserWindow:{fromWebContents:()=>win},OFFICIAL,QQGAME,
+    loginContexts:new Map([[guest,f.old.ctx]]),guests:new Map([[win,new Set([guest])]]),
+    games:new Set([win]),selectedGuests:new Map([[win,5]]),visibilityControllers:new Map(),
+    loadRecovery:{take:(_,serial)=>serial===4},officialSessions:f.sessions,confirmedEntries,log(){}
+  });
+  const request = serial=>open({sender:win.webContents},5,OFFICIAL,undefined,serial);
+  assert.equal(await request(3),'changed');
+  assert.ok(confirmedEntries.has(guest));
+  assert.ok(f.old.ctx.confirmed);
+  await request(4);
+  assert.deepEqual(loads,[OFFICIAL]);
+  assert.equal(confirmedEntries.has(guest),false);
+  assert.throws(()=>f.start(),/原标签/);
+  assert.ok(f.accounts.find(card.id).sessionTicket);
 });
 
 test('a late re-entry cannot replace a role already confirmed again in the original tab', async () => {
@@ -2002,6 +2045,28 @@ test('interrupted old login is quarantined for manual retry and no old auth is t
   await f.sessions.release(opened.ctx,undefined,guest);
   assert.ok(choose(f,'a').offer.verifyLegacy);
   assert.equal(f.accounts.pick('a').deviceRemembered,false);
+});
+
+test('a login redirect during a zone switch holds only the source and survives an immediate restart', async () => {
+  const {saved,disk,candidates} = oldInstall();
+  const f = fixture(saved,disk,candidates);
+  const a = choose(f,'a').open('verify-legacy');
+  assert.ok(f.sessions.confirm(a.ctx,qq,'1','one'));
+  await f.sessions.release(a.ctx);
+  const visit = choose(f,'b').open('same-account');
+  const guest = {id: 42, isDestroyed:()=>false};
+  const target = structuredClone(f.accounts.find('b'));
+  assert.ok(f.sessions.handleLoginReturn(visit.ctx,guest));
+  assert.equal(f.accounts.find('a').heldPartition,disk[0]);
+  assert.equal(f.accounts.find('a').browserPartition,undefined);
+  assert.deepEqual(f.accounts.find('b'),target);
+  assert.ok(!f.sessions.cardForWindow(f.accounts.pick('a'),[guest]).loginGuests?.includes(guest.id));
+  const restart = fixture(f.vault.read(),disk,candidates);
+  await restart.sessions.drain();
+  assert.equal(restart.accounts.find('a').heldPartition,disk[0]);
+  assert.ok(choose(restart,'a').offer.verifyLegacy);
+  assert.equal(restart.accounts.find('b').heldPartition,disk[1]);
+  assert.deepEqual(restart.erased,[]);
 });
 
 test('same-account switch cannot delete the source on cancellation or overwrite a target login',async () => {
