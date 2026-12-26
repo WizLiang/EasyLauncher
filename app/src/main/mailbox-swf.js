@@ -48,6 +48,8 @@ function filterMail(bytes){
   if(body?.signature.join()!=='Boolean,Object'||body.code[body.code.length-1]!==0x48)return null;
   const fit=abc.methods.get(5);
   if(fit?.signature.join()!=='void,DisplayObjectContainer,DisplayObject')return null;
+  const sync=abc.guardedMethods.get(6);
+  if(sync?.signature.join()!=='void,Object,Array,Object,Object,Function' || sync.locals<6)return null;
   // The old helper rejects SUN_SEAL unconditionally. Replace only that operand
   // with zero (already rejected by id <= 0), keeping the native validity checks.
   const seal=Buffer.from([0xd2,0x66,0x22,0x73,0x60,4,0xab]);
@@ -55,6 +57,7 @@ function filterMail(bytes){
   if(abc.names[4]?.name!=='SUN_SEAL'||pos<0||pos!==body.code.lastIndexOf(seal))return null;
   body.code.set([0x24,0],pos+4);
   const data=abc.assemble([
+    {body:sync,helper:'EasyMailFilter',action:'update',fields:[0,0],registers:[2,3],before:true},
     {body:fit,helper:'EasyMailFilter',action:'setup',fields:[0,0],registers:[1,2],before:true},
     {body,helper:'EasyMailFilter',action:'skip',fields:[0],registers:[1],guard:'mail',before:true}]);
   const helper=Buffer.concat([Buffer.alloc(4),Buffer.from('EasyLauncher.mailFilter\0'),Buffer.from(require('./mailfilter-adapter.json').abc,'base64')]);
