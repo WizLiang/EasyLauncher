@@ -5,6 +5,13 @@ const MAX_RETRIES=3;
 const RETRY_MS=20000;
 const CONFIRM_MS=10000;
 const MIX_CONFIRM_MS=60000;
+const views=new Map([
+  ['matching',{route:'mix',message:'忍界大战混战匹配中，等待游戏配对'}],
+  ['inside:mix',{route:'mix',message:'忍界大战混战战场已打开'}],
+  ['qualifying',{route:'cross',message:'跨服忍战资格赛面板已打开，请确认参战状态'}],
+  ['inside:cross',{route:'cross',message:'跨服战场已打开'}],
+  ['inside:war',{route:'war',message:'忍界大战普通战场已打开'}]
+]);
 
 function callGvg(action,id,mode) {
   const movies = [...document.querySelectorAll('object,embed')].filter(m=>typeof m.easyGvg==='function');
@@ -88,17 +95,16 @@ class Gvg {
     else return false;
     return true;
   }
-  observeView(result){
-    const cross=result==='qualifying',kind=cross?'cross':'war',key=cross?'autoCross':'autoWar';
-    const message=cross?'跨服忍战资格赛面板已打开，请确认参战状态':
-      result==='matching'?'忍界大战混战匹配中，等待游戏配对':'忍界大战混战战场已打开';
-    // A manually opened view may be the first event after binding. Hold the
-    // queue immediately, then attach it to the first confirmed round number.
+  observeView({route,message}){
+    const cross=route==='cross',kind=cross?'cross':'war',key=cross?'autoCross':'autoWar';
+    // Only the active admission links this view to a round. The last poll
+    // can belong to the previous round when the player opens a match.
     const owner=this.priority?.owner;
-    const slot=owner?.label==='忍战'&&owner.key===key?owner.slot:kind+':'+(this.currentRound??'visible');
+    const slot=owner?.label==='忍战'&&owner.key===key?owner.slot:kind+':visible';
+    this.currentRound=slot.split(':')[1];
     const previous=this.history.get(slot);
     if(!previous?.stopped&&!previous?.unconfirmed){
-      this.history.set(slot,{...previous,kind,round:slot.split(':')[1],day:this.day,route:cross?'cross':'mix',message});
+      this.history.set(slot,{...previous,kind,round:this.currentRound,day:this.day,route,message});
     }
     this.priority?.observeEntry?.('忍战',key,slot);
     this.message=message;
@@ -187,17 +193,12 @@ class Gvg {
         return;
       }
       this.request=null;
-      if(result==='matching'||result==='inside:mix'||result==='qualifying'){
-        this.observeView(result);
-        return;
-      }
-      if(result==='inside:cross'||result==='inside:war') {
-        this.priority?.finish('忍战','entered');
-        const kind=result.slice(7);
+      const view=views.get(result);
+      if(view){
         const late=this.lateEntry;
-        if(late?.kind===kind && late.contextId===contextId && !late.message &&
-           this.history.get(kind+':'+late.round)===late)return this.finish(late,'inside');
-        this.message=kind==='cross'?'跨服战场已打开':'普通战场已打开';
+        if(late && result==='inside:'+late.route && late.contextId===contextId && !late.message &&
+           this.history.get(late.kind+':'+late.round)===late)return this.finish(late,'inside');
+        this.observeView(view);
         return;
       }
       const ready=/^ready:(\d+):(wait-)?(war|mix|cross|none)$/.exec(result);
@@ -214,7 +215,10 @@ class Gvg {
         if(!observed)continue;
         this.history.delete(field+':visible');
         const slot=field+':'+round;
-        if(!this.history.has(slot))this.history.set(slot,{...observed,round});
+        // A visible panel supersedes an unanswered dispatch, but never a
+        // manual stop or a request already flagged for verification.
+        const prior=this.history.get(slot);
+        if(!prior?.message&&!prior?.unconfirmed)this.history.set(slot,{...observed,round});
       }
       // A delayed entry for either battlefield must not race the other one.
       const uncertain=['war','cross'].map(k=>this.history.get(k+':'+round)).find(e=>e?.unconfirmed);

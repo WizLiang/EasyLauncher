@@ -77,14 +77,18 @@ test('a late battlefield opening after timeout completes only the matching round
     assert.equal(events.filter(e=>e.action==='enter').length,2);
   }
 });
-test('a different battlefield does not confirm the timed-out request',async()=>{
-  const {step}=fixture('war');
+test('a different battlefield never confirms the timed-out request or lets it re-enter this round',async()=>{
+  const {step,g,events}=fixture('war');
   await step('pending');
   await step('ready:1:war','sent');
   for(let i=0;i<10;i++)await step('pending');
   await step('inside:cross');
+  assert.ok(!g.history.get('war:1').message);
   await step('pending');
-  await step('ready:1:war','sent');
+  await step('ready:1:war');
+  assert.equal(events.filter(e=>e.action==='enter').length,1);
+  await step('pending');
+  await step('ready:2:war','sent');
 });
 test('capacity wording matches battle tips but not inventory or generic failures',()=>{
   const source=require('fs').readFileSync(require.resolve('../scripts/gvg/EasyGvg.as'),'utf8');
@@ -331,7 +335,7 @@ test('a visible match holds the daily boundary and the next eligibility poll can
  const {ActivityPriority}=require('../app/src/main/activity-priority');
  const {DailyQueue}=require('../app/src/main/daily-queue');
  const tick=()=>new Promise(resolve=>setImmediate(resolve));
- for(const view of ['matching','inside:mix','qualifying']){
+ for(const view of ['matching','inside:mix','qualifying','inside:war']){
   const history=new Map(),{g,c,step}=fixture('both',history);
   const waits=[],tasks=[],log=[];
   const q=c.dailyQueue=new DailyQueue({wanted:{start(){log.push('started');},state(){return {};}}},
@@ -359,6 +363,61 @@ test('a visible match holds the daily boundary and the next eligibility poll can
   await again.step('pending');
   await again.step('ready:4:war','sent');
  }
+});
+test('a manually opened match after an earlier poll belongs to the next confirmed round',async()=>{
+ for(const [view,kind,route] of [['matching','war','mix'],['inside:mix','war','mix'],['qualifying','cross','cross'],
+  ['inside:war','war','war'],['inside:cross','cross','cross']]){
+  const {step,g,events}=fixture();
+  await step('pending');
+  await step('ready:1:none');
+  await step(view);
+  assert.ok(g.history.has(kind+':visible'));
+  assert.ok(!g.history.has(kind+':1'));
+  await step('pending');
+  await step('ready:2:'+route);
+  assert.ok(g.history.get(kind+':2').message);
+  assert.ok(!g.history.has(kind+':visible'));
+  await step('pending');
+  await step('ready:2:war');
+  assert.ok(!events.some(e=>e.action==='enter'));
+  await step('pending');
+  await step('ready:3:war','sent');
+ }
+});
+test('a manually observed qualifier prevents retrying a previous unanswered cross entry',async()=>{
+ const {step,events}=fixture();
+ await step('pending');
+ await step('ready:1:cross','sent');
+ for(let i=0;i<10;i++)await step('pending');
+ await step('qualifying');
+ await step('pending');
+ await step('ready:1:cross');
+ assert.equal(events.filter(e=>e.action==='enter').length,1);
+});
+test('a later unbound view cannot erase a manual stop or pin the following round',async()=>{
+ const {step,g,events}=fixture();
+ await step('pending');
+ await step('ready:1:none');
+ g.skipRound('war:1');
+ await step('matching');
+ await step('pending');
+ await step('ready:1:mix');
+ assert.match(g.message,/已手动停止/);
+ assert.ok(g.history.get('war:1').stopped);
+ assert.ok(!g.history.has('war:visible'));
+ await step('pending');
+ await step('ready:2:mix','sent');
+ assert.equal(events.filter(e=>e.action==='enter').length,1);
+});
+test('a view opened by an active admission retains its known slot across a round change',async()=>{
+ const {step,g}=fixture();
+ g.priority={owner:{label:'忍战',key:'autoWar',slot:'war:1'},finish(){},claim:()=>true};
+ await step('matching');
+ assert.ok(g.history.get('war:1').message);
+ assert.ok(!g.history.has('war:visible'));
+ g.priority.owner=null;
+ await step('pending');
+ await step('ready:2:mix','sent');
 });
 test('a registered but ineligible cross round never falls back to another battlefield',async()=>{
  const {g,step,events}=fixture();
