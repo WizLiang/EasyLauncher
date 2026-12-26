@@ -1,0 +1,114 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const {execFileSync,spawnSync}=require('node:child_process');
+const {activityClasses}=require('../app/src/main/activity-classes');
+const {readActivityCode,patchActivityViews}=require('../app/src/main/activity-code-swf');
+const {jigsawOwner,jigsawItem,jigsawBindings}=require('../app/src/main/jigsaw-view');
+const {combineActivityFallbacks}=require('../app/src/main/visibility-resource');
+const {tag}=require('../app/src/main/visibility-swf');
+const owners=new Set([jigsawOwner,jigsawItem]);
+
+test('the opt-in puzzle helper matches its Haxe source and only drives panel controls',()=>{
+  const {defaults}=require('../app/src/main/settings');
+  assert.equal(defaults.autoNinjaJigsaw,false);
+  const source=fs.readFileSync(require.resolve('../scripts/activity/EasyJigsaw.hx'),'utf8').replace(/\r\n/g,'\n');
+  const compiled=require('../app/src/main/jigsaw-adapter.json');
+  assert.equal(createHash('sha256').update(source).digest('hex'),compiled.source);
+  const bytes=Buffer.from(compiled.abc,'base64');
+  assert.equal(bytes.readUInt32LE(0),0x002e0010);
+  for (const name of ['一键完成','easyJigsaw','gameBtn','recieveBtn','dispatchEvent'])assert.ok(bytes.includes(name));
+  for (const name of ['ExternalInterface','NinjaJigsawRecieveCommand','URLLoader','sendCommand'])assert.ok(!bytes.includes(name));
+});
+
+test('the three puzzle difficulties progress only after the requested state changes',t=>{
+  if(spawnSync('haxe',['--version']).error?.code==='ENOENT')return t.skip('requires Haxe');
+  execFileSync('haxe',['-cp','scripts/activity','-main','JigsawTest','--interp']);
+});
+
+// A minimal two-class UI with synthetic indices. No game resources or logic.
+function fixture({time='time',query='NinjaJigsawQueryCommand',play='startGameHandler',tail=4,locals=6,shift=0}={}) {
+  const b=(...items)=>Buffer.from(items.flat());
+  const pkg=jigsawOwner.slice(0,jigsawOwner.lastIndexOf('.'));
+  const namespaces=['',pkg,'cfgData.dataStruct','miniGame.cmds',pkg.split('.activitys')[0]];
+  const keys=[...Array.from({length:shift},(_,i)=>'unused'+i),'NinjaJigsawActivityView','NinjaJigsawItem','_view','MovieClip','_items','Vector',
+    '_data',query,'NinjaJigsawItemUI','NinjaJigsawActivityInfo','reload','queryCompleteHandler','recieveCompleteHandler',
+    play,'dispose','recieveRewadsHandler','clickHandler','void','Event','MouseEvent','CommandEvent','currentTarget',
+    'data','limit','Object','ActivityJigsawCFG','Const','NINJA_JIGSAW','StartupMiniGameCommand','difficulty','call'];
+  const names=[...namespaces,...keys,time];
+  const k=name=>keys.indexOf(name)+1;
+  const ns=name=>name.startsWith('Ninja')?2:name==='ActivityJigsawCFG'?3:name==='StartupMiniGameCommand'?4:name==='Const'?5:1;
+  const slot=(key,type)=>[k(key),0,0,typeof type==='number'?type:k(type),0];
+  const fn=(name,id)=>[k(name),1,0,id];
+  const header=(name,n)=>[k(name),0,0,0,0,n];
+  const method=arg=>arg?[1,k('void'),k(arg),0,0]:[0,k('void'),0,0];
+  function body(id,n,code=[]){
+    const ops=[0xd0,0x30,...code,0x47];
+    return b(id,6,n,0,1,ops.length,ops,0,0);
+  }
+  const item=k('NinjaJigsawItem'),cmd=k('StartupMiniGameCommand');
+  return Buffer.concat([
+    b(0,0,0,0,0,16,0,46,0,1,1,1,names.length+1),
+    ...names.map(name=>Buffer.concat([b(name.length),Buffer.from(name)])),
+    b(namespaces.length+1,...namespaces.map((_,i)=>[22,i+1]),1,keys.length+2),
+    ...keys.map((name,i)=>b(7,ns(name),i+namespaces.length+1)),b(29,k('Vector'),1,item),
+    b(7,method(),method('CommandEvent'),method('CommandEvent'),method('Event'),method(),method('Event'),method('MouseEvent')),
+    b(0,2,header('NinjaJigsawActivityView',9),slot('_view','MovieClip'),slot('_data',query),slot('_items',keys.length+1),
+      fn('reload',0),fn('queryCompleteHandler',1),fn('recieveCompleteHandler',2),fn(play,3),fn('dispose',4),fn('recieveRewadsHandler',5),
+      header('NinjaJigsawItem',3),slot('_view','NinjaJigsawItemUI'),slot('_data','NinjaJigsawActivityInfo'),fn('clickHandler',6),
+      0,0,0,0,0,7),
+    body(0,2,[0x5d,k(query),0x4a,k(query),0,0x80,k(query),0xd5]),
+    body(1,2,[0x47]),body(2,2,[0x47]),
+    body(3,locals,[0x20,0x80,k('ActivityJigsawCFG'),0x63,5,0xd1,0x66,k('currentTarget'),0x60,item,0x87,0x80,item,0xd6,
+      0x2c,names.length,0xd2,0x66,k('data'),0x66,k('limit'),0x55,1,0x80,k('Object'),0xd7,
+      0x5d,cmd,0x60,k('Const'),0x66,k('NINJA_JIGSAW'),0xd0,0x66,k('reload'),0xd3,0xd2,0x66,k('data'),
+      0x66,k('difficulty'),0x4a,cmd,tail,0x4f,k('call'),0]),
+    body(4,1),body(5,2),body(6,2)
+  ]);
+}
+function movie(data){
+  const body=Buffer.concat([Buffer.alloc(5),tag(82,data),Buffer.alloc(2)]);
+  const header=Buffer.from('FWS\x0b\0\0\0\0','binary');
+  header.writeUInt32LE(body.length+8,4);
+  return Buffer.concat([header,body]);
+}
+
+test('jigsaw works without Damo and keeps the original query, launch, claim and manual handlers',()=>{
+  for (const shift of [0,11]){
+    const src=fixture({shift}),input=movie(src);
+    const original=activityClasses(src,owners);
+    const hooks=jigsawBindings(original);
+    assert.deepEqual(hooks.map(h=>h.action),['bind','reply','reward','prepare','close']);
+    const actual=combineActivityFallbacks(input,'j',readActivityCode(input),key=>assert.equal(key,'j'));
+    const blocks=readActivityCode(actual).code;
+    assert.equal(blocks.length,2);
+    assert.ok(blocks[0].data.includes('EasyLauncher.jigsaw\0'));
+    const updated=activityClasses(blocks[1].data,owners);
+    for(const [id,before] of original.methods){
+      const after=updated.methods.get(id);
+      const hook=hooks.find(h=>h.body===before);
+      if(!hook){assert.deepEqual(before.code,after.code);continue;}
+      const split=hook.afterInit??2;
+      assert.ok(after.code.length>before.code.length);
+      assert.ok(after.stack>=hook.fields.length+1);
+      assert.deepEqual(after.code.subarray(0,split),before.code.subarray(0,split));
+      assert.deepEqual(after.code.subarray(split+after.code.length-before.code.length),before.code.subarray(split));
+    }
+    assert.equal(patchActivityViews(actual,'j'),null);
+    assert.equal(patchActivityViews(input,'dw'),null);
+  }
+});
+
+test('rejects unknown fields, launch arguments and partial puzzle panels',()=>{
+  for(const options of [{time:'timer'},{play:'startNewGame'},{query:'NewQuery'},{tail:3},{locals:4}]){
+    assert.equal(patchActivityViews(movie(fixture(options)),'j'),null);
+  }
+});
+
+test('a legacy training fallback cannot replace a working jigsaw panel',()=>{
+  const patches={patchActivityWithJigsaw:()=>null,patchWeaponTraining:()=> 'training',
+    patchActivityViews:(base,keys)=>base==='source' && keys.includes('j')?{bytes:'puzzle',applied:'j'}:null};
+  assert.equal(combineActivityFallbacks('source','jw',null,key=>assert.equal(key,'j'),patches),'puzzle');
+});

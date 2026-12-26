@@ -196,6 +196,11 @@ test('control fallback can accompany training without duplicating either helper'
   const mixed = attachDamoControls(result.bytes,true);
   assert.equal(readActivityCode(mixed).code.length,4);
   assert.equal(attachDamoControls(mixed,true),null);
+  const puzzle = require('../app/src/main/jigsaw-view').jigsawHelper();
+  const withPuzzle = attachDamoControls(movie(puzzle,markers),false);
+  assert.equal(readActivityCode(withPuzzle).code.length,3);
+  puzzle[puzzle.length-1]^=1;
+  assert.equal(attachDamoControls(movie(puzzle,markers),false),null);
 });
 
 test('ambiguous training blocks leave valid siblings intact', () => {

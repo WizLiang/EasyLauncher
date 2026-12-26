@@ -112,7 +112,7 @@ function activityClasses(data, owners, mailFilter=false) {
     if (entry?.kind === 29 && entry.params.length === 1) {
       const base = names.values[entry.base]?.name;
       const item = names.values[entry.params[0]]?.name;
-      if (base === 'Vector' && item === 'CylinderView') return 'Vector<CylinderView>';
+      if (base === 'Vector' && (item === 'CylinderView' || item === 'NinjaJigsawItem')) return 'Vector<'+item+'>';
     }
     return entry?.name;
   }
@@ -193,7 +193,7 @@ function activityClasses(data, owners, mailFilter=false) {
     // Flash resolves the battle helpers in the explicit empty package.
     // Index zero is a reserved pool entry and breaks getlex on PPAPI 32.
     const explicitPackage = calls.some(c=>c.guard || c.helper==='EasyBattleEffectCleanup' ||
-      c.helper==='EasyBattleUnitDetails' || c.helper==='EasyCarnivalOdds');
+      c.helper==='EasyBattleUnitDetails' || c.helper==='EasyCarnivalOdds' || c.helper==='EasyJigsaw');
     function literal(value) {
       const bytes = Buffer.from(value);
       return strings.append(Buffer.concat([index(bytes.length),bytes]));
@@ -208,7 +208,7 @@ function activityClasses(data, owners, mailFilter=false) {
       }
       return references.get(text);
     }
-    for (const {body, helper, action, fields, before, registers, optionalCleanup, guard} of calls) {
+    for (const {body, helper, action, fields, before, registers, optionalCleanup, guard, afterInit} of calls) {
       const args = fields.map((id,i) => {
         const local = registers?.[i] ?? 0;
         ensure(Number.isInteger(local) && local >= 0 && local < body.locals && local <= 3);
@@ -235,7 +235,10 @@ function activityClasses(data, owners, mailFilter=false) {
         continue;
       }
       ensure(!body.handlers.length);
-      const split = before ? 2 : code.length - 1;
+      // Only after a verified straight-line local initializer, before any branches.
+      if (afterInit !== undefined) ensure(helper === 'EasyJigsaw' && Number.isInteger(afterInit) &&
+        afterInit > 2 && afterInit < code.length && (action === 'bind' || action === 'prepare'));
+      const split = afterInit ?? (before ? 2 : code.length - 1);
       edits.push({at,end,bytes:Buffer.concat([index(Math.max(stack, fields.length+1)),
         data.subarray(rest,lengthAt),index(code.length+invoke.length),
         code.subarray(0,split),invoke,code.subarray(split)])});
@@ -249,7 +252,7 @@ function activityClasses(data, owners, mailFilter=false) {
     }
     return Buffer.concat([...parts,data.subarray(cursor)]);
   }
-  return {classes,methods,guardedMethods,signatures,assemble,names:names.values};
+  return {classes,methods,guardedMethods,signatures,assemble,names:names.values,strings:strings.values};
 }
 
 module.exports = { activityClasses, guardBranch };
