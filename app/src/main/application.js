@@ -395,13 +395,9 @@ function start({ app, paths, settings, resource }) {
         }
         if (!fallback || loginContext.revoked || guest.isDestroyed()) return;
         const entry = fallback(url);
-        if (entry) {
-          if (!officialSessions.markUnverified(loginContext, guest)) return;
-          officialSessions.clearStaleTicket(loginContext, guest.session).finally(() => {
-            if (!loginContext.revoked && !guest.isDestroyed()) {
-              guest.loadURL(entry).catch(() => log('返回官方登录入口失败'));
-            }
-          });
+        if (entry && officialSessions.handleLoginReturn(loginContext, guest) &&
+            !loginContext.revoked && !guest.isDestroyed()) {
+          guest.loadURL(entry).catch(() => log('返回官方登录入口失败'));
         }
       });
       guest.on('did-frame-navigate', (_event, url, status, _text, isMainFrame) => {
