@@ -1,5 +1,22 @@
 'use strict';
 
+const confirmReasons=new Map([
+ ['confirm-dialog','撤退确认框上有其他弹窗，请手动核对'],
+ ['confirm-covered','撤退确认按钮被遮挡，点击会由其他控件接收'],
+ ['confirm-child','撤退确认按钮内另有可点击控件，未操作'],
+ ['confirm-detached','撤退确认按钮不在当前战斗面板内，未操作'],
+ ['confirm-disabled','撤退确认按钮当前不可用，未操作'],
+ ['confirm-unknown','撤退确认时未能核对其他游戏弹窗，未操作'],
+ ['reward-dialog','通灵兽奖励弹窗上有其他弹窗，请手动核对'],
+ ['reward-covered','通灵兽奖励的确定按钮被其他控件遮挡'],
+ ['reward-child','通灵兽奖励按钮内另有可点击控件，未操作'],
+ ['reward-disabled','通灵兽奖励面板或确定按钮当前不可用'],
+ ['reward-ambiguous','检测到多个通灵兽奖励面板，未操作'],
+ ['reward-open','通灵兽奖励弹窗尚未关闭，请手动核对'],
+ ['reward-unverified','通灵兽奖励弹窗或剩余攻击次数未确认'],
+ ['no-reward','未能再次确认通灵兽奖励弹窗']
+]);
+
 function damaged(text,policy){
  const match=/^(\d{1,15})\/(\d{1,15})$/.exec(text);
  if(!match)return false;
@@ -20,6 +37,8 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
   return message+(await call('leave:'+scene)==='sent'?'，已请求退图':'，请手动退图');
  };
  if(sample==='map0')return finish('通灵兽剩余攻击次数为 0，未开战');
+ if(sample==='native:reward:'||confirmReasons.has(sample)&&sample.startsWith('reward-'))
+  throw Error('上一次通灵兽奖励弹窗尚未处理，请手动确认后再检查');
  if(!/^native:map[12]:$/.test(sample)){
   if(policy==='below447')throw Error('无法直读通灵兽血量，已停止');
   if(sample==='portrait-dialog'||sample==='no-timer')throw Error('请确认通灵兽倒计时和游戏弹窗');
@@ -34,7 +53,8 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
  };
  const send=async action=>{
   check();
-  if(await call(action)!=='sent')throw Error('未确认通灵操作结果，已停止');
+  const result=await call(action);
+  if(result!=='sent')throw Error(confirmReasons.get(result)||'未确认通灵操作结果，已停止');
  };
  let left=Number(sample.slice(-2,-1));
  while(left>0){
@@ -44,7 +64,7 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
   notify('通灵兽剩余 '+left+' 次，直接点击头像');
   await send('activate:'+scene+':map'+left);
   const end=now()+90000;
-  let type,asked=false,confirmed=false,claimed=false,done=false;
+  let type,asked=false,confirmed=false,claimed=false,done=false,blocked;
   while(now()<end){
    await sleep(300);
    const s=await state();
@@ -53,6 +73,10 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
    if(s.battling){
     if(claimed||!Number.isInteger(s.type)||s.type<=0||type!==undefined&&type!==s.type)
      throw Error('通灵战斗类型已变化，已停止');
+    if(asked&&!confirmed&&confirmReasons.has(view)&&blocked!==view){
+     blocked=view;
+     notify(confirmReasons.get(view));
+    }
     if(view==='native:confirm:'&&asked&&!confirmed){
      await send('activate:'+scene+':confirm');
      confirmed=true;
@@ -73,9 +97,14 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
      notify('已点击撤退，等待确认框');
     }
    }else if(type!==undefined){
+    if(!claimed && view.startsWith('reward-') && confirmReasons.has(view) && blocked!==view){
+     blocked=view;
+     notify(confirmReasons.get(view));
+    }
     if(view==='native:reward:'&&!claimed){
      await send('activate:'+scene+':reward');
      claimed=true;
+     notify('已请求关闭通灵兽奖励弹窗，核对剩余攻击次数');
     }else if(claimed&&view===(left===1?'map0':'native:map1:')){
      done=true;break;
     }
@@ -86,4 +115,4 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
  }
  return finish('已确认通灵兽奖励，剩余攻击次数为 0');
 }
-module.exports={capture,damaged};
+module.exports={capture,damaged,confirmReasons};

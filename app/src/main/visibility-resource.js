@@ -43,7 +43,7 @@ function combineActivityFallbacks(bytes, features, movie, report, adapters = {
   const remaining = () => [...features].filter(key => !applied.includes(key)).join('');
   function addViews() {
     const keys = remaining();
-    if (!/[dw]/.test(keys)) return;
+    if (!/[djw]/.test(keys)) return;
     const views = adapters.patchActivityViews(output, keys, output === bytes ? movie : undefined);
     if (!views) return;
     output = views.bytes;
@@ -54,13 +54,13 @@ function combineActivityFallbacks(bytes, features, movie, report, adapters = {
   if (!base && remaining().includes('w')) {
     const training = adapters.patchWeaponTraining(bytes);
     if (training) {
-      // Preserve an existing Damo view if it cannot be reattached to this base.
+      // Preserve every working view if the training base cannot host it.
       const prior = {output, applied, mode};
       output = training;
       applied = 'w';
       mode = undefined;
       addViews();
-      if (prior.applied.includes('d') && !applied.includes('d')) {
+      if ([...prior.applied].some(key => !applied.includes(key))) {
         ({output, applied, mode} = prior);
       }
     }

@@ -47,6 +47,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends haxe
           haxe -cp scripts/activity -main MailFilterTest --interp
+          haxe -cp scripts/activity -main JigsawTest --interp
+          python3 scripts/activity/build.py jigsaw
+          git diff --exit-code -- app/src/main/jigsaw-adapter.json
           haxe -cp scripts/activity -main StreetTest --interp
           python3 scripts/activity/build.py street
           git diff --exit-code -- app/src/main/street-adapter.json

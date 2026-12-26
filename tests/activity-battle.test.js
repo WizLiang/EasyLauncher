@@ -124,6 +124,124 @@ test('battle time starts before the retreat button loads, and Flash dispatch is 
  assert.deepEqual(events,['fight']);
  assert.equal(f.clicks.length,1);
 });
+test('a fallback map uses only BattleView to confirm each retreat, even with a visual layer',async()=>{
+ const sent=[];
+ const f=simulation({modify:({view})=>{
+  assert.notEqual(view,'confirm','no fallback hit testing while the dedicated prompt is live');
+  return {view,flash:'click'};
+ }});
+ const answer=await f.run({click:assert.fail,pressControl:async view=>{
+  sent.push(view);f.advance();return 'sent';
+ },beastConfirm:async press=>{
+  assert.equal(sent[sent.length-1],'fight');
+  if(!press)return 'native:confirm:';
+  sent.push('native');f.advance();return 'sent';
+ }});
+ assert.match(answer,/剩余攻击次数为 0/);
+ assert.deepEqual(sent,['map2','fight','native','reward','map1','fight','native','reward']);
+});
+test('a fallback map closes only the active native reward after each retreat, then verifies quota',async()=>{
+ const sent=[],messages=[];
+ const f=simulation({modify:({view})=>{
+  assert.notEqual(view,'reward','the native panel does not need hit testing on the map');
+  return {view,flash:'click'};
+ }});
+ const answer=await f.run({click:assert.fail,notify:m=>messages.push(m),
+  pressControl:async view=>{sent.push(view);f.advance();return 'sent';},
+  beastReward:async press=>{
+   if(sent[sent.length-1]==='native-reward')return 'missing';
+   assert.equal(sent[sent.length-1],'confirm');
+   if(!press)return 'native:reward:';
+   sent.push('native-reward');f.advance();return 'sent';
+  }});
+ assert.match(answer,/剩余攻击次数为 0/);
+ assert.deepEqual(sent,['map2','fight','confirm','native-reward','map1','fight','confirm','native-reward']);
+ assert.equal(messages.filter(m=>m.includes('等待通灵兽奖励')).length,2);
+ assert.equal(messages.filter(m=>m.includes('核对剩余攻击次数')).length,2);
+});
+test('a lost or obstructed native reward and uncertain closure never switch targets or repeat an attack',async()=>{
+ for(const fault of ['lost','lost-blocked','reward-dialog','reward-ambiguous','reward-disabled','unknown-reply','stale-quota']){
+  let probes=0,closes=0;
+  const sent=[];
+  const f=simulation({modify:({view})=>({view,flash:'click'})});
+  await assert.rejects(f.run({click:assert.fail,
+   pressControl:async view=>{sent.push(view);f.advance();return 'sent';},
+   beastReward:async press=>{
+    if(press){closes++;return fault==='unknown-reply'?'unknown':'sent';}
+    if(fault==='lost')return ++probes===1?'native:reward:':'unknown';
+    if(fault==='lost-blocked')return ++probes===1?'reward-dialog':'unknown';
+    return fault.startsWith('reward-')?fault:'native:reward:';
+   }}),/奖励|剩余攻击次数/);
+  assert.deepEqual(sent,['map2','fight','confirm']);
+  assert.equal(closes,['unknown-reply','stale-quota'].includes(fault)?1:0);
+ }
+});
+test('a reduced counter alone cannot authorize the next fight if the native panel or quota is uncertain',async()=>{
+ for(const after of ['native:reward:','portrait-dialog','unknown','control-error','native:map2:','map0']){
+  const f=simulation({modify:({view})=>({view,flash:'click'})});
+  const sent=[];
+  await assert.rejects(f.run({click:assert.fail,pressControl:async view=>{
+   sent.push(view);f.advance();return 'sent';
+  },beastReward:async press=>{
+   if(!press)return sent.includes('reward')?after:'native:reward:';
+   sent.push('reward');f.advance();return 'sent';
+  }}),/奖励弹窗/);
+  assert.deepEqual(sent,['map2','fight','confirm','reward']);
+ }
+});
+test('legacy reward blockers identify the reward, never a second retreat, and are never clicked',async()=>{
+ for(const reason of ['covered','reward-covered','reward-child','reward-dialog','reward-disabled']){
+  const sent=[];
+  const f=simulation({left:1,modify:({view})=>view==='reward'?{view:'unknown',reason}:{view,flash:'click'}});
+  await assert.rejects(f.run({click:assert.fail,beastReward:async press=>{
+   assert.equal(press,false);return 'unknown';
+  },pressControl:async view=>{sent.push(view);f.advance();return 'sent';}}),/奖励/);
+  assert.deepEqual(sent,['map1','fight','confirm']);
+ }
+});
+test('losing a dedicated prompt, a real dialog or an unknown result cannot redirect a confirm click',async()=>{
+ for(const fault of ['lost','lost-blocked','confirm-dialog','confirm-covered','confirm-child','confirm-disabled','confirm-detached','confirm-unknown','ambiguous']){
+  let probes=0,presses=0;
+  const sent=[];
+  const f=simulation({left:1,modify:({view})=>{
+   assert.notEqual(view,'confirm');
+   return {view,flash:'click'};
+  }});
+  await assert.rejects(f.run({click:assert.fail,pressControl:async view=>{
+   sent.push(view);f.advance();return 'sent';
+  },beastConfirm:async press=>{
+   if(press){presses++;return 'unknown';}
+   if(fault==='lost')return ++probes===1?'native:confirm:':'unknown';
+   if(fault==='lost-blocked')return ++probes===1?'confirm-dialog':'unknown';
+   if(fault==='ambiguous')return 'native:confirm:';
+   return fault;
+  }}),/确认/);
+  assert.deepEqual(sent,['map1','fight']);
+  assert.equal(presses,fault==='ambiguous'?1:0);
+ }
+});
+test('older bridges may use a unique prompt, and the beast probe is never run for fox',async()=>{
+ for(const kind of ['beast','fox']){
+  const f=simulation({kind,left:1,modify:({view})=>({view,flash:'click'})});
+  const sent=[];
+  await f.run({click:assert.fail,beastReward:async press=>{
+   assert.equal(kind,'beast');assert.equal(press,false);return 'missing';
+  },beastConfirm:async press=>{
+   assert.equal(kind,'beast');assert.equal(press,false);return 'unknown';
+  },pressControl:async view=>{sent.push(view);f.advance();return 'sent';}});
+  assert.deepEqual(sent,kind==='beast'?['map1','fight','confirm','reward']:['fight','confirm']);
+ }
+});
+test('a blocked beast confirmation stops after a single retreat, without replaying it',async()=>{
+ for(const [reason,expected] of [['confirm-covered',/撤退确认按钮被遮挡/],['confirm-dialog',/撤退确认框上有其他弹窗/]]){
+  const f=simulation({left:1,modify:p=>p.view==='confirm'?{view:'unknown',reason}:{view:p.view,flash:'click'}});
+  const events=[],notifications=[];
+  await assert.rejects(f.run({click:assert.fail,notify:m=>notifications.push(m),
+   pressControl:async view=>{events.push(view);f.advance();return 'sent';}}),expected);
+  assert.deepEqual(events,['map1','fight']);
+  assert.ok(notifications.includes('已点击撤退，等待确认框'));
+ }
+});
 test('both activities survive two missed retreat samples and never double-click',async()=>{
  for(const kind of ['fox','beast']){
   let samples=0;

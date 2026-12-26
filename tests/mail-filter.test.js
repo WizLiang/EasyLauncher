@@ -14,9 +14,15 @@ if(process.env.MAIL_SAMPLE)test('installed helper keeps the native mail componen
  const src=fs.readFileSync(process.env.MAIL_SAMPLE);
  const blocks=readActivityCode(filterMail(src)).code;
  assert.equal(blocks.length,3);
- for(const label of ['跳过日印','跳过月印'])assert.ok(blocks[0].data.includes(label));
+ for(const label of ['筛选领取','确认领取','跳过日印','跳过月印'])assert.ok(blocks[0].data.includes(label));
  const {activityClasses}=require('../app/src/main/activity-classes');
  const abc=activityClasses(blocks[1].data,new Set(['.EasyMailAssist']),true);
+ const before=activityClasses(readActivityCode(src).code[0].data,new Set(['.EasyMailAssist']),true).guardedMethods.get(6);
+ const after=abc.guardedMethods.get(6);
+ const added=after.code.length-before.code.length;
+ assert.ok(added>0);
+ assert.deepEqual(after.code.subarray(2+added),before.code.subarray(2));
+ assert.deepEqual(after.handlers,before.handlers.map(h=>({...h,from:h.from+added,to:h.to+added,target:h.target+added})));
  assert.ok(abc.methods.get(3).code.includes(Buffer.from('d26622732400ab','hex')));
  assert.ok(!abc.methods.get(3).code.includes(Buffer.from('d26622736004ab','hex')));
  assert.equal(abc.methods.get(5).code[2],0x60);
@@ -46,7 +52,7 @@ test('AVM2 guard rejects excluded mail and resumes only when skip is false',()=>
  assert.equal(evaluate(true),false);
  assert.equal(evaluate(false),'original');
 });
-test('a failed dual-button adaptation must not expose the day-only claim button',t=>{
+test('a failed filter menu adaptation must not expose the day-only claim button',t=>{
  const assets=require('../app/src/main/flash-assets');
  const input=Buffer.from('test mail');
  const incompatible=Buffer.from('unrecognized day-only helper');
