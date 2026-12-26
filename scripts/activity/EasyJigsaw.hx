@@ -11,7 +11,22 @@ import flash.utils.Timer;
 #end
 
 @:keep class EasyJigsaw {
- // The native panel presents exactly three difficulties, in order.
+ // The native panel can sort the rows in descending difficulty. Keep the
+ // progress in play order, but use the matching native item for each click.
+ public static function rowIndices(rows:Array<Dynamic>):Array<Int> {
+  if(rows==null || rows.length!=3)return null;
+  var index=[-1,-1,-1];
+  for(i in 0...3){
+   var row=rows[i];
+   if(row==null || (row.difficulty!=0 && row.difficulty!=1 && row.difficulty!=2) ||
+      (row.state!=0 && row.state!=1 && row.state!=2))return null;
+   var difficulty:Int=row.difficulty;
+   if(index[difficulty]!=-1)return null;
+   index[difficulty]=i;
+  }
+  return index;
+ }
+
  // States are 0 (play), 1 (collect) and 2 (finished). Never repeat an action
  // just because another refresh or an old reply reached the panel.
  public static function next(states:Array<Int>,previous:Array<Int>):Int {
@@ -180,21 +195,19 @@ import flash.utils.Timer;
   // The game owns a Vector.<NinjaJigsawItem>. Inferring Array here makes
   // AVM2 coerce the vector and throw #1034 before the first button is ready.
   var items:Dynamic=s.items, ui:Dynamic=s.ui;
+  var indices=rowIndices(rows);
+  if(indices==null){stop(s,"难度或状态异常");return;}
   var states:Array<Int>=[];
-  for(i in 0...3){
-   var row=rows[i];
-   if(row==null || items[i].data!=row || row.difficulty!=i ||
-      (row.state!=0 && row.state!=1 && row.state!=2)){
-    stop(s,"进度未确认");return;
-   }
-   states.push(row.state);
+  for(i in indices){
+   if(items[i].data!=rows[i]){stop(s,"面板进度不同步");return;}
+   states.push(rows[i].state);
   }
   var index=next(states,s.previous);
   if(index<0){stop(s,"进度未确认");return;}
   if(index==3){stop(s,"全部已领取");return;}
   if(!s.running){caption(s,"一键完成",true);return;}
 
-  var item=items[index], row=item.view;
+  var item=items[indices[index]], row=item.view;
   var play=states[index]==0;
   var target:Dynamic=play?row.gameBtn:row.recieveBtn;
   if(ui.stage==null || !ui.visible || !row.visible || !ui.contains(row) ||
