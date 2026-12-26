@@ -211,7 +211,7 @@ class PlayerVisibility {
       if (method === 'Runtime.executionContextDestroyed') {
         if (!this.contexts.delete(params.executionContextId)) return;
         this.potionContexts.delete(params.executionContextId);
-        if (this.officialGameContexts.delete(params.executionContextId)) this.carnival?.reset();
+        if (this.officialGameContexts.delete(params.executionContextId)) this.carnival?.hide();
         this.merchantContexts.delete(params.executionContextId);
         this.probeContexts.delete(params.executionContextId);
         this.clearCombatPowerContext(params.executionContextId);
@@ -224,7 +224,7 @@ class PlayerVisibility {
       if (method === 'Runtime.executionContextsCleared') {
         this.resetMerchantPreference();
         this.featureContexts.clear();
-        this.carnival?.reset();
+        this.carnival?.hide();
         this.resetShopWatch();
         this.festivalGifts.stop();
         this.onlineGifts.stop(); this.fairyActivity.stop(); this.dailyQueue.stop('游戏页面已变化，任务队列已停止'); this.meowQuiz.stop('游戏页面已变化，喵问答已停止'); this.sealedNinja.stop(); this.teamDungeon.stop(); this.treasure.stop(); this.abundance.stop(); this.ninjaQuiz.stop(); this.survival.stop(); this.rankedBattle.stop(); this.arena.stop(); this.befall.stop(); this.wanted.stop(); this.escort.stop();
@@ -465,7 +465,7 @@ class PlayerVisibility {
     }
   }
   resetRole() {
-    this.carnival?.reset();
+    this.carnival?.hide();
     this.loginConfirmed = false;
     this.revision++;
     this.resetMerchantPreference();

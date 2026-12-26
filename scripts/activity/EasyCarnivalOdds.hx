@@ -59,9 +59,12 @@ import flash.utils.Dictionary;
  static function measure(prizes:Dynamic,lookup:Int->Int->String):Dynamic {
   if(prizes==null || prizes.length!=11)return null;
   var weights:Array<Int>=[];
+  var layout="";
   var next=0, total=0, coupons=0, unknown=0;
   for(slot in 0...16){
-   // The game omits the five permanent tiles from the response.
+   // The five permanent jackpot tiles contribute 6 to the denominator.
+   // B is a weight class, not an item ID. Only a returned award with id 1
+   // is a five-discount coupon, even though slot 0 has that same weight.
    var weight=0;
    if(slot==0)weight=2;
    else if(slot==4 || slot==7 || slot==10 || slot==13)weight=1;
@@ -71,6 +74,8 @@ import flash.utils.Dictionary;
     var item=prize.award[0];
     if(item==null || !(item.id>0) || item.id>2147483647 || Math.floor(item.id)!=item.id)return null;
     var id:Int=item.id;
+    var amount:Int=item.num==null?0:item.num;
+    layout+=(next==1?"":",")+id+","+amount;
     if(id==1)coupons++;
     weight=byId(id);
     if(weight==0 && id>10){
@@ -81,7 +86,7 @@ import flash.utils.Dictionary;
    weights.push(weight);
    total+=weight;
   }
-  return {weights:weights,total:total,coupons:coupons,unknown:unknown,
+  return {weights:weights,total:total,coupons:coupons,unknown:unknown,layout:layout,
           chance:unknown==0 ? 2.0*coupons/total : null};
  }
 
@@ -160,7 +165,8 @@ import flash.utils.Dictionary;
     var free:Int=Math.floor(pool.lotteryTimesUlimit-pool.lotteryTimes);
     var seconds:Int=Math.floor(pool.leftRefreshTime);
     var coupons:Int=outcome.coupons, total:Int=outcome.total;
-    value="["+coupons+","+total+","+(free<0?0:free)+","+seconds+"]";
+    var layout:String=outcome.layout;
+    value="["+coupons+","+total+","+(free<0?0:free)+","+seconds+",["+layout+"]]";
    }
   }catch(_:Dynamic){}
   try {

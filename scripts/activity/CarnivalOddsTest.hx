@@ -11,6 +11,13 @@ class CarnivalOddsTest {
   var wheel=make([1,20400244,2,3,888,10191406,10800038,1,12300033,12300009,10190070]);
   var stats=EasyCarnivalOdds.measure(wheel,lookup);
   if(stats.total!=119 || stats.unknown!=0 || stats.coupons!=2 || stats.chance!=4/119)throw "weight calculation";
+  var same=EasyCarnivalOdds.measure(wheel,lookup);
+  if(stats.layout!=same.layout || stats.layout.split(",").length!=22)throw "unstable pool";
+  wheel[1].award[0].id=20400248;
+  var changed=EasyCarnivalOdds.measure(wheel,lookup);
+  if(stats.layout==changed.layout || stats.chance!=changed.chance)throw "equal weight, new pool";
+  wheel[1].award[0].num=3;
+  if(changed.layout==EasyCarnivalOdds.measure(wheel,lookup).layout)throw "quantity changed";
   var grades=[for(i in 0...16)EasyCarnivalOdds.grade(stats.weights[i])].join("");
   if(grades!="BBACADEAFGABDAFD")throw grades;
   for(n in 1...12){
@@ -27,7 +34,7 @@ class CarnivalOddsTest {
   if(EasyCarnivalOdds.draws(0.1,0.19)!=2)throw "exact threshold";
   if(Math.abs(EasyCarnivalOdds.cumulative(0.1,10)-0.6513215599)>1e-10)throw "cumulative";
   var zero=EasyCarnivalOdds.measure(make([for(i in 0...11)20400256]),lookup);
-  if(zero.chance!=0 || zero.total!=28)throw "same weight does not mean coupon";
+  if(zero.coupons!=0 || zero.chance!=0 || zero.total!=28)throw "permanent tile and same weight are not coupons";
   wheel[0].award[0].id=777;
   var unknown=EasyCarnivalOdds.measure(wheel,lookup);
   if(unknown.chance!=null || unknown.unknown!=1 || EasyCarnivalOdds.grade(unknown.weights[1])!="?")throw "unknown";

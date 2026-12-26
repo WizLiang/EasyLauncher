@@ -590,6 +590,7 @@ function start({ app, paths, settings, resource }) {
           log('角色会话：已确认角色');
           const card = accounts.findZone(qq, zoneId);
           const controller=visibilityControllers.get(guest);
+          controller?.carnival?.bindRole(card?.id);
           if(controller){
             if (settings.get('isolateMapPlayers')) syncMapPlayers(controller);
             if (settings.get('autoMerchantPotions')) {

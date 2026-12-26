@@ -55,6 +55,9 @@ footer #quit{padding:0}
 #customRenderDensityForm:not([hidden]) { display:flex; align-items:center; gap:8px; border-top:1px solid var(--line); }
 #customRenderDensityForm label { flex:1; border-top:0; }
 #carnivalThresholdRow[hidden] { display:none; }
+#carnivalThresholdRow { padding-block:6px; }
+#carnivalThresholdRow small { display:block; font-size:12px; color:var(--sub); line-height:1.55; }
+#carnivalThresholdRow #carnivalThresholdError { color:var(--error,#cc4747); }
 #carnivalThreshold, #customRenderDensityForm input, #customRenderDensityForm button { height:30px; border:1px solid var(--line); border-radius:7px; background:var(--panel); color:var(--text); font:inherit; }
 #carnivalThreshold, #customRenderDensityForm input { width:82px; padding:4px 8px; }
 #customRenderDensityForm button { padding:0 10px; }

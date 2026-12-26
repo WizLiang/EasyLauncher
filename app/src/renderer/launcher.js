@@ -206,9 +206,16 @@ async function initialize() {
     if (thresholdRow) thresholdRow.hidden = !input.checked;
     const dailyStep = key === 'dailyTasks' && document.getElementById('dailyGuideStep');
     if (dailyStep) dailyStep.hidden = !input.checked;
-    const feedback = key === 'speedMode' ? document.getElementById('speedModeError') : message;
+    const thresholdError = key === 'carnivalThreshold' && document.getElementById('carnivalThresholdError');
+    const feedback = thresholdError || (key === 'speedMode' ? document.getElementById('speedModeError') : message);
+    if (thresholdError) input.addEventListener('input', () => { thresholdError.textContent = ''; });
     input.addEventListener('change', async () => {
       const previous = state.settings[key];
+      if (thresholdError && !input.validity.valid) {
+        input.value = previous;
+        thresholdError.textContent = '未保存。请填 2 至 4，最多两位小数。';
+        return;
+      }
       saving.add(input);
       const numeric = (key === 'carnivalThreshold' && input.value !== '') || key === 'speedToggleRate' || key === 'gameFrameRate' || (key === 'renderWidth' && input.value !== 'auto');
       const next = input.type === 'checkbox' ? input.checked : numeric ? Number(input.value) : input.value;
