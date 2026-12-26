@@ -47,7 +47,7 @@ class OfficialSessions {
     // A failed login still owns this profile. Only its original guest may retry.
     if (role?.heldPartition && !role.browserPartition) {
       const held = this.live.get(role.heldPartition);
-      if (held && !held.revoked && !this.pendingUnlinks.has(role.heldPartition)) {
+      if (held && !held.switchingZone && !held.revoked && !this.pendingUnlinks.has(role.heldPartition)) {
         const loginGuests = [...(guests || [])]
           .filter(guest => !guest.isDestroyed() && held.unverified.has(guest))
           .map(guest => guest.id);
@@ -85,7 +85,7 @@ class OfficialSessions {
   }
 
   prepareReentry(owner, tabId, card, source, guest) {
-    if (!card || !source || !source.remembered || !source.fixedRole || source.revoked || source.switchingZone ||
+    if (!card || !source?.confirmed || !source.remembered || !source.fixedRole || source.revoked || source.switchingZone ||
         this.live.get(source.partition) !== source || this.pendingUnlinks.has(source.partition) ||
         source.uses !== 1 || source.unverified.size !== 1 || !source.unverified.has(guest) ||
         !card.heldPartition || card.heldPartition !== source.partition || card.browserPartition ||
@@ -180,7 +180,7 @@ class OfficialSessions {
       ctx = { partition, remembered, switchingZone, sameAccount, verifyingLegacy:verify, legacyBrowser:isLegacyAccountPartition(partition),
         fixedRole: !!card || remembered, qq, zone, serial: requestSerial,
         pendingCardId: card && !card.zoneId && partition !== role?.browserPartition ? card.id : null,
-        uses: 0, revoked: false, resetTabs: new Set(), unverified: new Set() };
+        uses: 0, revoked: false, resetTabs: new Set(), unverified: new Set(), loginRevision: 0 };
       if (local) {
         ctx.pendingTicket = local;
         ctx.continuingLocal = true;
@@ -294,8 +294,10 @@ class OfficialSessions {
     if (!qq || !ctx || !ctx.remembered || ctx.legacyBrowser || ctx.switchingZone || ctx.revoked || ctx.unverified.size || !ses?.cookies?.get) return false;
     if (this.live.get(ctx.partition) !== ctx || this.pendingUnlinks.has(ctx.partition)) return false;
     try {
+      // Reconfirmation or a second read can finish before this read resolves.
+      const revision = ++ctx.loginRevision;
       const cookies = await ses.cookies.get({});
-      if (ctx.revoked || ctx.unverified.size || ctx.qq !== qq || this.live.get(ctx.partition) !== ctx ||
+      if (ctx.loginRevision !== revision || ctx.revoked || ctx.unverified.size || ctx.qq !== qq || this.live.get(ctx.partition) !== ctx ||
           this.pendingUnlinks.has(ctx.partition)) return false;
       const ticket = captureSessionTicket(qq, cookies);
       if (!ticket) return false;
@@ -306,32 +308,25 @@ class OfficialSessions {
     }
   }
 
-  async clearStaleTicket(ctx, ses) {
-    // A redirect in a different zone cannot prove the original login expired.
-    if (ctx?.legacyBrowser || ctx?.sameAccount) {
-      if (ctx.continuingLocal && !ctx.revoked && !ctx.switchingZone) {
-        this.loginStep('localReturned');
-        this.log('原版登录：官方页面要求重新登录');
-        try {
-          if (this.accounts.retireOriginalSession(ctx.qq, ctx.zone, ctx.partition)) this.changed();
-        } catch (_) { this.log('原版登录：无法更新本机验证状态'); }
-      }
-      return;
+  beginOfficialLogin(ctx, guest) {
+    if (!this.markUnverified(ctx, guest)) return false;
+    ctx.confirmed = false;
+    return true;
+  }
+
+  handleLoginReturn(ctx, guest) {
+    // A redirect alone says nothing about expiry. Keep the profile isolated
+    // until the provider confirms the role, including across a restart.
+    if (!this.beginOfficialLogin(ctx, guest)) return false;
+    if (ctx.continuingLocal && !ctx.switchingZone) {
+      // Stop offering the one-time 1.4.1 continuation, not the original record.
+      this.loginStep('localReturned');
+      try {
+        if (this.accounts.retireOriginalSession(ctx.qq, ctx.zone, ctx.partition)) this.changed();
+      } catch (_) { this.log('原版登录：无法更新本机验证状态'); }
     }
-    if (ctx?.remembered && !ctx.switchingZone && ctx.qq && ctx.zone) {
-      try { this.accounts.saveSessionTicket(ctx.qq, ctx.zone, ctx.partition, null); }
-      catch (_) { this.log('清理失效会话票据失败'); }
-    }
-    if (!ses?.cookies?.get || !ses?.cookies?.remove) return;
-    try {
-      for (const cookie of await ses.cookies.get({})) {
-        const host = String(cookie.domain || '').replace(/^\./, '');
-        if (!/^(?:game\.)?huoying\.qq\.com$/i.test(host)) continue;
-        if (!['skey', 'p_skey', 'access_token', 'openid', 'openkey', 'pfkey'].includes(cookie.name)) continue;
-        const cookiePath = typeof cookie.path === 'string' && cookie.path.startsWith('/') ? cookie.path : '/';
-        await ses.cookies.remove((cookie.secure ? 'https://' : 'http://') + host + cookiePath, cookie.name);
-      }
-    } catch (_) { /* Fallback navigation proceeds even if stale cookie removal fails. */ }
+    this.log('角色会话：直达返回官方入口，等待确认');
+    return true;
   }
 
   disarmForQuit() {
@@ -408,12 +403,24 @@ class OfficialSessions {
   markUnverified(ctx, guest) {
     if (ctx.revoked) return false;
     if (!ctx.remembered || ctx.unverified.has(guest)) return true;
+    ctx.loginRevision++;
     ctx.unverified.add(guest);
     this.loginStep('waiting');
     try {
       // The old browser is already held, so the first navigation changes
       // only the retry target in this window, not the encrypted card.
-      if (!ctx.switchingZone && (ctx.verifyingLegacy || this.accounts.holdLogin(ctx.partition, ctx.qq, ctx.zone))) this.changed();
+      if (ctx.verifyingLegacy) {
+        this.changed();
+        return true;
+      }
+      // A visit to another zone borrows the source browser. Hold its owner
+      // immediately and never associate that browser with the target card.
+      const held = ctx.switchingZone ? this.accounts.holdLogin(ctx.partition) :
+        this.accounts.holdLogin(ctx.partition, ctx.qq, ctx.zone);
+      if (held) {
+        this.loginStep('loginHeld');
+        this.changed();
+      }
       return true;
     } catch (_) {
       this.log('无法保存待确认的登录状态，已停止登录');
@@ -479,6 +486,7 @@ class OfficialSessions {
     if (!card) return false;
     if (remove) this.accounts.remove(card.id);
     else this.accounts.clearLogin(card.id, card.zoneId);
+    this.loginStep(remove ? 'cardRemoved' : 'loginForgotten');
     const qq = normalizeUin(card.qq);
     const key = qq + '/' + card.zoneId;
     const version = ++this.serial;
@@ -496,12 +504,6 @@ class OfficialSessions {
     if (!ctx) return;
     if (resetRole) ctx.resetTabs.delete(resetRole);
     if (ctx.unverified.delete(guest) && !ctx.revoked) {
-      // A cancelled switch must not erase the source role. Isolate it if
-      // the provider took us back to a login page without confirming who.
-      if (ctx.sameAccount) {
-        try { if (this.accounts.holdLogin(ctx.partition)) this.changed(); }
-        catch (_) { this.log('换区后无法保存待确认状态'); this.invalidate(ctx); }
-      }
       if (this.accounts.items.some(card => card.heldPartition === ctx.partition)) {
         this.loginStep('retry');
         this.revoke(ctx);

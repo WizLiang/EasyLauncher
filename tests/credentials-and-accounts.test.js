@@ -1088,9 +1088,11 @@ test('forgetting a card during ticket replay aborts cookie writes and erases sto
   assert.deepEqual(restarted.erased, [first.plan.partition]);
 });
 
-test('clearStaleTicket drops rejected huoying tokens on fallback while keeping hall cookies, and disarmForQuit preserves verified tabs only', async () => {
+test('a login redirect suspends direct entry without deleting stored or browser data, then only a verified tab can save again', async () => {
   const f = fixture([card, { ...card, id: 'b', zoneId: '2' }]);
   const first = f.open('remember', f.accounts.find(card.id));
+  const guest = {}, steps = [];
+  f.sessions.loginStep = step => steps.push(step);
   const jar = cookieJar([
     { domain: '.huoying.qq.com', name: 'skey', value: '@TEST_STALE' },
     { domain: '.huoying.qq.com', name: 'access_token', value: 'TEST_STALE_TOKEN' },
@@ -1102,14 +1104,27 @@ test('clearStaleTicket drops rejected huoying tokens on fallback while keeping h
   f.sessions.confirm(first.ctx, qq, '1', '一区');
   assert.equal(await f.sessions.captureTicket(first.ctx, ses, qq), true);
 
-  await f.sessions.clearStaleTicket(first.ctx, ses);
-  assert.equal(f.accounts.find(card.id).sessionTicket, undefined);
-  assert.equal(jar.items.some(c => /huoying\.qq\.com$/.test(c.domain)), false);
-  assert.equal(jar.items.some(c => c.domain === '.minigame.qq.com' && c.name === 'p_skey'), true);
+  const before = structuredClone(jar.items);
+  const saved = f.vault.read().accounts[0].sessionTicket;
+  assert.ok(saved);
+  assert.equal(f.accounts.saveSessionTicket(qq, '1', first.plan.partition, null), false);
+  assert.deepEqual(f.accounts.find(card.id).sessionTicket, saved);
+  assert.equal(f.sessions.handleLoginReturn(first.ctx, guest), true);
+  assert.deepEqual(steps, ['confirmed', 'waiting', 'loginHeld']);
+  assert.deepEqual(f.vault.read().accounts[0].sessionTicket, saved);
+  assert.deepEqual(jar.items, before);
+  assert.equal(f.accounts.find(card.id).browserPartition, undefined);
+  assert.equal(f.accounts.find(card.id).heldPartition, first.plan.partition);
+  assert.equal(f.accounts.pick(card.id).loginNeedsReview, true);
+  assert.equal(f.accounts.pick(card.id).sessionTicket, undefined);
+  assert.equal(await f.sessions.captureTicket(first.ctx, ses, qq), false);
+  assert.throws(() => f.sessions.prepareReentry({}, 'tab-2000-1', f.accounts.find(card.id), first.ctx, guest), /原标签/);
 
+  assert.ok(f.sessions.confirm(first.ctx, qq, '1', '一区', null, guest));
   assert.equal(await f.sessions.captureTicket(first.ctx, { cookies: { get: async () => [
     { domain: '.huoying.qq.com', name: 'skey', value: '@TEST_FRESH' }
   ] } }, qq), true);
+  assert.notDeepEqual(f.accounts.find(card.id).sessionTicket, saved);
   const second = f.open('remember', f.accounts.find('b'));
   const unverifiedGuest = {};
   second.ctx.unverified.add(unverifiedGuest);
@@ -1406,7 +1421,85 @@ test('unconfirmed login on a known card keeps only an isolated browser profile u
   assert.deepEqual(restarted.erased,[tab.plan.partition]);
 });
 
-test('a rejected ticket is discarded while held and cannot return on role confirmation', async () => {
+test('a same-role refresh without a login transition keeps the last verified snapshot on an empty read', async () => {
+  const f = fixture([card]), guest = {};
+  const {ctx,plan} = f.open('remember',f.accounts.find(card.id));
+  const ses = f.fromPartition(plan.partition);
+  assert.ok(f.sessions.confirm(ctx,qq,'1','一区',null,guest));
+  ses.cookies = cookieJar([{domain:'.huoying.qq.com',name:'skey',value:'SYNTHETIC_OLD'}]);
+  assert.ok(await f.sessions.captureTicket(ctx,ses,qq));
+  const saved = f.vault.read().accounts[0].sessionTicket;
+  assert.ok(f.sessions.confirm(ctx,qq,'1','一区',null,guest));
+  assert.equal(await f.sessions.captureTicket(ctx,{cookies:cookieJar()},qq),false);
+  await f.sessions.release(ctx,undefined,guest);
+  const restart = fixture(f.vault.read(),[plan.partition]);
+  assert.equal(restart.accounts.find(card.id).browserPartition,plan.partition);
+  assert.deepEqual(restart.accounts.find(card.id).sessionTicket,saved);
+});
+
+test('closing a redirected tab keeps its login isolated across restart until explicitly forgotten', async () => {
+  const f = fixture([card]), guest = {};
+  const {ctx,plan} = f.open('remember',f.accounts.find(card.id));
+  const ses = f.fromPartition(plan.partition);
+  f.sessions.confirm(ctx,qq,'1','一区',null,guest);
+  ses.cookies = cookieJar([{domain:'.huoying.qq.com',name:'skey',value:'SYNTHETIC_OLD'}]);
+  assert.ok(await f.sessions.captureTicket(ctx,ses,qq));
+  const saved = f.vault.read().accounts[0].sessionTicket;
+  assert.ok(f.sessions.markUnverified(ctx,guest));
+  assert.ok(f.sessions.handleLoginReturn(ctx,guest));
+  await f.sessions.release(ctx,undefined,guest);
+  assert.deepEqual(f.erased,[]);
+
+  const restart = fixture(f.vault.read(),[plan.partition]);
+  await restart.sessions.drain();
+  const role = restart.accounts.find(card.id);
+  assert.deepEqual(role.sessionTicket,saved);
+  assert.equal(role.heldPartition,plan.partition);
+  assert.equal(role.browserPartition,undefined);
+  assert.equal(restart.accounts.pick(card.id).loginNeedsReview,true);
+  assert.deepEqual(restart.sessions.prepare({},'tab-1000-1',role,role,undefined,OFFICIAL),{chooseLogin:true});
+  assert.deepEqual(restart.erased,[]);
+  assert.ok(restart.sessions.forget(role,false));
+  await restart.sessions.drain();
+  assert.equal(restart.accounts.find(card.id).sessionTicket,undefined);
+  assert.equal(restart.accounts.find(card.id).heldPartition,undefined);
+  assert.deepEqual(restart.erased,[plan.partition]);
+});
+
+test('a late read begun before the login redirect cannot overwrite the newly verified login', async () => {
+  const f = fixture([card]), guest = {};
+  const {ctx,plan} = f.open('remember',f.accounts.find(card.id));
+  f.sessions.confirm(ctx,qq,'1','一区',null,guest);
+  let finish;
+  const pending = new Promise(resolve => {finish = resolve;});
+  const late = f.sessions.captureTicket(ctx,{cookies:{get:()=>pending}},qq);
+  assert.ok(f.sessions.handleLoginReturn(ctx,guest));
+  assert.ok(f.sessions.confirm(ctx,qq,'1','一区',null,guest));
+  const ses = f.fromPartition(plan.partition);
+  ses.cookies = cookieJar([{domain:'.huoying.qq.com',name:'skey',value:'SYNTHETIC_FRESH'}]);
+  assert.ok(await f.sessions.captureTicket(ctx,ses,qq));
+  const saved = f.vault.read().accounts[0].sessionTicket;
+  finish([{domain:'.huoying.qq.com',name:'skey',value:'SYNTHETIC_OLD'}]);
+  assert.equal(await late,false);
+  assert.deepEqual(f.accounts.find(card.id).sessionTicket,saved);
+});
+
+test('only the newest overlapping browser read may update a single verified login', async () => {
+  const f = fixture([card]), guest = {};
+  const {ctx} = f.open('remember',f.accounts.find(card.id));
+  assert.ok(f.sessions.confirm(ctx,qq,'1','一区',null,guest));
+  let finish;
+  const pending = new Promise(resolve => {finish = resolve;});
+  const late = f.sessions.captureTicket(ctx,{cookies:{get:()=>pending}},qq);
+  const cookies = cookieJar([{domain:'.huoying.qq.com',name:'skey',value:'SYNTHETIC_LATEST'}]);
+  assert.ok(await f.sessions.captureTicket(ctx,{cookies},qq));
+  const saved = f.vault.read().accounts[0].sessionTicket;
+  finish([{domain:'.huoying.qq.com',name:'skey',value:'SYNTHETIC_OLD'}]);
+  assert.equal(await late,false);
+  assert.deepEqual(f.accounts.find(card.id).sessionTicket,saved);
+});
+
+test('a held snapshot is never promoted when the provider confirms the role without a new ticket', async () => {
   const f = fixture([card]), guest = {};
   const tab = f.open('remember',f.accounts.find(card.id));
   const ses = f.fromPartition(tab.plan.partition);
@@ -1416,8 +1509,11 @@ test('a rejected ticket is discarded while held and cannot return on role confir
   f.sessions.markUnverified(tab.ctx,guest);
   assert.ok(f.accounts.find(card.id).sessionTicket);
   assert.equal(f.accounts.pick(card.id).sessionTicket,undefined);
-  await f.sessions.clearStaleTicket(tab.ctx,ses);
+  assert.ok(f.sessions.handleLoginReturn(tab.ctx,guest));
+  assert.ok(f.accounts.find(card.id).sessionTicket);
+  ses.cookies.items.length = 0;
   assert.ok(f.sessions.confirm(tab.ctx,qq,'1','一区',null,guest));
+  assert.equal(await f.sessions.captureTicket(tab.ctx,ses,qq),false);
   assert.equal(f.accounts.find(card.id).sessionTicket,undefined);
 });
 
@@ -1508,6 +1604,34 @@ test('wrong guest, competing opens and cancellation cannot take the held role', 
   f.sessions.forget(f.accounts.find(card.id),false);
   assert.equal(await f.sessions.restoreTicket(f.owner,'tab-2000-3'),false);
   assert.equal(f.sessions.authorize(f.owner,retry.partition,retry.url),false);
+});
+
+test('opening the official login from a stalled tab discards its earlier re-entry offer', async () => {
+  const {QQGAME} = require('../app/src/main/game-runtime');
+  const f = await pendingReentry();
+  const source = fs.readFileSync(require.resolve('../app/src/main/application'),'utf8');
+  const start = source.indexOf("handle('open-official-login',");
+  const end = source.indexOf("handle('clear-login-environment',",start);
+  assert.ok(start>=0 && end>start);
+  const win = {webContents:{send(){}}}, loads = [];
+  const guest = Object.assign(f.guest,{id:5,isDestroyed:()=>false,loadURL:async url=>loads.push(url)});
+  const confirmedEntries = new Map([[guest,{qq,zone:'1',offered:true}]]);
+  let open;
+  require('node:vm').runInNewContext(source.slice(start,end),{
+    handle:(_,fn)=>{open=fn;},BrowserWindow:{fromWebContents:()=>win},OFFICIAL,QQGAME,
+    loginContexts:new Map([[guest,f.old.ctx]]),guests:new Map([[win,new Set([guest])]]),
+    games:new Set([win]),selectedGuests:new Map([[win,5]]),visibilityControllers:new Map(),
+    loadRecovery:{take:(_,serial)=>serial===4},officialSessions:f.sessions,confirmedEntries,log(){}
+  });
+  const request = serial=>open({sender:win.webContents},5,OFFICIAL,undefined,serial);
+  assert.equal(await request(3),'changed');
+  assert.ok(confirmedEntries.has(guest));
+  assert.ok(f.old.ctx.confirmed);
+  await request(4);
+  assert.deepEqual(loads,[OFFICIAL]);
+  assert.equal(confirmedEntries.has(guest),false);
+  assert.throws(()=>f.start(),/原标签/);
+  assert.ok(f.accounts.find(card.id).sessionTicket);
 });
 
 test('a late re-entry cannot replace a role already confirmed again in the original tab', async () => {
@@ -1921,6 +2045,28 @@ test('interrupted old login is quarantined for manual retry and no old auth is t
   await f.sessions.release(opened.ctx,undefined,guest);
   assert.ok(choose(f,'a').offer.verifyLegacy);
   assert.equal(f.accounts.pick('a').deviceRemembered,false);
+});
+
+test('a login redirect during a zone switch holds only the source and survives an immediate restart', async () => {
+  const {saved,disk,candidates} = oldInstall();
+  const f = fixture(saved,disk,candidates);
+  const a = choose(f,'a').open('verify-legacy');
+  assert.ok(f.sessions.confirm(a.ctx,qq,'1','one'));
+  await f.sessions.release(a.ctx);
+  const visit = choose(f,'b').open('same-account');
+  const guest = {id: 42, isDestroyed:()=>false};
+  const target = structuredClone(f.accounts.find('b'));
+  assert.ok(f.sessions.handleLoginReturn(visit.ctx,guest));
+  assert.equal(f.accounts.find('a').heldPartition,disk[0]);
+  assert.equal(f.accounts.find('a').browserPartition,undefined);
+  assert.deepEqual(f.accounts.find('b'),target);
+  assert.ok(!f.sessions.cardForWindow(f.accounts.pick('a'),[guest]).loginGuests?.includes(guest.id));
+  const restart = fixture(f.vault.read(),disk,candidates);
+  await restart.sessions.drain();
+  assert.equal(restart.accounts.find('a').heldPartition,disk[0]);
+  assert.ok(choose(restart,'a').offer.verifyLegacy);
+  assert.equal(restart.accounts.find('b').heldPartition,disk[1]);
+  assert.deepEqual(restart.erased,[]);
 });
 
 test('same-account switch cannot delete the source on cancellation or overwrite a target login',async () => {
@@ -2396,7 +2542,7 @@ test('refused upgrade, another profile, replacement or forgetting cannot retry t
     const ctx=sessions.attach(win,ses);
     const guest={};
     sessions.markUnverified(ctx,guest);
-    await sessions.clearStaleTicket(ctx,ses);
+    assert.ok(sessions.handleLoginReturn(ctx,guest));
     await sessions.release(ctx,undefined,guest);
     assert.ok(open().pick('a').canVerifyLegacy);
     assert.equal(open().pick('a').canContinueLocal,undefined);
