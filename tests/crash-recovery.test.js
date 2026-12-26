@@ -26,6 +26,36 @@ test('dead renderer cannot auto-reload during pending plugin countdown',()=>{
  r.crash('plugin');timer();assert.equal(calls,0);
  r.refresh();assert.equal(calls,1);
 });
+test('offline refresh keeps the loaded tab and reconnect waits for one explicit retry',async()=>{
+ const source=require('node:fs').readFileSync(require.resolve('../app/src/renderer/game'),'utf8');
+ const start=source.indexOf('tab.recovery=window.createCrashRecovery(');
+ const end=source.indexOf("webview.addEventListener('did-start-navigation'",start);
+ assert.ok(start>=0&&end>start);
+ const requests=[],notices=[],loads=[];
+ const network={onLine:false},webview={isCrashed:()=>false,reload:()=>requests.push('outer')};
+ const tab={id:'a',_webview:webview,_loadSerial:5};
+ require('node:vm').runInNewContext(source.slice(start,end),{
+  window:{createCrashRecovery:opts=>window.createCrashRecovery({...opts,clock:{Date,clearTimeout}})},
+  tabs:[tab],tab,webview,activeTabId:'a',navigator:network,guestIdFor:()=>7,
+  ipcRenderer:{invoke:async(...args)=>{requests.push(args);return 'frame';}},
+  watchGameLoad:item=>loads.push(item.id),showReminder:(_,message)=>notices.push(message),
+  renderRecovery(){},setTabThrottle(){}
+ });
+ tab.recovery.refresh();
+ assert.match(notices[0],/网络已断开/);
+ assert.equal(tab._loadSerial,5);
+ network.onLine=true;
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(requests,[]);
+ assert.deepEqual(loads,[]);
+ tab.recovery.refresh();
+ tab.recovery.refresh();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(requests,[['refresh-game',7]]);
+ assert.deepEqual(loads,['a']);
+ assert.equal(tab._refreshPending,false);
+});
+
 test('unsettled task is flagged per role after a crash',async()=>{
  const {DailyQueue}=require('../app/src/main/daily-queue');
  const q=new DailyQueue({escort:{active:true,stop:async()=>{}}});
