@@ -52,20 +52,26 @@ import flash.utils.Dictionary;
   return bag.createItemData(id).name;
  }
 
+ static function panelState(parent:Dynamic):Dynamic {
+  // Dictionary implements ArrayAccess. Keep the key explicitly Dynamic so
+  // the compiler does not coerce a DisplayObject to the integer zero.
+  if(panels==null)panels=new Dictionary(true);
+  var state:Dynamic=untyped panels[parent];
+  if(state==null){
+   state={mails:null,extract:null,close:null,trigger:null};
+   untyped panels[parent]=state;
+  }
+  return state;
+ }
+
  // The original helper calls sync before fitting the button and after list changes.
  public static function update(mails:Array<Dynamic>,extract:Dynamic):Void {
   try {
    if(extract==null || extract.parent==null)return;
-   if(panels==null)panels=new Dictionary(true);
-   // Keep the DisplayObject as the Dictionary key. Haxe's ArrayAccess
-   // otherwise infers Int for an untyped local and coerces it to zero.
-   var parent:Dynamic=extract.parent;
-   var state:Dynamic=untyped panels[parent];
-   if(state==null){
-    state={mails:null,close:null};
-    untyped panels[parent]=state;
-   }
+   var state=panelState(extract.parent);
+   state.extract=extract;
    state.mails=mails;
+   if(state.trigger!=null)state.trigger.enabled=mails!=null;
   }catch(_:Dynamic){}
  }
 
@@ -242,43 +248,47 @@ import flash.utils.Dictionary;
   stage.focus=day;
  }
 
- public static function setup(parent:Dynamic,button:Dynamic):Void {
-  // fitNote receives only the legacy day-only assistant. Never expose it
-  // on a binding failure. The game's own 提取全部 stays visible and untouched.
-  button.visible=false;
+ public static function setup(parent:Dynamic,legacy:Dynamic):Void {
+  // fitNote receives the legacy day-only assistant, never 提取全部.
+  // Do not fall back to a button that might collect the user's moon seals.
+  if(parent==null || legacy==null)return;
   try {
-   if(panels==null)return;
-   var state:Dynamic=untyped panels[parent];
-   if(state==null)return;
-   var kind:Dynamic=untyped button.constructor;
+   var state=panelState(parent);
+   if(state.extract==legacy)return;
+   legacy.visible=false;
+   if(state.trigger!=null)return;
+   var kind:Dynamic=untyped legacy.constructor;
    var trigger:Dynamic=untyped __new__(kind);
-   trigger.setSize(120,button.height);
+   trigger.setSize(120,legacy.height);
    trigger.label="筛选领取";
+   trigger.enabled=state.mails!=null;
    trigger.tabEnabled=true;
    trigger.focusRect=true;
-   button.x=button.x+button.width-trigger.width;
-   trigger.x=button.x;
-   trigger.y=button.y;
+   legacy.x=legacy.x+legacy.width-trigger.width;
+   trigger.x=legacy.x;
+   trigger.y=legacy.y;
    trigger.addEventListener(MouseEvent.CLICK,function(e:MouseEvent){
     e.stopPropagation();
-    if(!dispatching && !busy())show(button,trigger,state);
+    if(trigger.enabled)show(legacy,trigger,state);
    });
    trigger.addEventListener(KeyboardEvent.KEY_DOWN,function(e:KeyboardEvent){
     if(e.keyCode!=13 && e.keyCode!=32)return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    show(button,trigger,state);
+    if(trigger.enabled)show(legacy,trigger,state);
    });
    function hide(e:Event){if(state.close!=null)state.close(e);}
    trigger.addEventListener(Event.REMOVED_FROM_STAGE,hide);
-   button.addEventListener(Event.REMOVED,function(e:Event){
-    if(e.target!=button)return;
+   legacy.addEventListener(Event.REMOVED,function(e:Event){
+    if(e.target!=legacy)return;
     hide(e);
-    untyped __delete__(panels,parent);
+    if((untyped panels[parent])==state)untyped __delete__(panels,parent);
+    state.trigger=null;
     if(trigger.parent==parent)parent.removeChild(trigger);
     trigger.dispose();
    });
    parent.addChild(trigger);
+   state.trigger=trigger;
   }catch(_:Dynamic){}
  }
  #end

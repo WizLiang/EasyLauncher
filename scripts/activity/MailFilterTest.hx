@@ -21,7 +21,9 @@ class MailFilterTest {
    };
    if(!EasyMailFilter.same(actual,expected))throw 'wrong preview for '+mask;
   }
-  if(EasyMailFilter.same([10,11],[10,12]) || EasyMailFilter.same([10,11],[10]))
+  if(!EasyMailFilter.same([10,11],[10,11]) || !EasyMailFilter.same([],[]))throw 'unchanged preview';
+  if(EasyMailFilter.same([10,11],[10,12]) || EasyMailFilter.same([10,11],[10]) ||
+     EasyMailFilter.same(null,[]) || EasyMailFilter.same([10,11],[11,10]))
    throw 'changed mail needs another confirmation';
   for(day in [true,false])for(moon in [true,false]){
    if(!EasyMailFilter.check(null,lookup,day,moon))throw 'missing mail';
