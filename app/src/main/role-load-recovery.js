@@ -1,0 +1,79 @@
+'use strict';
+const { gameLocation } = require('./credentials');
+
+// Only track the interval between a game navigation and the first player.
+// Resource failures provide context, never a verdict about the user's login.
+const errors = new Map([
+  ['net::ERR_NAME_NOT_RESOLVED','assetDns'],
+  ['net::ERR_INTERNET_DISCONNECTED','assetOffline'],
+  ['net::ERR_NETWORK_CHANGED','assetOffline'],
+  ['net::ERR_CONNECTION_RESET','assetConnection'],
+  ['net::ERR_CONNECTION_CLOSED','assetConnection'],
+  ['net::ERR_CONNECTION_REFUSED','assetConnection'],
+  ['net::ERR_TIMED_OUT','assetTimeout'],
+  ['net::ERR_CONNECTION_TIMED_OUT','assetTimeout']
+]);
+
+function roleLoadRecovery() {
+  const sessions = new WeakMap(), attempts = new WeakMap();
+  function watch(session) {
+    if (sessions.has(session)) return sessions.get(session);
+    const listeners = new Map();
+    sessions.set(session, listeners);
+    session.webRequest?.onErrorOccurred?.({
+      urls:['https://res.huoying.qq.com/NarutoBeta*/*']
+    }, details => {
+      const code = errors.get(details.error);
+      if (code) listeners.get(details.webContentsId)?.(code);
+    });
+    return listeners;
+  }
+  function http(session, details) {
+    if (details.statusCode >= 400 && details.statusCode <= 599)
+      sessions.get(session)?.get(details.webContentsId)?.('assetHttp');
+  }
+  function attach(guest, record) {
+    const listeners = watch(guest.session), id = guest.id;
+    let serial = 0, pending = false, firstFailure;
+    function clear() {
+      attempts.delete(guest);
+      listeners.delete(id);
+      pending = false;
+      firstFailure = undefined;
+    }
+    guest.on('did-start-navigation', (_event, _url, inPlace, main) => {
+      if (main && !inPlace) clear();
+    });
+    guest.once('destroyed', clear);
+    return function step(name) {
+      if (name === 'game') {
+        clear();
+        pending = true;
+        serial++;
+        listeners.set(id, reason => {
+          if (firstFailure) return;
+          firstFailure = reason;
+          record(reason);
+        });
+      } else if (['player','confirmed','failed','timeout','pluginCrash','rendererExit'].includes(name)) {
+        clear();
+      } else if (pending && (name === 'loadSlow' || name === 'loadTimeout') &&
+          !guest.isDestroyed() && gameLocation(guest.getURL())) {
+        // Only a direct game page may offer this action. Never reload the hall
+        // or a login / challenge iframe on behalf of the user.
+        attempts.set(guest, serial);
+        return { serial, resourceError: !!firstFailure };
+      }
+    };
+  }
+  function take(guest, serial, controller) {
+    if (!Number.isSafeInteger(serial) || attempts.get(guest) !== serial || guest.isDestroyed() ||
+        guest.isLoadingMainFrame() || !gameLocation(guest.getURL()) ||
+        !controller || controller.hasPlayerModel()) return false;
+    attempts.delete(guest);
+    return true;
+  }
+  return {attach, http, take};
+}
+
+module.exports = { roleLoadRecovery };

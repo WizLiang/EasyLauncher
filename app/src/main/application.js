@@ -46,6 +46,7 @@ function start({ app, paths, settings, resource }) {
   const preload = path.join(__dirname, '../preload/bridge.js');
   const {diagnostics,notifyExport}=require('./diagnostics');
   const diagnostic=diagnostics();
+  const loadRecovery = require('./role-load-recovery').roleLoadRecovery();
   const exporting=new WeakSet();
   let backupWarning = '';
   let launcher = null, tray = null, trayMenu = null, accounts, speed, scheduler, videoCache, requestRouter;
@@ -127,7 +128,7 @@ function start({ app, paths, settings, resource }) {
         'https://res.huoying.qq.com/NarutoBeta*/resource.cfg*'
       ]
     }, details => {
-      if (details.statusCode !== 200) return;
+      if (details.statusCode !== 200) return loadRecovery.http(ses, details);
       const m = /^https:\/\/res\.huoying\.qq\.com\/(NarutoBeta\d+\.\d+Build\d+)\//.exec(details.url);
       if (m) cdnPreview.observeLiveVersion(m[1]);
     });
@@ -352,6 +353,10 @@ function start({ app, paths, settings, resource }) {
       if (!loginContext) { guest.destroy(); return; }
       loginContexts.set(guest, loginContext);
       const flash=diagnostic.attachFlash(guest);
+      const loadStep = loadRecovery.attach(guest, reason => {
+        flash.step(reason);
+        log('游戏资源加载异常（' + reason + '）');
+      });
       let trackingReentry=Boolean(loginContext.returnFrom);
       if (trackingReentry) flash.step('reentryStarted');
       const set = guests.get(win); set.add(guest);
@@ -404,6 +409,7 @@ function start({ app, paths, settings, resource }) {
       });
       guest.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
         if (isMainFrame && code !== -3) {
+          loadStep('failed');
           flash.step('failed');
           if ([-7,-21,-101,-102,-105,-106,-118].includes(code)) flash.step('networkError');
           diagnostic.record('load',code);
@@ -429,7 +435,7 @@ function start({ app, paths, settings, resource }) {
       const scheduleActiveFlash = () => {
         if (activeGuest() === guest.id) scheduler?.schedule();
       };
-      guest.on('plugin-crashed',()=>{flash.step('pluginCrash');
+      guest.on('plugin-crashed',()=>{loadStep('pluginCrash');flash.step('pluginCrash');
         const q=visibilityControllers.get(guest)?.dailyQueue;
         const owner=q?.priority?.owner;
         diagnostic.record('plugin',undefined,owner?(owner.label==='组织通灵兽'?'beast':owner.label==='押镖'?'escort':'timed'):
@@ -449,6 +455,7 @@ function start({ app, paths, settings, resource }) {
       });
       guest.on('render-process-gone',(_event,details)=>{
         if(details.reason!=='clean-exit'){
+          loadStep('rendererExit');
           flash.step('rendererExit');
           diagnostic.record('renderer',details.exitCode);
           reportCrash('renderer');
@@ -557,9 +564,10 @@ function start({ app, paths, settings, resource }) {
         onLoginStep: step=>{
           flash.step(step);
           diagnostic.loginStep(step);
-          if (['loadSlow','loadTimeout','timeout'].includes(step) && !loginContext.revoked &&
+          const offer = loadStep(step);
+          if (['loadSlow','loadTimeout','timeout','player'].includes(step) && !loginContext.revoked &&
               !win.isDestroyed() && !win.webContents.isDestroyed() && !guest.isDestroyed())
-            win.webContents.send('role-load-notice',guest.id,step);
+            win.webContents.send('role-load-notice',guest.id,step,offer);
         },
         requirePrimaryIdentity: loginContext.legacyBrowser || loginContext.sameAccount,
         onLoginSaved: () => {
@@ -1549,12 +1557,18 @@ function start({ app, paths, settings, resource }) {
         buttons:['取消','刷新大厅'], defaultId:0, cancelId:0
       })).response === 1
     }));
-    handle('open-official-login', async (event, id, entry, retryCardId) => {
+    handle('open-official-login', async (event, id, entry, retryCardId, stalled) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       const guest = [...(guests.get(win) || [])].find(item => !item.isDestroyed() && item.id === id);
       const ctx = guest && loginContexts.get(guest);
       if (!ctx || ![OFFICIAL, QQGAME].includes(entry)) throw new Error('请先选择游戏标签');
       if (ctx.revoked) throw new Error('此标签的登录已撤销，请关闭标签，从原账号卡重新打开。');
+      if (stalled !== undefined) {
+        if (retryCardId !== undefined || !games.has(win) || win.webContents !== event.sender ||
+            selectedGuests.get(win) !== id || !loadRecovery.take(guest, stalled, visibilityControllers.get(guest)))
+          return 'changed';
+        log('角色加载较慢，用户选择在原标签打开官方入口');
+      }
       if (retryCardId !== undefined) {
         const card = accounts.pick(retryCardId);
         if (!card || !forWindow(event,card).loginGuests?.includes(id))

@@ -9,7 +9,8 @@ const catalog = new Map([
   ['八门修炼','autoEightGates'],['一键达摩','autoDamo'],['忍者拼图','autoNinjaJigsaw'],
   ['任务总动员辅助','missionCardsAssist'],['忍具特训辅助','weaponTrainingAssist'],['商人体力药水','autoMerchantPotions']
 ]);
-const loading = new Set(['loadSlow','loadTimeout','networkError','ambiguous','missingIdentity','checkFailed','game','player','confirmed','timeout','failed','pluginCrash','rendererExit',
+const loading = new Set(['loadSlow','loadTimeout','networkError',
+  'assetDns','assetOffline','assetConnection','assetTimeout','assetHttp','ambiguous','missingIdentity','checkFailed','game','player','confirmed','timeout','failed','pluginCrash','rendererExit',
   'loginPage','loginFrame','selectionPage','hallPage','homePage','cleanupError']);
 const recovery = new Set(['refreshRequested','returnedHome','reentryStarted','reentryConfirmed']);
 const failures = new Set(['response','oversize','timeout','missingAsset','exception','resumeFailed']);
