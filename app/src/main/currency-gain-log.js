@@ -53,22 +53,26 @@ function normalizeChange(currency, oldValue, newValue, timestamp = Date.now()) {
 function createCurrencyGainLog(root, log = () => {}) {
   const directory = path.join(root, '货币变化日志');
   const pending = new Map();
-  let ready;
   let revision = 0;
 
-  async function writeLine(file, line) {
-    if (!ready) {
-      ready = fs.mkdir(directory, { recursive: true }).catch(error => {
-        ready = null;
-        throw error;
-      });
+  async function openJournal(file) {
+    try {
+      return await fs.open(file, 'a+');
+    } catch (error) {
+      // The user may archive the directory while the launcher is running.
+      // Retry the open only, never replay a potentially partial append.
+      if (error.code !== 'ENOENT') throw error;
+      await fs.mkdir(directory, { recursive: true });
+      return fs.open(file, 'a+');
     }
+  }
+
+  async function writeLine(file, line) {
     const previous = pending.get(file) || Promise.resolve();
     const write = previous
       .catch(() => {})
-      .then(() => ready)
       .then(async () => {
-        const handle = await fs.open(file, 'a+');
+        const handle = await openJournal(file);
         try {
           const { size } = await handle.stat();
           const last = Buffer.alloc(1);

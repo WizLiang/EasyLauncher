@@ -78,6 +78,24 @@ test('currency journal records by Beijing day and reader summarizes income and s
   assert.equal(currentDayKey(new Date(at)), '2026-12-24');
 });
 
+test('moving the journal folder while running recreates it on the next change without duplicate appends', async t => {
+  const root = temporaryRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const warnings = [];
+  const log = createCurrencyGainLog(root, message => warnings.push(message));
+  const at = Date.parse('2026-12-24T10:30:45+08:00');
+  const record = n => log.record('1-2', {
+    currency: 'money', oldValue: n, newValue: n + 1, timestamp: at + n
+  });
+  await record(1);
+  fs.renameSync(log.directory, path.join(root, 'archive'));
+  await Promise.all([record(2), record(3)]);
+  const { records } = await createCurrencyLogReader(root).readDay('1', '2', '2026-12-24');
+  assert.deepEqual(records.map(item => item.oldValue), [2, 3]);
+  assert.equal(log.revision, 3);
+  assert.deepEqual(warnings, []);
+});
+
 function monitorFixture(samples, key = '2010198423-25区') {
   let poll;
   const controller = {
