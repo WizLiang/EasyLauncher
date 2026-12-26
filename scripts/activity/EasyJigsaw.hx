@@ -145,7 +145,8 @@ import flash.utils.Timer;
    if(s==null)s=create(ui,items,reload);
    if(s==null)return;
    if(s.items!=items){close(ui);return;}
-   if(s.query!=null)stop(s,"重新检查");
+   if(s.query==query)return;
+   if(s.query!=null)cancelWait(s);
    s.query=query;
    waitFor(s,15000,"读取进度");
   }catch(_:Dynamic){close(ui);}
@@ -156,7 +157,8 @@ import flash.utils.Timer;
   if(s==null || s.query==null)return;
   try {
    var query=event.currentTarget;
-   if(query!=s.query || s.frame!=null || query.ecode!=0 || query.list==null || query.list.length!=3){
+   if(query!=s.query || s.frame!=null)return;
+   if(query.ecode!=0 || query.list==null || query.list.length!=3){
     stop(s,"请重开面板");return;
    }
    var rows:Array<Dynamic>=[query.list[0],query.list[1],query.list[2]];

@@ -76,7 +76,8 @@ function movie(data){
 }
 
 test('jigsaw works without Damo and keeps the original query, launch, claim and manual handlers',()=>{
-  for (const shift of [0,11]){
+  // With shift 62 the 'call' index is 0x5d, also the launch opcode.
+  for (const shift of [0,11,62,63]){
     const src=fixture({shift}),input=movie(src);
     const original=activityClasses(src,owners);
     const hooks=jigsawBindings(original);
@@ -84,7 +85,8 @@ test('jigsaw works without Damo and keeps the original query, launch, claim and 
     const actual=combineActivityFallbacks(input,'j',readActivityCode(input),key=>assert.equal(key,'j'));
     const blocks=readActivityCode(actual).code;
     assert.equal(blocks.length,2);
-    assert.ok(blocks[0].data.includes('EasyLauncher.jigsaw\0'));
+    assert.deepEqual(blocks[0].data,Buffer.concat([Buffer.alloc(4),Buffer.from('EasyLauncher.jigsaw\0'),
+      Buffer.from(require('../app/src/main/jigsaw-adapter.json').abc,'base64')]));
     const updated=activityClasses(blocks[1].data,owners);
     for(const [id,before] of original.methods){
       const after=updated.methods.get(id);

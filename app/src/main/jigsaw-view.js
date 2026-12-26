@@ -68,11 +68,18 @@ function jigsawBindings(abc) {
   ]);
   if (afterQuery<0 || afterOptions<0) return null;
   const launch='miniGame.cmds.StartupMiniGameCommand';
-  const end=play.code.lastIndexOf(0x5d);
-  if (end<afterOptions || match(abc,play.code,[
+  const tail=[
     0x5d,launch,0x60,activity+'.Const',0x66,'NINJA_JIGSAW',0xd0,0x66,view.get('reload'),
     0xd3,0xd2,0x66,'data',0x66,'difficulty',0x4a,launch,4,0x4f,'call',0,0x47
-  ],end)!==play.code.length) return null;
+  ];
+  // Any U30 operand can also contain 0x5d. Validate each candidate in the
+  // bounded suffix (one to five bytes per pool reference) through returnvoid.
+  const maxBytes=tail.reduce((n,token)=>n+(typeof token==='number'?1:5),0);
+  let start=Math.max(afterOptions,play.code.length-maxBytes);
+  for (; start<=play.code.length-tail.length; start++) {
+    if (play.code[start]===0x5d && match(abc,play.code,tail,start)===play.code.length) break;
+  }
+  if (start>play.code.length-tail.length) return null;
 
   const helper='EasyJigsaw', ui=view.get('_view').id;
   return [
