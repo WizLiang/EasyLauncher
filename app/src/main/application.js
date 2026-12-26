@@ -173,6 +173,7 @@ function start({ app, paths, settings, resource }) {
   let officialSessions;
   let upgradeState, partitionLayout;
   const forwardedEscape = new Set();
+  const escortWatchFocus = new WeakSet();
   const hosts = new Set();
   const systemIcons=new (require('./system-icons').SystemIcons)(nativeTheme,resource);
   app.once('will-quit',()=>systemIcons.dispose());
@@ -263,7 +264,12 @@ function start({ app, paths, settings, resource }) {
     return launcher;
   }
   function shortcuts(wc, win) {
+    if (wc === win.webContents) wc.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+      if (mainFrame && !inPlace) escortWatchFocus.delete(wc);
+    });
     wc.on('before-input-event', (event, input) => {
+      // The launcher needs Space and other configured keys for text, checkboxes and buttons.
+      if (escortWatchFocus.has(wc)) return;
       if (forwardedEscape.has(wc.id) && input.key.toLowerCase() === 'escape') return;
       const action = shortcutKeys.match(input, settings.get('shortcuts'));
       if(action==='boss-key')return; // The registered global handler also runs while every window is hidden.
@@ -1296,6 +1302,27 @@ function start({ app, paths, settings, resource }) {
       });
       mapPlayersToggle = work;
       return work;
+    });
+    on('escort-watch-focus', (event, held) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!games.has(win) || win.webContents !== event.sender || typeof held !== 'boolean') return;
+      if (held) escortWatchFocus.add(event.sender);
+      else escortWatchFocus.delete(event.sender);
+    });
+    handle('escort-watch', async (event, id, options) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!games.has(win) || win.webContents !== event.sender || !Number.isInteger(id)) return { state:'changed' };
+      const guest = [...(guests.get(win) || [])].find(item => !item.isDestroyed() && item.id === id);
+      const controller = guest && visibilityControllers.get(guest);
+      const binding = controller && activities.bindings.get(controller);
+      if (!binding?.priority?.foreground) return { state:'changed' };
+      const current = () => games.has(win) && !win.isDestroyed() && win.isVisible() && !win.isMinimized() &&
+        win.isFocused() && selectedGuests.get(win) === id && activities.bindings.get(controller) === binding &&
+        binding.priority.foreground();
+      const watch = require('./escort-watch');
+      const result = await watch.read(controller, current, options);
+      log(watch.diagnostic(result));
+      return result;
     });
     handle('shop-purchase', async (event, action, id, plan) => {
       const win = BrowserWindow.fromWebContents(event.sender);

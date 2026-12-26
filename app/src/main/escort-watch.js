@@ -1,0 +1,145 @@
+'use strict';
+
+// This is the entire expression evaluated in the guest. The user's list never enters it.
+function readOpenBox() {
+  const movies = [...document.querySelectorAll('object,embed')].filter(m => typeof m.easyEscortWatch === 'function');
+  if (movies.length !== 1) return 'unavailable';
+  const value = movies[0].easyEscortWatch();
+  return typeof value === 'string' && value.length <= 16384 ? value : 'invalid';
+}
+const expression = '(' + readOpenBox.toString() + ')()';
+const pending = new WeakMap();
+const states = new Set(['busy', 'closed', 'other', 'multiple', 'limit', 'unavailable']);
+const kinds = new Set(['quota', 'route', 'target', 'attack', 'role', 'coupon', 'copper', 'cost']);
+const zone = /^[0-9０-９]{1,6}区[-－—](.+)$/u;
+const normalize = s => s.normalize('NFKC').replace(/\s+/gu, '');
+
+function preferences(input) {
+  if (typeof input?.list !== 'string' || input.list.length > 1024 ||
+      typeof input.exact !== 'boolean' || typeof input.couponsOnly !== 'boolean') return null;
+  const terms = [...new Set(input.list.split(/[\n,，]/u).map(s => s.trim()).filter(Boolean))];
+  if (terms.length > 30 || terms.some(s => s.length > 48)) return null;
+  return { terms, exact:input.exact, couponsOnly:input.couponsOnly };
+}
+
+function identity(label, word) {
+  const name = zone.exec(label);
+  return name && !zone.test(word) ? name[1] : label;
+}
+
+function exactMatch(label, word) {
+  return identity(label, word).normalize('NFC') === word.normalize('NFC');
+}
+
+function validTag(t) {
+  if (!kinds.has(t?.kind) || typeof t.value !== 'string' || typeof t.path !== 'string' ||
+      t.path.length > 120 || !/^(?:[1-9]\d{0,3}\/)+$/.test(t.path) ||
+      !Number.isFinite(t.y) || t.y < 0 || t.y > 65536) return false;
+  if (t.kind === 'role') return t.value.trim().length > 0 && t.value.length <= 48 && !/[\u0000-\u001f\u007f]/u.test(t.value);
+  return t.kind === 'quota' ? /^[0-3]\/3$/.test(t.value) : t.value === '';
+}
+
+// Paths are parent IDs from the visible display tree. Pick only the branch containing
+// a single row marker. Never pair labels by distance, by array order, or across branches.
+function rowScope(anchor, anchors, tags) {
+  // A path such as "1/8/12/" includes the immediate parent (12) and a trailing separator.
+  const parts = anchor.path.split('/').filter(Boolean);
+  let prefix = parts[0] + '/';
+  for (const part of parts.slice(1)) {
+    prefix += part + '/';
+    if (anchors.filter(t => t.path.startsWith(prefix)).length === 1)
+      return tags.filter(t => t.path.startsWith(prefix));
+  }
+  return [];
+}
+
+function summarize(raw, prefs) {
+  if (states.has(raw)) return { state:raw };
+  if (typeof raw !== 'string' || raw.length > 16384) return { state:'invalid' };
+  let snapshot;
+  try { snapshot = JSON.parse(raw); } catch { return { state:'invalid' }; }
+  if (!['list','panel','offer'].includes(snapshot?.state) || !Array.isArray(snapshot.tags) ||
+      snapshot.tags.length > 96 || !snapshot.tags.every(validTag)) return { state:'invalid' };
+  const { state, tags } = snapshot;
+  const quota = tags.filter(t => t.kind === 'quota');
+  const remaining = quota.length === 1 ? Number(quota[0].value[0]) : null;
+  if (state !== 'list') return { state, remaining };
+
+  const markers = ['route','attack','target'].map(kind => tags.filter(t => t.kind === kind));
+  const signals = {
+    routes:markers[0].length, controls:markers[1].length, names:tags.filter(t => t.kind === 'role').length,
+    rewards:tags.filter(t => t.kind === 'coupon' || t.kind === 'copper').length
+  };
+  const anchors = markers.sort((a, b) => b.length - a.length)[0].sort((a,b) => a.y - b.y);
+  if (!anchors.length || anchors.length > 3 || anchors.some((a,i) => i && a.y === anchors[i-1].y))
+    return { state:'uncertain', remaining, signals };
+
+  const entries = anchors.map(anchor => {
+    const scope = rowScope(anchor, anchors, tags);
+    const has = kind => scope.some(t => t.kind === kind);
+    const names = scope.filter(t => t.kind === 'role');
+    const label = names.length === 1 ? names[0].value : '';
+    const reward = has('coupon') === has('copper') ? 'unknown' : has('coupon') ? 'coupon' : 'copper';
+    return { label, reward, cost:has('cost'), control:has('attack') };
+  });
+
+  // Report booleans and local list positions only, even when a label itself is untrusted.
+  let first = null;
+  const rows = entries.map(({ label, reward, cost, control }, index) => {
+    const pos = label && (!prefs.couponsOnly || reward === 'coupon')
+      ? prefs.terms.findIndex(term => prefs.exact ? exactMatch(label, term) : normalize(label).includes(normalize(term))) : -1;
+    const term = prefs.terms[pos];
+    const ambiguous = pos >= 0 && entries.some((e, n) => n !== index && e.label &&
+      (prefs.exact ? exactMatch(e.label, term) : normalize(e.label).includes(normalize(term)) &&
+        normalize(identity(e.label, term)) === normalize(identity(label, term))));
+    if (pos >= 0 && (first === null || pos < first.pos)) first = { index, pos, ambiguous };
+    return { name:!!label, zone:zone.test(label), reward, cost, control, match:pos < 0 ? null : pos + 1,
+      partial:pos >= 0 && !exactMatch(label, term), ambiguous };
+  });
+  const complete = signals.names === rows.length && rows.every(r => r.name && (!prefs.couponsOnly || r.reward !== 'unknown'));
+  const preferred = complete && first && !first.ambiguous && remaining > 0 ? first.index : null;
+  return { state, remaining, rows, signals, preferred };
+}
+
+async function read(controller, current, options) {
+  const prefs = preferences(options);
+  if (!prefs) return { state:'options' };
+  if (!current()) return { state:'changed' };
+  if (controller.readyContexts.size !== 1) return { state:'unavailable' };
+  const [contextId] = controller.readyContexts;
+  if (pending.get(controller)?.contextId === contextId) return { state:'pending' };
+  let timer;
+  try {
+    // Timing out the UI does not cancel an in-flight CDP command. Do not enqueue another
+    // read in that context until the original command settles. A navigation gets a fresh slot.
+    const request = { contextId };
+    const command = controller.api.sendCommand('Runtime.evaluate', { contextId, returnByValue:true, expression });
+    pending.set(controller, request);
+    const response = await Promise.race([
+      Promise.resolve(command).finally(() => {
+        if (pending.get(controller) === request) pending.delete(controller);
+      }),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), 3000); })
+    ]);
+    if (!current() || controller.readyContexts.size !== 1 || !controller.readyContexts.has(contextId))
+      return { state:'changed' };
+    if (!response) return { state:'timeout' };
+    if (response.exceptionDetails) return { state:'unavailable' };
+    return summarize(response.result?.value, prefs);
+  } catch {
+    return { state:'unavailable' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// One line per manual read. Never include role text, list terms, matches or the actual quota.
+function diagnostic(result) {
+  const { state, rows = [], signals } = result;
+  const counts = signals ? ' 路线=' + signals.routes + ' 名称=' + signals.names + ' 奖励=' + signals.rewards +
+    ' 攻击标记=' + signals.controls + ' 已关联=' + rows.filter(row => row.name).length +
+    ' 含区服=' + rows.filter(row => row.zone).length : '';
+  return '劫掠只读 ' + state + ' 次数字段=' + (Number.isInteger(result.remaining) ? '可读' : '未知') + counts;
+}
+
+module.exports = { read, preferences, summarize, diagnostic };
