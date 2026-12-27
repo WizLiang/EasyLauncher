@@ -258,6 +258,12 @@ class PlayerVisibility {
         try { signal = JSON.parse(params.payload); } catch (_) { return; }
         if (!Array.isArray(signal)) return;
         const [kind, value] = signal;
+        if (kind === 'copperMarket' && (value === 'show' || value === 'configure') &&
+            this.hasAuthenticatedPlayer() && this.readyContexts.size === 1 &&
+            this.officialGameContexts.has(params.executionContextId)) {
+          this.copperSettings?.(params.executionContextId, value);
+          return;
+        }
         if (kind === 'carnival' && this.carnival && this.hasAuthenticatedPlayer() &&
             this.readyContexts.size === 1 && this.officialGameContexts.has(params.executionContextId)) {
           this.carnival.update(value);
@@ -361,7 +367,7 @@ class PlayerVisibility {
     const replay = gameConfirmed ? this.replayEnabled() : (installed?.replay ?? false);
     const fps = this.fpsVisible;
     if (!installed) {
-      if (!shop && !replay && !fps && !(gameConfirmed && this.carnival)) return true;
+      if (!shop && !replay && !fps && !(gameConfirmed && (this.carnival || this.copperSettings))) return true;
       await this.api.sendCommand('Runtime.addBinding', { name: FEATURE_BINDING, executionContextId: contextId });
       if (this.stopped || !this.readyContexts.has(contextId)) return true;
       installed = { shop: false, replay: false, fps: false };

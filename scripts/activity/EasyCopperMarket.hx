@@ -32,8 +32,149 @@ import flash.system.ApplicationDomain;
  static var checked:Array<Int>;
 
  #if flash
+ static var pollPanel:flash.utils.Timer;
+ static var choice:flash.display.Sprite;
+ static var caption:flash.text.TextField;
+ static var attempts:Int;
+ static var mounted:flash.display.DisplayObjectContainer;
+
  static function __init__() {
-  if (ExternalInterface.available) ExternalInterface.addCallback("easyCopperMarket",run);
+  if (!ExternalInterface.available) return;
+  ExternalInterface.addCallback("easyCopperMarket",run);
+  ExternalInterface.addCallback("easyCopperChoice",paint);
+  // Only inspect the small list of open game boxes. Never scan the stage.
+  pollPanel = new flash.utils.Timer(900);
+  pollPanel.addEventListener("timer",watchPanel);
+  pollPanel.start();
+ }
+ static function nameOf(v:Dynamic):String return untyped __global__["flash.utils.getQualifiedClassName"](v);
+ static function marketView():flash.display.DisplayObjectContainer {
+  var mgr = lookup("com.tencent.morefun.naruto.plugin.ui.box.BoxManager");
+  if (mgr == null || mgr.showingList == null) return null;
+  var boxes:Dynamic = mgr.showingList;
+  var k = 0, n = 0;
+  while (untyped __has_next__(boxes,k)) {
+   if (++n > 64) break;
+   var box:Dynamic = untyped __foreach__(boxes,k);
+   if (box == null || nameOf(box) != "com.tencent.morefun.naruto.plugin.rankingstore.view::BlackMarketStorePanel"
+       || !box.isShow || box.stage == null || !box.visible) continue;
+   if (mounted != null && mounted.stage != null && box.contains(mounted)) return mounted;
+   var candidates:Array<flash.display.DisplayObjectContainer> = [box];
+   var j = 0, visited = 0;
+   while (j < candidates.length && visited < 80) {
+    var parent = candidates[j++];
+    for (i in 0...parent.numChildren) {
+     if (++visited > 80) break;
+     var child:flash.display.DisplayObjectContainer = untyped __as__(parent.getChildAt(i),flash.display.DisplayObjectContainer);
+     if (child == null) continue;
+     if (nameOf(child) == "com.tencent.morefun.naruto.plugin.rankingstore.ui::BlackMarketPanelUI") return child;
+     if (j <= 4) candidates.push(child);
+    }
+   }
+  }
+  return null;
+ }
+ static function unmount() {
+  if (choice != null) {
+   choice.removeEventListener("click",request);
+   if (choice.parent != null) choice.parent.removeChild(choice);
+  }
+  caption = null;
+  choice = null;
+  mounted = null;
+ }
+ static function watchPanel(_:Dynamic) {
+  try {
+   var ui:Dynamic = marketView();
+   // The game reuses this view in its own trusteeship configuration.
+   if (ui == null || !ui.visible || ui.cb == null || ui.cb.visible || ui.adText == null) {
+    unmount(); return;
+   }
+   if (mounted != ui || choice == null || choice.parent != ui) {
+    unmount();
+    if (!mount(ui)) return;
+    attempts = 0;
+   }
+   if (!choice.mouseEnabled && attempts++ < 4)
+    ExternalInterface.call("easyLauncherGameFeature",'["copperMarket","show"]');
+  } catch (_:Dynamic) { unmount(); }
+ }
+ static function mount(ui:Dynamic):Bool {
+  var anchor:flash.text.TextField = untyped __as__(ui.adText,flash.text.TextField);
+  if (anchor == null || anchor.parent != ui) return false;
+  var label = new flash.text.TextField();
+  label.defaultTextFormat = new flash.text.TextFormat("_sans",14,0xffedc4);
+  label.autoSize = flash.text.TextFieldAutoSize.LEFT;
+  label.selectable = false;
+  label.x = 19;
+  label.y = -2;
+  label.text = "自动购买铜币商品";
+  var w = label.width+24;
+  // Keep the new control on the native header line. Leave both the
+  // existing potion label (including its warning) and the close button intact.
+  var close:flash.display.DisplayObject = untyped __as__(ui.closeButton,flash.display.DisplayObject);
+  if (close == null) return false;
+  var right:Float = close.getBounds(ui).left-12;
+  var left:Float = anchor.x, y:Float = anchor.y;
+  if (anchor.visible && anchor.textWidth > 0) left += anchor.textWidth + 12;
+  for (i in 0...ui.numChildren) {
+   var item:flash.display.DisplayObject = ui.getChildAt(i);
+   if (item == anchor || item == close || !item.visible || item.width == 0 || item.height > 36) continue;
+   var r = item.getBounds(ui);
+   if (r.bottom <= y || r.top >= y+20 || r.right <= anchor.x || r.left >= right) continue;
+   // Ignore non-interactive header decoration.
+   var control:flash.display.InteractiveObject = untyped __as__(item,flash.display.InteractiveObject);
+   if (control != null && control.mouseEnabled && r.left < anchor.x+40) {
+    if (r.right+12 > left) left = r.right+12;
+   }
+  }
+  if (right-left < w) return false;
+  var x = right-w;
+  for (i in 0...ui.numChildren) {
+   var item:flash.display.InteractiveObject = untyped __as__(ui.getChildAt(i),flash.display.InteractiveObject);
+   if (item == null || item == anchor || item == close || !item.visible || !item.mouseEnabled ||
+       item.width == 0 || item.height > 55) continue;
+   var r = item.getBounds(ui);
+   if (r.right > x-3 && r.left < x+w && r.bottom > y && r.top < y+19) return false;
+  }
+  mounted = ui;
+  caption = label;
+  choice = new flash.display.Sprite();
+  choice.mouseChildren = false;
+  choice.buttonMode = true;
+  choice.x = x;
+  choice.y = y;
+  choice.addChild(label);
+  choice.addEventListener("click",request);
+  ui.addChild(choice);
+  draw(false,false);
+  return true;
+ }
+ static function request(e:flash.events.MouseEvent) {
+  e.stopPropagation();
+  if (choice == null || e.currentTarget != choice || choice.stage == null || !choice.mouseEnabled) return;
+  try { ExternalInterface.call("easyLauncherGameFeature",'["copperMarket","configure"]'); }
+  catch (_:Dynamic) {}
+ }
+ static function paint(value:Bool) {
+  if (choice != null && choice.stage != null) draw(true,value);
+ }
+ static function draw(ready:Bool, value:Bool) {
+  choice.mouseEnabled = ready;
+  choice.alpha = ready ? 1 : 0.6;
+  var g = choice.graphics;
+  g.clear();
+  g.beginFill(0x10232e,0);
+  g.drawRect(-3,-2,caption.width+26,22);
+  g.endFill();
+  g.lineStyle(1,0xe7d2a4);
+  g.beginFill(0x132533);
+  g.drawRect(1,2,13,13);
+  g.endFill();
+  if (ready && value) {
+   g.lineStyle(2,0xa7ee65);
+   g.moveTo(3,8); g.lineTo(6,11); g.lineTo(12,4);
+  }
  }
  static function lookup(key:String):Dynamic {
   var d = ApplicationDomain.currentDomain;

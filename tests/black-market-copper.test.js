@@ -41,7 +41,7 @@ function clock() {
 function fixture(enabled = true) {
   const ticks = clock(), prefs = new Map([[key, enabled]]), logs = [], calls = [], answers = [];
   const service = new CopperMarket(prefs, msg => logs.push(msg), ticks);
-  const scene = { ready: true, selected: true, href, movies: 1 };
+  const scene = { ready: true, selected: true, href, movies: 1, paint: [] };
   const contents = {}, bridge = copperBridge(contents);
   const controller = {
     contents, readyContexts: new Set([9]), officialGameContexts: new Set([9]),
@@ -50,6 +50,7 @@ function fixture(enabled = true) {
         assert.equal(method,'Runtime.evaluate');
         assert.equal(params.contextId, 9);
         const movie = {
+          easyCopperChoice(enabled) { scene.paint.push(enabled); },
           easyCopperMarket(gate, token, action, qq, expiry) {
             assert.equal(qq, player);
             assert.match(token,/^[a-f0-9]{32}$/);
@@ -233,7 +234,44 @@ test('a transient initial query failure retries reads, never an uncertain order'
   assert.match(f.logs.at(-1),/待核对/);
 });
 
-test('copper adapter matches source and has no refresh, payment fallback or mouse input',()=>{
+test('in-store checkbox mirrors the role preference and only a confirmed change can schedule purchases', async () => {
+  const f = fixture(false);
+  const c = f.controller;
+  await f.service.syncChoice(c, 9);
+  assert.deepEqual(f.scene.paint, [false]);
+  await f.service.configure(c, () => true, async options => {
+    assert.equal(options.defaultId, 1);
+    assert.match(options.detail, /请关闭黑市面板/);
+    return {response: 1};
+  }, 9);
+  await f.ticks.advance(3000);
+  assert.equal(f.prefs.get(key), false);
+  assert.deepEqual(f.calls, []);
+  f.answers.push(f.reply('busy',0,0,0), f.reply('ready'), f.reply('done',1,21));
+  await f.service.configure(c, () => true, ok, 9);
+  assert.equal(f.scene.paint.at(-1), true);
+  assert.equal(f.prefs.get(key), true);
+  await f.ticks.advance(1999);
+  assert.deepEqual(f.calls, ['start']);
+  await f.ticks.advance(200);
+  assert.deepEqual(f.calls, ['start','start','buy']);
+  await f.toggle();
+  assert.equal(f.scene.paint.at(-1), false);
+  assert.equal(f.prefs.get(key), false);
+});
+
+test('a different context cannot repaint the checkbox or change a stored selection', async () => {
+  const f = fixture(false);
+  await f.service.syncChoice(f.controller, 10);
+  assert.deepEqual(f.scene.paint, []);
+  f.scene.href = href + '1';
+  await f.service.syncChoice(f.controller, 9);
+  assert.deepEqual(f.scene.paint, []);
+  assert.equal(f.prefs.get(key), false);
+  assert.deepEqual(f.calls, []);
+});
+
+test('copper adapter matches source, listens for actual user clicks and has no refresh, payment fallback or synthetic input',()=>{
   const generated=require('../app/src/main/coppermarket-adapter.json');
   const source=fs.readFileSync('scripts/activity/EasyCopperMarket.hx','utf8').replace(/\r\n/g,'\n');
   assert.equal(crypto.createHash('sha256').update(source).digest('hex'),generated.source);
@@ -241,7 +279,10 @@ test('copper adapter matches source and has no refresh, payment fallback or mous
   assert.ok(payload.includes('easyCopperMarket'));
   assert.ok(payload.includes('BuyStoreItemCommand'));
   assert.equal(payload.length,Buffer.from(generated.abc,'base64').length);
-  for (const forbidden of ['EASY_COPPER_', 'RefreshStoreItemsCommand','XING_JIAO','MouseEvent','sendMessage'])
+  assert.ok(payload.includes('easyCopperChoice'));
+  assert.match(source, /choice\.addEventListener\("click",request\)/);
+  assert.doesNotMatch(source, /new (?:flash\.events\.)?MouseEvent|dispatchEvent\(|sendInputEvent/);
+  for (const forbidden of ['EASY_COPPER_', 'RefreshStoreItemsCommand','XING_JIAO','dispatchEvent','sendInputEvent','sendMessage'])
     assert.ok(!payload.includes(forbidden));
   assert.notDeepEqual(copperBridge(),payload);
 });

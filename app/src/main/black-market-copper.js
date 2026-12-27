@@ -109,14 +109,49 @@ class CopperMarket {
     return !!role && this.roles.get(role.controller) === role && role.live();
   }
 
-  async configure(controller, selected, confirm) {
+  // The game can request a repaint or open the trusted confirmation dialog.
+  // It cannot supply an enabled value or select an account to charge.
+  async syncChoice(controller, contextId) {
+    const role = this.roles.get(controller);
+    if (!this.current(role) || controller.readyContexts.size !== 1 ||
+        !controller.readyContexts.has(contextId) || !controller.officialGameContexts.has(contextId)) return;
+    if (role.lastSync && this.clock.now() - role.lastSync < 500) return;
+    role.lastSync = this.clock.now();
+    const expression = `(() => {
+      if ((${gameLocation.toString()})(location.href)?.zone !== ${JSON.stringify(role.zone)}) return;
+      const movies = [...document.querySelectorAll('embed,object')].filter(m => typeof m.easyCopperChoice === 'function');
+      if (movies.length === 1) movies[0].easyCopperChoice(${role.enabled === true});
+    })()`;
+    try { await controller.api.sendCommand('Runtime.evaluate', {contextId, expression, returnByValue:true}); }
+    catch { /* The game may have closed its panel or changed pages. */ }
+  }
+
+  async configure(controller, selected, confirm, contextId) {
     const role = this.roles.get(controller);
     if (!this.current(role) || !selected()) throw Error('请先进入游戏角色');
+    if (role.prompting) throw Error('当前角色的设置窗口已打开');
+    const inStore = contextId !== undefined;
+    if (inStore && role.lastPrompt && this.clock.now() - role.lastPrompt < 2000) return;
+    if (inStore) role.lastPrompt = this.clock.now();
+    role.prompting = true;
+    try {
+      await this.prompt(role, selected, confirm, inStore);
+    } finally {
+      role.prompting = false;
+      if (this.current(role)) {
+        role.lastSync = 0;
+        await this.syncChoice(controller, controller.readyContexts.values().next().value);
+      }
+    }
+  }
+
+  async prompt(role, selected, confirm, inStore) {
     const revision = role.revision;
     const answer = await confirm({
       title: '黑市铜币自动购买',
       message: [role.zone + '区', role.alias, '黑市铜币自动购买' + (role.enabled ? '已开启' : '未开启')].filter(Boolean).join(' · '),
-      detail: [role.note, '仅本角色生效。开启后立即检查，以后每次进入角色和黑市自然刷新后，逐件购买买得起的纯铜币商品，可能用完铜币。',
+      detail: [role.note, '仅本角色生效。开启后检查本期，以后每次进入角色和黑市自然刷新后，逐件购买买得起的纯铜币商品，可能用完铜币。',
+        inStore && !role.enabled ? '请关闭黑市面板，关闭后会自动检查。' : '',
         '不花点券、元宝或道具，不主动刷新，不购买行脚商人的商品。关闭后不再下新单，已发出的订单无法撤销。'].filter(Boolean).join('\n\n'),
       buttons: [role.enabled ? '关闭自动购买' : '开启并检查本期', '取消'],
       defaultId: 1, cancelId: 1, noLink: true, type: 'question'
@@ -127,6 +162,7 @@ class CopperMarket {
     this.cancel(role);
     role.enabled = !role.enabled;
     role.note = '';
+    role.waitingForClose = inStore && role.enabled;
     if (role.enabled) this.schedule(role, 0);
   }
 
@@ -218,9 +254,10 @@ class CopperMarket {
       // The Flash guard ran before dispatch. Retry only after a fresh read.
       role.pass = null;
       role.note = messages.busy;
-      this.schedule(role, 30000);
+      this.schedule(role, role.waitingForClose ? 2000 : 30000);
       return;
     }
+    role.waitingForClose = false;
     if (!progress.has(v.state)) {
       const skipped = v.state === 'done' && v.shortfall ? '，余额不足跳过 ' + v.shortfall + ' 件' : '';
       return end(messages[v.state] + skipped);
