@@ -1,6 +1,10 @@
 class BattleStatusTest {
  static function verify(items:Array<Dynamic>, expected:Array<Int>) {
+  var snapshot=haxe.Json.stringify(items);
+  var original=items.copy();
   var rows=EasyBattleStatus.group(items);
+  if(snapshot!=haxe.Json.stringify(items))throw "wrote game model";
+  for(i in 0...original.length)if(items[i]!=original[i])throw "replaced game record";
   if(rows.length!=expected.length)throw "status count";
   for(i in 0...rows.length)if(rows[i].overlay!=expected[i])throw "layer count";
   return rows;
@@ -16,7 +20,6 @@ class BattleStatusTest {
   var rows=verify(active,[2,4,2]);
   if(rows[0].buffId!=5 || rows[1].buffId!=7 || rows[2].buffId!=8 || rows[0].cfg.name!="same")
     throw "lost first order or fallback name";
-  if(first.overlay!=1 || Reflect.hasField(first,"cfg") || active.length!=6)throw "wrote game model";
   first.overlay=3;
   second.overlay=3;
   verify(active,[3,4,2]);

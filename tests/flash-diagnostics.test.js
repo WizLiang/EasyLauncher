@@ -15,11 +15,26 @@ function setup(t,patch,send=async()=>({body:'test'})){
   guest.debugger=Object.assign(new EventEmitter(),{sendCommand:send});
   const d=diagnostics();
   const recorder=d.attachFlash(guest);
-  const r=new VisibilityResource(guest,()=>{},{diagnostics:recorder,enabled:settings.get,patch});
+  const logs=[];
+  const r=new VisibilityResource(guest,message=>logs.push(message),{diagnostics:recorder,enabled:settings.get,patch});
   t.after(()=>r.stop());
-  return {d,recorder,guest,report:()=>d.report({settings,metrics:[],tabs:1}),
+  return {d,recorder,guest,logs,report:()=>d.report({settings,metrics:[],tabs:1}),
     run:(url,status=200)=>r.respond({requestId:'PRIVATE',responseStatusCode:status,request:{url}})};
 }
+test('optional display fallback identifies the missing feature and keeps the base panel and cleanup',async t=>{
+  for(const [statusFallback,warning] of [['layers','已跳过叠层合并'],['names','扩展名称未加载'],['panel','资源过大']]){
+    const panel=statusFallback!=='panel';
+    const {logs,run,report}=setup(t,(_bytes,_url,_enabled,record)=>{
+      record({panel,cleanup:true,structural:true,statusFallback});
+      return Buffer.from('ok');
+    });
+    await run(battle);
+    assert.ok(logs.some(message=>message.includes(warning)));
+    const features=JSON.parse(report()).flashTabs[0].resourceAdapters;
+    assert.equal(features['战斗特效清理'].status,'loaded');
+    assert.equal(features['不良状态显示'].status,panel?'loaded':'unsupported');
+  }
+});
 test('partial battle adaptation, disabled and untriggered components are distinct',async t=>{
   const {run,report}=setup(t,(_bytes,_url,_enabled,record)=>{
     record({panel:false,cleanup:true,structural:true});

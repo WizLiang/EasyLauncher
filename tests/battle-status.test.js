@@ -7,6 +7,8 @@ const path=require('node:path');
 const {createHash}=require('node:crypto');
 const {activityClasses}=require('../app/src/main/activity-classes');
 const {adapter,upgradePanel}=require('../app/src/main/battle-status-view');
+const {assembleViews}=require('../app/src/main/battle-views');
+const {MAX_MOVIE,tag}=require('../app/src/main/visibility-swf');
 const {createCatalog,valid}=require('../app/src/main/battle-status-catalog');
 
 const parse=bytes=>activityClasses(bytes,new Set(['.EasyBattleUnitDetails']));
@@ -29,6 +31,39 @@ function folder(t) {
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   return root;
 }
+
+test('a large display drops extra names first, then grouping, without exceeding either SWF limit',t=>{
+  const library=fixture(), grouped=upgradePanel(library,null);
+  const table=Buffer.alloc(49000,0x41);
+  t.mock.method(require('../app/src/main/battle-status-view'),'upgradePanel',(_original,data)=>
+    data ? Buffer.concat([grouped,data]) : grouped);
+  const roomForLayers=MAX_MOVIE-8-tag(82,grouped).length-tag(82,adapter).length;
+  const exact=assembleViews([Buffer.alloc(roomForLayers)],library,true,table);
+  assert.equal(exact.fallback,'names');
+  assert.equal(exact.body.length+8,MAX_MOVIE);
+  assert.ok(exact.body.includes(adapter));
+  assert.ok(!exact.body.includes(table));
+  const smaller=assembleViews([Buffer.alloc(roomForLayers+1)],library,true,table);
+  assert.equal(smaller.fallback,'layers');
+  assert.ok(smaller.body.includes(library));
+  assert.ok(!smaller.body.includes(adapter));
+  assert.equal(assembleViews([Buffer.alloc(MAX_MOVIE)],library,true,table),null);
+  const zlib=require('node:zlib');
+  const compress=zlib.deflateSync;
+  t.mock.method(zlib,'deflateSync',body=>body.includes(table) ? Buffer.alloc(MAX_MOVIE) : compress(body));
+  const compressed=assembleViews([Buffer.alloc(5)],library,true,table);
+  assert.equal(compressed.fallback,'names');
+  assert.deepEqual(zlib.inflateSync(compressed.compressed),compressed.body);
+});
+
+test('an incompatible status adapter reports skipped grouping while preserving the original helper',t=>{
+  const library=fixture();
+  t.mock.method(require('../app/src/main/battle-status-view'),'upgradePanel',()=>{throw Error('unsupported');});
+  const result=assembleViews([Buffer.alloc(5)],library,true,null);
+  assert.equal(result.fallback,'layers');
+  assert.deepEqual(result.body,Buffer.concat([Buffer.alloc(5),tag(82,library)]));
+  assert.equal(assembleViews([Buffer.alloc(5)],library,false,null).fallback,undefined);
+});
 
 test('the display adapter is built from the current source and needs no input or network access',()=>{
   const artifact=require('../app/src/main/battlestatus-adapter.json');
@@ -89,7 +124,8 @@ if(process.env.BATTLE_MOVIE && process.env.BATTLE_RESOURCES && process.env.BATTL
     const catalog=createCatalog(root,assert.fail);
     setStatusCatalog(catalog);
     t.after(()=>setStatusCatalog(null));
-    const original=readActivityCode(patchBattleUnitDetails(input,true)).code;
+    const basic=readActivityCode(patchBattleUnitDetails(input,true));
+    const original=basic.code;
     catalog.install(process.env.BATTLE_STATUS_SOURCE);
     const bytes=catalog.get();
     assert.ok(valid(bytes));
@@ -107,6 +143,28 @@ if(process.env.BATTLE_MOVIE && process.env.BATTLE_RESOURCES && process.env.BATTL
     assert.ok(!original[1].data.includes(bytes));
     assert.ok(upgraded[1].data.includes(bytes));
     assert.deepEqual(parse(upgraded[1].data).conditions.code,parse(original[1].data).conditions.code);
+    // Pad the local movie so the unextended version fits exactly. No
+    // shipped game data is required for the synthetic boundary test above.
+    const source=readActivityCode(input);
+    function padded(expected) {
+      const extra=MAX_MOVIE-8-expected.body.length;
+      const header=Buffer.from(source.movie.subarray(0,8));
+      header.write('FWS');
+      header.writeUInt32LE(8+source.body.length+extra,4);
+      return Buffer.concat([header,source.body.subarray(0,-2),tag(87,Buffer.alloc(extra-6)),source.body.subarray(-2)]);
+    }
+    let status;
+    const nearLimit=padded(basic);
+    const limited=patchBattleUnitDetails(nearLimit,true,s=>{status=s;});
+    assert.deepEqual(status,{panel:true,cleanup:true,structural:true,statusFallback:'names'});
+    assert.deepEqual(readActivityCode(limited).code.map(c=>c.data),original.map(c=>c.data));
+    assert.equal(patchBattleUnitDetails(nearLimit,true,s=>assert.deepEqual(s,status)),limited);
+    const cleanupOnly=readActivityCode(patchBattleUnitDetails(input,false));
+    const minimal=patchBattleUnitDetails(padded(cleanupOnly),true,s=>{status=s;});
+    assert.equal(status.panel,false);
+    assert.equal(status.statusFallback,'panel');
+    assert.equal(status.cleanup,true);
+    assert.deepEqual(readActivityCode(minimal).code.map(c=>c.data),cleanupOnly.code.map(c=>c.data));
     setStatusCatalog({get:()=>assert.fail('disabled panel read status data')});
     const cleanup=patchBattleUnitDetails(input,false);
     assert.ok(cleanup);

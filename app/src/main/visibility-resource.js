@@ -263,7 +263,10 @@ class VisibilityResource {
         if (isBattleUnitResource(request.request.url)) {
           if (!applied.panel) unsupported.push('不良状态显示');
           if (!applied.cleanup) unsupported.push('战斗特效清理');
-          if (!applied.panel && enabled('battleStatusDisplay')) this.log('不良状态显示：未适配，保留原功能');
+          if (applied.statusFallback==='panel') this.log('不良状态显示：资源过大，已跳过面板，保留战斗特效清理');
+          else if (!applied.panel && enabled('battleStatusDisplay')) this.log('不良状态显示：未适配，保留原功能');
+          if (applied.statusFallback==='names') this.log('不良状态显示：扩展名称未加载，保留原版名称和叠层显示');
+          if (applied.statusFallback==='layers') this.log('不良状态显示：已跳过叠层合并，保留原版面板');
           if (!applied.cleanup) this.log('战斗特效清理：未适配，保留原功能');
           feature = [applied.panel && '不良状态显示',applied.cleanup && '战斗特效清理'].filter(Boolean).join('、');
           if (applied.structural) feature += '（结构适配）';
