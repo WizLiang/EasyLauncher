@@ -41,6 +41,7 @@ app/src/main/boss-entry.js
 app/src/main/carnival-reminder.js
 app/src/main/carnivalodds-adapter.json
 app/src/main/cdn-preview.js
+app/src/main/copper-market-preferences.js
 app/src/main/coppermarket-adapter.json
 app/src/main/daily-copy.js
 app/src/main/diagnostics.js

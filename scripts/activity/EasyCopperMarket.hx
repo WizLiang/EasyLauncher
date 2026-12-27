@@ -42,8 +42,9 @@ import flash.system.ApplicationDomain;
   if (!ExternalInterface.available) return;
   ExternalInterface.addCallback("easyCopperMarket",run);
   ExternalInterface.addCallback("easyCopperChoice",paint);
-  // Only inspect the small list of open game boxes. Never scan the stage.
-  pollPanel = new flash.utils.Timer(900);
+  // The opt-in control also has to appear when purchases are off.
+  // Never walk the stage. Only look up the list of open boxes while idle.
+  pollPanel = new flash.utils.Timer(2000);
   pollPanel.addEventListener("timer",watchPanel);
   pollPanel.start();
  }
@@ -85,6 +86,8 @@ import flash.system.ApplicationDomain;
  }
  static function watchPanel(_:Dynamic) {
   try {
+   // Run faster only while a newly mounted checkbox needs its first reply.
+   if (pollPanel.delay != 2000) pollPanel.delay = 2000;
    var ui:Dynamic = marketView();
    // The game reuses this view in its own trusteeship configuration.
    if (ui == null || !ui.visible || ui.cb == null || ui.cb.visible || ui.adText == null) {
@@ -95,8 +98,10 @@ import flash.system.ApplicationDomain;
     if (!mount(ui)) return;
     attempts = 0;
    }
-   if (!choice.mouseEnabled && attempts++ < 4)
+   if (!choice.mouseEnabled && attempts++ < 4) {
+    pollPanel.delay = 800;
     ExternalInterface.call("easyLauncherGameFeature",'["copperMarket","show"]');
+   }
   } catch (_:Dynamic) { unmount(); }
  }
  static function mount(ui:Dynamic):Bool {

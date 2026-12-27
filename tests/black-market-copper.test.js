@@ -9,6 +9,19 @@ const crypto = require('node:crypto');
 const { spawnSync, execFileSync } = require('node:child_process');
 const { CopperMarket, copperBridge } = require('../app/src/main/black-market-copper');
 const { merchantPotionPreferences } = require('../app/src/main/merchant-potion-preferences');
+const { copperPreferences } = require('../app/src/main/copper-market-preferences');
+
+// Exercise the actual on-disk format without depending on a Windows desktop.
+function localStore(file) {
+  const keys = new Map();
+  function protect(bytes, unwrap) {
+    if (unwrap) return keys.get(bytes.toString('hex'));
+    const label = crypto.randomBytes(16);
+    keys.set(label.toString('hex'), bytes);
+    return label;
+  }
+  return () => copperPreferences(file, protect);
+}
 
 const player = '12345', zone = '42';
 const roleKey = (qq, server) => crypto.createHash('sha256').update('copper:' + qq + ':' + server).digest('hex');
@@ -38,36 +51,44 @@ function clock() {
     }
   };
 }
-function fixture(enabled = true) {
-  const ticks = clock(), prefs = new Map([[key, enabled]]), logs = [], calls = [], answers = [];
+function fixture(enabled = true, store) {
+  const holds = new Map();
+  const ticks = clock(), prefs = store || Object.assign(new Map([[key, enabled]]), {
+    until: k => holds.get(k) || 0,
+    hold: (k, until) => holds.set(k, until)
+  }), logs = [], calls = [], answers = [];
   const service = new CopperMarket(prefs, msg => logs.push(msg), ticks);
   const scene = { ready: true, selected: true, href, movies: 1, paint: [] };
-  const contents = {}, bridge = copperBridge(contents);
-  const controller = {
-    contents, readyContexts: new Set([9]), officialGameContexts: new Set([9]),
-    api: {
-      async sendCommand(method, params) {
-        assert.equal(method,'Runtime.evaluate');
-        assert.equal(params.contextId, 9);
-        const movie = {
-          easyCopperChoice(enabled) { scene.paint.push(enabled); },
-          easyCopperMarket(gate, token, action, qq, expiry) {
-            assert.equal(qq, player);
-            assert.match(token,/^[a-f0-9]{32}$/);
-            assert.ok(bridge.includes(gate));
-            assert.ok(expiry > ticks.now() && expiry <= ticks.now() + 3000);
-            calls.push(action);
-            return answers.shift();
-          }
-        };
-        const value = vm.runInNewContext(params.expression, {
-          URL, location:{href:scene.href},
-          document:{querySelectorAll:() => Array(scene.movies).fill(movie)}
-        });
-        return {result:{value:await value}};
+  function tab() {
+    const contents = {}, bridge = copperBridge(contents);
+    return {
+      contents, readyContexts: new Set([9]), officialGameContexts: new Set([9]),
+      api: {
+        async sendCommand(method, params) {
+          assert.equal(method,'Runtime.evaluate');
+          assert.equal(params.contextId, 9);
+          const movie = {
+            easyCopperChoice(enabled) { scene.paint.push(enabled); },
+            easyCopperMarket(gate, token, action, qq, expiry) {
+              assert.equal(qq, player);
+              assert.match(gate,/^[a-f0-9]{32}$/);
+              assert.match(token,/^[a-f0-9]{32}$/);
+              assert.ok(bridge.includes(gate));
+              assert.ok(expiry > ticks.now() && expiry <= ticks.now() + 3000);
+              calls.push(action);
+              return answers.shift();
+            }
+          };
+          const value = vm.runInNewContext(params.expression, {
+            URL, location:{href:scene.href},
+            document:{querySelectorAll:() => Array(scene.movies).fill(movie)}
+          });
+          return {result:{value:await value}};
+        }
       }
-    }
-  };
+    };
+  }
+  const controller = tab();
   const live = () => scene.ready;
   const bind = (c = controller) => service.bind(c,player,zone,live,'测试角色');
   const toggle = (response = ok) => service.configure(controller,()=>scene.selected,response);
@@ -75,7 +96,7 @@ function fixture(enabled = true) {
   const reply = (state,bought = 0,spent = 0,refreshAt = stamp,shortfall = 0) =>
     JSON.stringify({state,bought,spent,refreshAt,shortfall});
   bind();
-  return {ticks,service,controller,scene,answers,logs,calls,prefs,toggle,bind,reply,stamp};
+  return {ticks,service,controller,scene,answers,logs,calls,prefs,toggle,bind,reply,stamp,tab};
 }
 
 test('disabled by default, cancel-safe prompt, scope by role and separate from potion preferences', async t => {
@@ -84,9 +105,8 @@ test('disabled by default, cancel-safe prompt, scope by role and separate from p
   const location = join(dir,'black-market-copper.json');
   const potion = merchantPotionPreferences(join(dir,'merchant-potions.json'));
   potion.set(key,true);
-  const f = fixture(false);
-  f.service.preferences = merchantPotionPreferences(location);
-  f.bind();
+  const open = localStore(location);
+  const f = fixture(false, open());
   await f.ticks.advance(32000);
   assert.deepEqual(f.calls,[]);
   await f.toggle(async d => {
@@ -101,15 +121,124 @@ test('disabled by default, cancel-safe prompt, scope by role and separate from p
   f.answers.push(f.reply('done'));
   await f.toggle(); await f.ticks.advance(1);
   assert.deepEqual(f.calls,['start']);
-  const reopened = merchantPotionPreferences(location);
+  const reopened = open();
   assert.equal(reopened.get(key),true);
   assert.equal(reopened.get(roleKey(player,'43')),false);
   assert.equal(reopened.get(roleKey('98765',zone)),false);
-  assert.deepEqual(JSON.parse(fs.readFileSync(location,'utf8')),{[key]:true});
+  assert.ok(!fs.readFileSync(location,'utf8').includes(key));
   await f.toggle(); await f.ticks.advance(100000);
-  assert.equal(merchantPotionPreferences(location).get(key),false);
+  assert.equal(open().get(key),false);
   assert.equal(potion.get(key),true);
   assert.deepEqual(f.calls,['start']);
+});
+
+test('pending orders are recorded before dispatch and block a fresh process until stock change', async t => {
+  const dir = fs.mkdtempSync(join(tmpdir(),'mock-copper-market-'));
+  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  const location = join(dir,'black-market-copper.json');
+  const open = localStore(location);
+  open().set(key, true);
+  const a = fixture(true, open());
+  const dispatch = a.controller.api.sendCommand;
+  const seen = [];
+  a.controller.api.sendCommand = (...args) => {
+    seen.push(open().until(key));
+    return dispatch(...args);
+  };
+  a.answers.push(a.reply('ready'), new Promise(() => {}));
+  await a.ticks.advance(8101);
+  assert.deepEqual(seen, [0, a.stamp + 10000]);
+  assert.deepEqual(a.calls, ['start','buy']);
+  const b = fixture(true, open());
+  b.answers.push(b.reply('ready',0,0,b.stamp+60000),b.reply('done',1,5,b.stamp+60000));
+  await b.ticks.advance(69999);
+  assert.deepEqual(b.calls, []);
+  await b.ticks.advance(101);
+  assert.deepEqual(b.calls, ['start','buy']);
+  assert.equal(open().until(key), 0);
+});
+
+test('legacy flags migrate once with a private role index, invalid state never enables', t => {
+  const dir = fs.mkdtempSync(join(tmpdir(),'mock-copper-market-'));
+  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  const location = join(dir,'black-market-copper.json');
+  const open = localStore(location);
+  const second = roleKey(player,'43');
+  fs.writeFileSync(location, JSON.stringify({[key]:true,[second]:false}));
+  assert.equal(open().get(key), true);
+  assert.equal(open().get(second), false);
+  assert.equal(open().until(key), 0);
+  assert.equal(open().get(roleKey(player,'44')), false);
+  const disk = fs.readFileSync(location,'utf8');
+  assert.ok(!disk.includes(key) && !disk.includes(second));
+  assert.throws(() => localStore(location)().get(key), /无法核对/);
+  const data = JSON.parse(disk);
+  Object.values(data.roles)[0].until = null;
+  for (const bad of [data, { [key]:1 }, {version:2}, [], null]) {
+    const raw = JSON.stringify(bad);
+    fs.writeFileSync(location,raw);
+    assert.throws(() => open().get(key), /无法核对/);
+    assert.equal(fs.readFileSync(location,'utf8'),raw);
+  }
+});
+
+test('a failed pending-order write aborts before dispatch or leaves the existing hold intact', async () => {
+  for (const rejectClear of [false,true]) {
+    const f=fixture(), hold=f.prefs.hold;
+    f.prefs.hold=(k,until)=>{
+      if ((until===0)===rejectClear) throw Error('disk');
+      hold(k,until);
+    };
+    f.answers.push(f.reply('ready'),f.reply('ready',1,10));
+    await f.ticks.advance(12000);
+    assert.deepEqual(f.calls,rejectClear ? ['start','buy'] : ['start']);
+    assert.equal(f.prefs.until(key), rejectClear ? f.stamp + 10000 : 0);
+    assert.match(f.logs.at(-1),/本期已停止/);
+  }
+});
+
+test('the surviving tab takes over a role, and disabling on a second tab stops all checks', async () => {
+  for(const ownerCloses of [false,true]) {
+    const f=fixture(), second=f.tab();
+    f.bind(second);
+    f.service.release(ownerCloses ? second : f.controller);
+    f.answers.push(f.reply('done'));
+    await f.ticks.advance(8000);
+    assert.deepEqual(f.calls,['start']);
+  }
+  const f=fixture(), tab=f.tab();
+  f.bind(tab);
+  await f.toggle();
+  f.service.release(f.controller);
+  await f.ticks.advance(30000);
+  assert.deepEqual(f.calls, []);
+  assert.equal(f.prefs.get(key),false);
+  assert.equal(f.service.roles.get(tab).enabled,false);
+});
+
+test('late bridge and an unresponsive initial query get bounded retries without replaying an order', async () => {
+  const f=fixture(), late=f.tab(), contents=late.contents;
+  late.contents={};
+  f.bind(late);
+  await f.ticks.advance(8000);
+  assert.deepEqual(f.calls,[]);
+  late.contents=contents;
+  f.answers.push(f.reply('done'));
+  await f.ticks.advance(15000);
+  assert.deepEqual(f.calls,['start']);
+  const g=fixture();
+  let resolve;
+  g.answers.push(new Promise(r=>{resolve=r;}),g.reply('done'));
+  await g.ticks.advance(28999);
+  assert.deepEqual(g.calls,['start']);
+  await g.ticks.advance(1);
+  resolve(g.reply('ready'));
+  await g.ticks.advance(1000);
+  assert.deepEqual(g.calls,['start','start']);
+  const h=fixture();
+  h.answers.push(...Array(3).fill(new Promise(()=>{})));
+  await h.ticks.advance(600000);
+  assert.deepEqual(h.calls,['start','start','start']);
 });
 
 test('serial purchases, recheck after each, no polling between stock periods', async () => {
@@ -164,7 +293,12 @@ test('a late uncertain purchase freezes this role until natural stock change, in
     let resolve;
     f.answers.push(f.reply('ready'),new Promise(r=>{resolve=r;}),f.reply('done',0,0,f.stamp+60000));
     await f.ticks.advance(8400);
-    if(step==='release') f.bind({...f.controller});
+    if(step==='release') {
+      f.service.release(f.controller);
+      const next = f.tab();
+      assert.notEqual(next.contents, f.controller.contents);
+      f.bind(next);
+    }
     if(step==='toggle') {await f.toggle();await f.toggle();}
     await f.ticks.advance(9000);
     resolve(f.reply('ready',1,2));
@@ -194,7 +328,7 @@ test('fail closed on invalid state, unclear confirmation, near refresh or unchan
 });
 
 test('one owner per role and fresh status after re-entry; disabled or broken preferences never spend',async()=>{
-  const f=fixture(); f.bind({...f.controller});
+  const f=fixture(); f.bind(f.tab());
   f.answers.push(f.reply('done'));
   await f.ticks.advance(10000);
   assert.deepEqual(f.calls,['start']);
@@ -281,6 +415,8 @@ test('copper adapter matches source, listens for actual user clicks and has no r
   assert.equal(payload.length,Buffer.from(generated.abc,'base64').length);
   assert.ok(payload.includes('easyCopperChoice'));
   assert.match(source, /choice\.addEventListener\("click",request\)/);
+  const request = source.slice(source.indexOf('static function request('), source.indexOf('static function paint('));
+  assert.match(request, /ExternalInterface\.call\("easyLauncherGameFeature",'\["copperMarket","configure"\]'\)/);
   assert.doesNotMatch(source, /new (?:flash\.events\.)?MouseEvent|dispatchEvent\(|sendInputEvent/);
   for (const forbidden of ['EASY_COPPER_', 'RefreshStoreItemsCommand','XING_JIAO','dispatchEvent','sendInputEvent','sendMessage'])
     assert.ok(!payload.includes(forbidden));

@@ -20,8 +20,8 @@ class CopperMarketTest {
   stock.items[i].flag = 1;
   stock.items[i].soldOut = true;
  }
- static function stub(kind:Int,index:Int):Dynamic {
-  var command:Dynamic = {type:kind,index:index,num:0,data:null,
+ static function stub(name:String,kind:Int,index:Int):Dynamic {
+  var command:Dynamic = {name:name,type:kind,index:index,num:0,data:null,
     addEventListener:function(_,_) {}, removeEventListener:function(_,_) {}};
   command.call = function() { commands.push(command); };
   return command;
@@ -38,7 +38,7 @@ class CopperMarketTest {
    case "bag.utils.BagUtils": {MONEY_ID:10, DIANQUAN_ID:11, YUANBAO_ID:12};
    case "rankingStore.conf.StoreConf": {getConfDataByType:function(_) return {openLevel:20}};
    case "com.tencent.morefun.naruto.plugin.rankingstore.cmd.GetStoreInfoCommand",
-        "com.tencent.morefun.naruto.plugin.rankingstore.cmd.BuyStoreItemCommand": stub;
+        "com.tencent.morefun.naruto.plugin.rankingstore.cmd.BuyStoreItemCommand": function(kind:Int,index:Int) return stub(name,kind,index);
    default: throw "Unexpected dependency "+name;
   }
  }
@@ -132,7 +132,10 @@ class CopperMarketTest {
    if (test == "wrongEvent") Market.result({type:"finish",currentTarget:commands[0]});
    else reply(test == "failure" ? "faild" : "finish");
    tick("poll");
+   if (test == "noReceipt") expect(commands.length == 3,"missing stock query");
    if (commands.length == 3) {
+    expect(commands[2].name == "com.tencent.morefun.naruto.plugin.rankingstore.cmd.GetStoreInfoCommand"
+     && commands[2].index == -1, "only stock queries can confirm an order: "+test);
     if (test != "noReceipt") sold(0);
     if (test == "changedCurrency") stock.items[1].payingItemId = 12;
     if (test == "newStock") stock.freshCount = 1;
@@ -141,6 +144,8 @@ class CopperMarketTest {
    }
    tick("buy");
    expect(commands.length <= 3 && Market.count == 0,test);
+   expect(commands.filter(c -> c.name == "com.tencent.morefun.naruto.plugin.rankingstore.cmd.BuyStoreItemCommand").length == 1,
+    "only one order without a receipt: "+test);
   }
   setup([row(0)]);
   role.selfInfo.level = 19;

@@ -47,7 +47,7 @@ function start({ app, paths, settings, resource }) {
   const { merchantPotionPreferences } = require('./merchant-potion-preferences');
   const merchantPotions = merchantPotionPreferences(path.join(paths.root, 'merchant-potions.json'));
   const copperMarket = new (require('./black-market-copper').CopperMarket)(
-    merchantPotionPreferences(path.join(paths.root, 'black-market-copper.json')), log);
+    require('./copper-market-preferences').copperPreferences(path.join(paths.root, 'black-market-copper.json')), log);
   const renderer = name => path.join(__dirname, '../renderer', name);
   const preload = path.join(__dirname, '../preload/bridge.js');
   const {diagnostics,notifyExport}=require('./diagnostics');

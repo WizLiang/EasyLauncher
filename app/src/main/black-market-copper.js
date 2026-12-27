@@ -65,8 +65,6 @@ class CopperMarket {
     this.clock = clock;
     this.roles = new Map();
     this.owners = new Map();
-    // An order may already be on the wire when a tab closes or a setting changes.
-    this.holds = new Map();
   }
 
   bind(controller, qq, zone, live, alias) {
@@ -75,15 +73,12 @@ class CopperMarket {
     // Never put raw role numbers or display names in the preference file.
     const key = createHash('sha256').update('copper:' + normalizeUin(qq) + ':' + zone).digest('hex');
     const previous = this.owners.get(key);
-    if (previous) this.release(previous.controller);
+    if (previous) this.cancel(previous);
     const role = { controller, key, qq: normalizeUin(qq), zone: String(zone), live,
       alias: typeof alias === 'string' ? alias.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 40) : '',
       enabled: false, note: '', revision: 0 };
     this.roles.set(controller, role);
     this.owners.set(key, role);
-    for (const [held, until] of this.holds) {
-      if (until <= this.clock.now()) this.holds.delete(held);
-    }
     try {
       role.enabled = this.preferences.get(key) === true;
       if (role.enabled) this.schedule(role, waitForLogin);
@@ -95,7 +90,16 @@ class CopperMarket {
     if (!role) return;
     this.cancel(role);
     this.roles.delete(controller);
+    if (this.owners.get(role.key) !== role) return;
     this.owners.delete(role.key);
+    // Duplicate tabs can still display and change the setting. Only one
+    // schedules checks, and a surviving tab always starts from a fresh read.
+    for (const other of this.roles.values()) {
+      if (other.key !== role.key || !this.current(other)) continue;
+      this.owners.set(role.key, other);
+      if (other.enabled) this.schedule(other, waitForLogin);
+      break;
+    }
   }
 
   cancel(role) {
@@ -158,25 +162,36 @@ class CopperMarket {
     });
     if (answer.response !== 0) return;
     if (!this.current(role) || !selected() || revision !== role.revision) throw Error('角色或设置已变化，请重新打开');
-    this.preferences.set(role.key, !role.enabled);
-    this.cancel(role);
-    role.enabled = !role.enabled;
-    role.note = '';
-    role.waitingForClose = inStore && role.enabled;
-    if (role.enabled) this.schedule(role, 0);
+    const enabled = !role.enabled;
+    this.preferences.set(role.key, enabled);
+    for (const tab of this.roles.values()) {
+      if (tab.key !== role.key) continue;
+      this.cancel(tab);
+      tab.enabled = enabled;
+      tab.note = '';
+      tab.waitingForClose = false;
+      if (tab !== role && this.current(tab)) {
+        tab.lastSync = 0;
+        this.syncChoice(tab.controller, tab.controller.readyContexts.values().next().value);
+      }
+    }
+    this.owners.set(role.key, role);
+    role.waitingForClose = inStore && enabled;
+    if (enabled) this.schedule(role, 0);
   }
 
   schedule(role, delay, retries = 0) {
     const revision = role.revision;
     this.clock.clearTimeout(role.timer);
     role.timer = this.clock.setTimeout(() => {
-      if (!this.current(role) || !role.enabled || role.revision !== revision) return;
-      const hold = this.holds.get(role.key) || 0;
+      if (!this.current(role) || !role.enabled || role.revision !== revision || this.owners.get(role.key) !== role) return;
+      let hold;
+      try { hold = this.preferences.until(role.key); }
+      catch { return this.report(role, '无法核对上次订单，已暂停'); }
       if (hold > this.clock.now()) {
         this.report(role, '上次下单尚未确认，等待自然刷新');
-        return this.schedule(role, hold - this.clock.now());
+        return this.schedule(role, Math.min(86400000, hold - this.clock.now()));
       }
-      this.holds.delete(role.key);
       const pass = role.pass = { token: randomBytes(16).toString('hex'), start: this.clock.now(),
         gate: bridges.get(role.controller.contents),
         bought: 0, spent: 0, next: 0, ordering: false, retries };
@@ -190,10 +205,17 @@ class CopperMarket {
     this.log('黑市铜币购买：' + message);
   }
 
-  finish(role, pass, message) {
+  finish(role, pass, message, retryInitial = false) {
     if (role.pass !== pass) return;
     role.pass = null;
     this.clock.clearTimeout(role.timeout);
+    // A missing bridge and a timed-out first read are both safe to retry.
+    // Once we know this stock period or attempted a purchase, never replay it.
+    if (retryInitial && !pass.next && !pass.ordering && !pass.bought && pass.retries < 2 &&
+        role.enabled && this.current(role)) {
+      this.report(role, message + '，稍后重新读取');
+      return this.schedule(role, pass.retries ? 60000 : 15000, pass.retries + 1);
+    }
     const result = '已确认 ' + pass.bought + ' 件，花费 ' + pass.spent + ' 铜币';
     this.report(role, message + '。' + result + (pass.ordering ? '，另有一笔待核对' : ''));
     if (pass.next && role.enabled && this.current(role))
@@ -205,19 +227,22 @@ class CopperMarket {
     const c = role.controller;
     const valid = () => this.current(role) && pass.gate === bridges.get(c.contents) && c.readyContexts.size === 1 &&
       c.readyContexts.has(pass.context) && c.officialGameContexts.has(pass.context);
-    const end = message => this.finish(role, pass, message);
+    const end = (message, retryInitial) => this.finish(role, pass, message, retryInitial);
     const now = this.clock.now();
     if (action === 'start') [pass.context] = c.readyContexts;
-    if (!pass.gate) return end('未加载黑市组件，已停止');
-    if (!valid()) return end('游戏页面已变化，已停止');
-    if (now < pass.start || now - pass.start >= 120000) return end('本期检查超时');
+    if (!pass.gate) return end('未加载黑市组件', true);
+    if (!valid()) return end('游戏页面已变化', action === 'start');
+    if (now < pass.start || now - pass.start >= 120000) return end('本期检查超时', true);
     if (action === 'buy') {
       if (pass.ordering || !pass.next || pass.next - now <= 15000 || pass.bought >= 64)
         return end('无法安全下单，等待自然刷新');
+      // Persist before dispatch. If the process exits, wait for a new
+      // stock period even when the previous order has no local receipt.
+      try { this.preferences.hold(role.key, pass.next + afterRefresh); }
+      catch { return end('无法记录待确认订单，本期已停止'); }
       pass.ordering = true;
-      this.holds.set(role.key, pass.next + afterRefresh);
     }
-    role.timeout = this.clock.setTimeout(() => end('黑市响应超时，本期已停止'), 6000);
+    role.timeout = this.clock.setTimeout(() => end('黑市响应超时', true), 6000);
     let response;
     try {
       response = await invoke(c, pass, role, action, now + 2000);
@@ -226,29 +251,25 @@ class CopperMarket {
     this.clock.clearTimeout(role.timeout);
     if (!valid()) return end('角色或游戏页面已变化');
     const v = readState(response, this.clock.now());
-    if ((!v || v.state === 'failed' || v.state === 'stale') && !pass.next &&
-        !pass.ordering && !pass.bought && pass.retries < 2) {
-      // Only a missing initial quote can be retried. Never repeat an order.
-      role.pass = null;
-      role.note = '黑市首次读取未成功，稍后再检查';
-      this.schedule(role, pass.retries ? 60000 : 15000, pass.retries + 1);
-      return;
-    }
-    if (!v) return end('未识别黑市回执，已停止');
+    if (!v) return end('未识别黑市回执', true);
+    if (!pass.next && !v.refreshAt && (v.state === 'failed' || v.state === 'stale'))
+      return end('黑市首次读取未成功', true);
     if (pass.next && pass.next !== v.refreshAt) return end('换货时间已变化，已停止');
     pass.next = v.refreshAt;
+    const awaitingReceipt = pass.ordering;
     if (v.bought !== pass.bought || v.spent !== pass.spent) {
       if (!pass.ordering || v.bought !== pass.bought + 1 || v.spent <= pass.spent)
         return end('购买记录不一致，已停止');
-      this.holds.delete(role.key);
-      pass.ordering = false;
       pass.bought = v.bought;
       pass.spent = v.spent;
-    }
-    if (action === 'buy' && ['stale','changed','busy'].includes(v.state)) {
-      // Pre-dispatch guard. No order has been sent for this quote.
-      this.holds.delete(role.key);
       pass.ordering = false;
+    } else if (action === 'buy' && ['stale','changed','busy'].includes(v.state)) {
+      // Pre-dispatch guard. No order has been sent for this quote.
+      pass.ordering = false;
+    }
+    if (awaitingReceipt && !pass.ordering) {
+      try { this.preferences.hold(role.key, 0); }
+      catch { return end('无法更新订单状态，本期已停止'); }
     }
     if (v.state === 'busy' && !pass.ordering) {
       // The Flash guard ran before dispatch. Retry only after a fresh read.
