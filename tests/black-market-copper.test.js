@@ -158,6 +158,72 @@ test('pending orders are recorded before dispatch and block a fresh process unti
   assert.equal(open().until(key), 0);
 });
 
+test('packaged startup uses the installed native helper for copper settings in both directions', t => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'copper-runtime-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const resource = (...parts) => join(dir, 'resources', ...parts);
+  const target = join(dir, 'black-market-copper.json');
+  fs.writeFileSync(target, JSON.stringify({[key]:true}));
+  const entry = require.resolve('../app/src/main/application');
+  const load = require('node:module').createRequire(entry);
+  const calls = [];
+  const keys = new Map();
+  function protectWindows(bytes, decrypt, executable) {
+    assert.equal(executable, resource('native', 'easy-dpapi.exe'));
+    calls.push(decrypt ? 'unwrap' : 'wrap');
+    if (decrypt) return keys.get(bytes.toString('hex'));
+    const label = crypto.randomBytes(16);
+    keys.set(label.toString('hex'), bytes);
+    return label;
+  }
+
+  // Capture the real preference store at startup, before any windows or game tasks.
+  function open() {
+    const stop = new Error('stop at copper setup');
+    let store;
+    const module = {exports:{}};
+    const run = vm.compileFunction(fs.readFileSync(entry,'utf8'), ['require','module','__dirname']);
+    run(name => {
+      if (name === 'electron') return {};
+      if (name === './vault') return {protectWindows};
+      if (name === './black-market-copper') return {
+        CopperMarket: class { constructor(prefs) { store = prefs; throw stop; } }
+      };
+      return load(name);
+    }, module, resource('app.asar','src','main'));
+    assert.throws(() => module.exports.start({app:{isPackaged:true}, paths:{root:dir,logs:dir},
+      settings:{get:()=>false}, resource}), error => error === stop);
+    return store;
+  }
+  const first = open();
+  assert.equal(first.get(key), true);
+  first.hold(key, 123456);
+  const next = open();
+  assert.equal(next.get(key), true);
+  assert.equal(next.until(key), 123456);
+  assert.equal(next.get(roleKey(player, '43')), false);
+  assert.deepEqual(calls, ['wrap', 'unwrap']);
+});
+
+test('an unreadable setting cannot be mistaken for an opt-in prompt or overwrite the old choice', async t => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'copper-unreadable-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const file = join(dir,'black-market-copper.json');
+  const raw = JSON.stringify({[key]:true});
+  fs.writeFileSync(file,raw);
+  const protect = () => { throw Error('private component path'); };
+  const f = fixture(false, copperPreferences(file, protect));
+  const prompts = [];
+  await f.toggle(async options => { prompts.push(options); return {response:0}; });
+  await f.ticks.advance(32000);
+  assert.equal(prompts.length,1);
+  assert.match(prompts[0].message,/已暂停/);
+  assert.doesNotMatch(JSON.stringify(prompts),/未开启|开启并检查|private component path/);
+  assert.deepEqual(prompts[0].buttons,['知道了']);
+  assert.deepEqual(f.calls,[]);
+  assert.equal(fs.readFileSync(file,'utf8'),raw);
+});
+
 test('legacy flags migrate once with a private role index, invalid state never enables', t => {
   const dir = fs.mkdtempSync(join(tmpdir(),'mock-copper-market-'));
   t.after(() => fs.rmSync(dir,{recursive:true,force:true}));

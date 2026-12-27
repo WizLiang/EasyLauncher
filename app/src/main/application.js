@@ -48,8 +48,11 @@ function start({ app, paths, settings, resource }) {
   const currencyReader = currencyLog.createCurrencyLogReader(paths.root);
   const { merchantPotionPreferences } = require('./merchant-potion-preferences');
   const merchantPotions = merchantPotionPreferences(path.join(paths.root, 'merchant-potions.json'));
+  // The verified native helper lives outside app.asar. The two stores keep independent keys.
+  const dpapi = resource('native', 'easy-dpapi.exe');
+  const protectLocal = (input, decrypt) => protectWindows(input, decrypt, dpapi);
   const copperMarket = new (require('./black-market-copper').CopperMarket)(
-    require('./copper-market-preferences').copperPreferences(path.join(paths.root, 'black-market-copper.json')), log);
+    require('./copper-market-preferences').copperPreferences(path.join(paths.root, 'black-market-copper.json'), protectLocal), log);
   const renderer = name => path.join(__dirname, '../renderer', name);
   const preload = path.join(__dirname, '../preload/bridge.js');
   const {diagnostics,notifyExport}=require('./diagnostics');
@@ -1809,8 +1812,7 @@ function start({ app, paths, settings, resource }) {
       if (videoCache.enabled || videoCache.minimal) await videoCache.start();
     } catch (_) { log('奥义缓存：预置资源不可用，使用官方原片'); }
     requestRouter = new RequestRouter(videoCache);
-    const dpapi = resource('native', 'easy-dpapi.exe');
-    const vault = new Vault(paths.accounts, (input, decrypt) => protectWindows(input, decrypt, dpapi));
+    const vault = new Vault(paths.accounts, protectLocal);
     const saved = await vault.readForStartup(() => clearRestoredGameSessions(paths.profile, name => session.fromPartition(name)));
     const {partitions,layout} = await inspectAccountPartitions(paths.profile);
     partitionLayout = layout;

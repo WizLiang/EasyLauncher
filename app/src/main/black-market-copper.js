@@ -82,7 +82,10 @@ class CopperMarket {
     try {
       role.enabled = this.preferences.get(key) === true;
       if (role.enabled) this.schedule(role, waitForLogin);
-    } catch { this.report(role, '无法读取开关，已暂停'); }
+    } catch {
+      role.unreadable = true;
+      this.report(role, '无法读取开关，已暂停');
+    }
   }
 
   release(controller) {
@@ -150,6 +153,15 @@ class CopperMarket {
   }
 
   async prompt(role, selected, confirm, inStore) {
+    if (role.unreadable) {
+      await confirm({
+        title: '黑市铜币自动购买',
+        message: role.zone + '区 · 黑市铜币自动购买已暂停',
+        detail: '无法读取这个角色的购买设置，原设置已保留。请重新进入角色后再试。',
+        buttons: ['知道了'], defaultId: 0, cancelId: 0, noLink: true, type: 'warning'
+      });
+      return;
+    }
     const revision = role.revision;
     const answer = await confirm({
       title: '黑市铜币自动购买',
@@ -168,6 +180,7 @@ class CopperMarket {
       if (tab.key !== role.key) continue;
       this.cancel(tab);
       tab.enabled = enabled;
+      tab.unreadable = false;
       tab.note = '';
       tab.waitingForClose = false;
       if (tab !== role && this.current(tab)) {
