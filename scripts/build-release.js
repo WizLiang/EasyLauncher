@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const asar = require('@electron/asar');
-const { ROOT_DIR, stageCleanApp } = require('./stage-app');
+const { ROOT_DIR, stageCleanApp, writeArchive } = require('./stage-app');
 
 function parseArgs(argv) {
   const options = {
@@ -96,7 +96,7 @@ async function main() {
 
     // 2. 构建开源应用层归档 EasyLauncher-app-v<version>.asar
     const appAsarPath = path.join(options.outDir, `EasyLauncher-app-v${version}.asar`);
-    await asar.createPackage(stagedApp, appAsarPath);
+    await writeArchive(stagedApp, appAsarPath);
     builtFiles.push(appAsarPath);
 
     // 3. 若提供了基础完整运行包 (--base-zip)，自动叠加新代码并重打包完整 Windows x64 发行包
@@ -119,7 +119,7 @@ async function main() {
 
       // 用当前仓库构建出的干净 app/ 内容覆盖同名文件，保留基础包内的二进制/Flash 补丁资源
       stageCleanApp(unpackedApp);
-      await asar.createPackage(unpackedApp, baseAsar);
+      await writeArchive(unpackedApp, baseAsar);
       fs.rmSync(unpackedApp, { recursive: true, force: true });
       fs.rmSync(path.join(distRoot, 'data'), { recursive: true, force: true });
 

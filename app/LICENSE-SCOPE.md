@@ -162,6 +162,7 @@ tests/session-refresh.test.js
 tests/settings.test.js
 tests/shop-panel.test.js
 tests/speed-diagnostics.test.js
+tests/stage-app.test.js
 tests/system-icons.test.js
 tests/tab-resources.test.js
 tests/team-rounds.test.js

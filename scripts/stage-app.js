@@ -2,6 +2,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const { finished } = require('node:stream/promises');
+const asar = require('@electron/asar');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_DIR = path.join(ROOT_DIR, 'app');
@@ -73,7 +75,17 @@ function stageCleanApp(destDir) {
   return pkg;
 }
 
+// @electron/asar 3.4.1 resolves createPackage with the output stream just
+// after end(). Its last write may still be pending when the Promise resolves.
+async function writeArchive(directory, archive) {
+  const output = await asar.createPackage(directory, archive);
+  await finished(output);
+  // A baseline archive may have been read before rewriting the same path.
+  asar.uncache(archive);
+}
+
 module.exports = {
+  writeArchive,
   ROOT_DIR,
   APP_DIR,
   APP_NOTICES,
