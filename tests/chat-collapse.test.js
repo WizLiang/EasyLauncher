@@ -116,9 +116,9 @@ test('partially patched entries preserve existing bridges and add only missing o
 
 test('older patched movies receive the priority adapter exactly once',()=>{
   const existing=['visibility','chatCollapse','combatPower','awaken','breakAttrs'];
-  for(const names of [existing,['priority'],[...existing,'priority'],['treasure'],[]]){
+  for(const names of [existing,['priority'],[...existing,'priority'],['treasure'],['copperMarket'],[]]){
     const patched=injectBridge(movie([...names.map(name=>abc('EasyLauncher.'+name)),abc('game.entry')]));
-    for(const name of [...existing,'priority','treasure','sealedResult'])assert.equal(occurrences(patched,'EasyLauncher.'+name),1);
+    for(const name of [...existing,'priority','treasure','sealedResult','copperMarket'])assert.equal(occurrences(patched,'EasyLauncher.'+name),1);
     assert.deepEqual(injectBridge(patched),patched);
   }
 });

@@ -18,6 +18,7 @@ receive.add('guest-crash');
 receive.add('role-load-notice');
 receive.add('reentry-offer');
 receive.add('reentry-complete');
+invoke.add('black-market-copper');
 invoke.add('battle-replays');
 invoke.add('sealed-ninja');
 invoke.add('team-dungeon');
