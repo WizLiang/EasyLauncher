@@ -808,6 +808,7 @@
 .escort-watch .ew-title,.escort-watch .ew-actions{display:flex;align-items:center;gap:10px;justify-content:space-between}
 .escort-watch .ew-title span{white-space:nowrap;font-size:13px}
 .escort-watch .ew-row{display:grid;grid-template-columns:48px 1fr 1.18fr 1fr 1.42fr;gap:5px;font-size:13px;border-top:1px solid var(--border);padding-top:8px;margin-top:8px}
+.escort-watch .ew-row span:nth-child(3){white-space:pre-line}
 .escort-watch .ew-row span:last-child{text-align:right}
 .escort-watch .ew-first span:last-child{font-weight:600;text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
 .escort-watch .ew-detail:not(:empty){margin-top:10px}

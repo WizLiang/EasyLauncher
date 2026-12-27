@@ -313,6 +313,46 @@ test('劫掠只读 · 异常帧和多个可调用实例不读取游戏对象', a
   }
 });
 
+test('劫掠只读 · 总人数与本屏分开，四人列表首尾可重叠，矛盾位置不推断', () => {
+  function readRows(total, slots, scroll = 'seen', extra = []) {
+    const tags = [quota,...slots.flatMap((slot,i)=>row(i+1, '12区-样本' + i).map(t=>({...t,slot}))), ...extra];
+    return summarize(JSON.stringify({state:'list',tags,paging:{total,scroll,refresh:'control'}}),preferences(options()));
+  }
+  assert.deepEqual(readRows(4,[0,1,2]).paging,{total:4,scroll:'top',refresh:'control',first:1});
+  assert.deepEqual(readRows(4,[1,2,3]).paging,{total:4,scroll:'bottom',refresh:'control',first:2});
+  assert.deepEqual(readRows(9,[3,4,5]).paging,{total:9,scroll:'middle',refresh:'control',first:4});
+  for (const n of [1,2,3]) {
+    const r=readRows(n,Array(n).fill(undefined));
+    assert.deepEqual(r.paging,{total:n,scroll:'fixed',refresh:'control'});
+    assert.equal(r.rows.length,n);
+  }
+  for(const slots of [[2,0,1],[1,1,2],[0,2,3],[2,3,4],[undefined,1,2]]) {
+    assert.equal(readRows(4,slots).paging.total, undefined);
+  }
+  assert.equal(readRows(2,[0,1,2]).paging.total, undefined);
+  assert.deepEqual(readRows(4,[0,1,2],'bottom').paging,{total:4,scroll:'seen',refresh:'control'});
+  assert.equal(readRows(99,[undefined,undefined,undefined]).paging.total,99);
+  const mismatch=readRows(4,[1,2,3],'seen',[{...tag('coupon','1/8/11/24/',110),slot:3}]);
+  assert.equal(mismatch.rows[0].name,false);
+  assert.equal(mismatch.rows[0].reward,'unknown');
+  assert.equal(mismatch.paging.total,undefined);
+  for (const n of [0,null,'4',1.25,1001,-1]) assert.equal(readRows(n,[0,1,2]).state,'invalid');
+  for (const n of ['2',null,-1,1.25,1000]) assert.equal(readRows(3,[0,1,n]).state,'invalid');
+});
+
+test('劫掠只读 · 收费、明确免费和消耗未知都独立于点券，匹配后才标注过滤原因', () => {
+  const reward = [...list,tag('free','1/8/13/30/',333),tag('cost','1/8/11/28/',111)];
+  const all= snapshot(reward,options('青石、白鹭、小白龙',true,true));
+  assert.deepEqual(all.rows.map(r=>[r.cost,r.free,r.reward,r.filtered,r.match]),[
+    [true,false,'copper',true,null],[false,false,'unknown',true,null],[false,true,'coupon',false,2]
+  ]);
+  assert.equal(all.preferred,null);
+  assert.equal(snapshot(reward,options('小白龙',true,true)).rows[1].filtered,false);
+  const conflict=snapshot([...reward,tag('cost','1/8/13/30/',333)],options('白鹭',true,true)).rows[2];
+  assert.deepEqual([conflict.cost,conflict.free,conflict.reward,conflict.match],[false,false,'coupon',1]);
+  assert.equal(snapshot(reward,options('青石、白鹭')).rows[2].match,2);
+});
+
 test('劫掠只读 · 含外框和文字的攻击按钮只算一次，直接同级名称能关联', t => {
   const {spawnSync,execFileSync} = require('node:child_process');
   const python = process.platform === 'win32' ? 'python' : 'python3';
@@ -321,8 +361,19 @@ test('劫掠只读 · 含外框和文字的攻击按钮只算一次，直接同�
     return;
   }
   const lines = execFileSync(python,[require.resolve('./escort-watch-controls.py')],{encoding:'utf8'}).trim().split(/\r?\n/);
-  assert.equal(lines.length,17);
+  assert.equal(lines.length,22);
   assert.equal(lines.pop(),'limit');
+  const bound = lines.splice(16).map(raw => summarize(raw,preferences(options('样本0',true,true))));
+  assert.deepEqual(bound[0].paging, {scroll:'top',refresh:'control',total:4,first:1});
+  assert.deepEqual(bound[0].rows.map(r=>[r.reward,r.cost,r.free]), [
+    ['coupon',false,true], ['copper',true,false], ['unknown',false,false]
+  ]);
+  assert.equal(bound[1].rows[0].reward,'unknown');
+  assert.equal(bound[1].paging.first, undefined);
+  assert.deepEqual(bound[2].paging, {scroll:'bottom',refresh:'control',total:4,first:2});
+  assert.equal(bound[3].rows[2].reward,'coupon');
+  assert.equal(bound[4].paging.total,undefined);
+  assert.equal(bound[4].rows[0].reward,'unknown');
   const screens = lines.slice(0,3).map(raw => summarize(raw,preferences(options())));
   assert.deepEqual(screens.map(s => s.rows.map(r => r.attack)),[
     ['button','button','button'], ['text','text','text'], ['button','listener','disabled']

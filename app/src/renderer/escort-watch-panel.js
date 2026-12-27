@@ -39,7 +39,7 @@ window.EasyEscortWatch = (() => {
           <div class="ew-options">
             <label for="escortWatchList">角色名单 <span>可留空 · 按填写顺序匹配</span></label>
             <textarea id="escortWatchList" maxlength="1024" rows="2" autocomplete="off" spellcheck="false"
-              placeholder="角色名或区服-角色名，每行一个，也可用逗号分隔"></textarea>
+              placeholder="角色名或区服-角色名，每行一个，也可用逗号、顿号分隔"></textarea>
             <div class="ew-match" role="radiogroup" aria-label="匹配方式">
               <label><input type="radio" name="ewMatch" class="ew-contains" checked>包含</label>
               <label><input type="radio" name="ewMatch" class="ew-prefix">前缀</label>
@@ -89,7 +89,7 @@ window.EasyEscortWatch = (() => {
     }
     function render(result) {
       clear(messages[result.state] || messages.invalid);
-      if ('remaining' in result) remaining.textContent = result.remaining === null ? '次数未读到' : '剩余 ' + result.remaining + '/3';
+      if ('remaining' in result) remaining.textContent = result.remaining === null ? '次数未读到' : '剩余次数 ' + result.remaining + '/3';
       if (result.signals) {
         const s = result.signals;
         const known = (result.rows || []).filter(r => r.reward !== 'unknown').length;
@@ -99,9 +99,11 @@ window.EasyEscortWatch = (() => {
         detail.textContent = '路线 ' + s.routes + ' · 名称 ' + s.names + ' · ' + action + ' · ' + reward;
       }
       if (result.paging) {
-        const { scroll, refresh } = result.paging;
+        const { scroll, refresh, total, first } = result.paging;
         const paging = document.createElement('span');
-        paging.textContent = '滚动条 ' + scrollLabels[scroll] + ' · 刷新列表 ' + refreshLabels[refresh];
+        const range = first ? '第 ' + first + '–' + (first + result.rows.length - 1) + ' 行，' : '';
+        const scope = total ? range + '列表共 ' + total + ' 人' : '仅统计当前屏';
+        paging.textContent = scope + ' · 滚动条 ' + scrollLabels[scroll] + ' · 刷新列表 ' + refreshLabels[refresh];
         detail.append(document.createElement('br'), paging);
       }
       if (result.state === 'options' && prefix.checked)
@@ -109,7 +111,13 @@ window.EasyEscortWatch = (() => {
           : '请填写有效的角色名前缀，最多 30 项，每项 48 字。';
       if (result.state !== 'list') return;
       const named = result.rows.filter(row => row.name).length;
-      title.textContent = '劫掠列表 · 已读角色 ' + named + '/' + result.rows.length;
+      title.textContent = '本屏已读 ' + named + '/' + result.rows.length + ' 行';
+      if (list.value.trim()) title.textContent += ' · 命中 ' + result.rows.filter(r => r.match !== null).length + ' 行';
+      if (coupons.checked) {
+        const unknown = result.rows.filter(r => r.reward === 'unknown').length;
+        title.textContent += ' · 点券 ' + result.rows.filter(r => r.reward === 'coupon').length + ' 行';
+        if (unknown) title.textContent += '，待确认 ' + unknown + ' 行';
+      }
       if (result.signals.names !== named) title.textContent += ' · 部分名称未对应到行';
       result.rows.forEach((row, i) => {
         const line = document.createElement('div');
@@ -119,9 +127,11 @@ window.EasyEscortWatch = (() => {
         let hit = '未填名单';
         if (row.match !== null) hit = '第 ' + row.match + ' 项' + (row.ambiguous ? ' · 重名' : prefix.checked ? ' · 前缀命中' : row.partial ? ' · 部分相同' : ' · 完整相同');
         else if (!row.name) hit = '无法匹配';
-        else if (list.value.trim()) hit = coupons.checked && row.reward !== 'coupon' ? '未确认点券' : '未匹配';
+        else if (row.filtered) hit = row.reward === 'unknown' ? '名称命中，奖励待确认' : '名称命中，非点券';
+        else if (list.value.trim()) hit = '未匹配';
+        const fee = row.cost ? '有消耗' : row.free ? '标注免费' : '消耗未知';
         const control = attackLabels[row.attack] || '未识别';
-        for (const text of ['第 ' + (i+1) + ' 行', who, reward + (row.cost ? ' · 有消耗' : ''), control, hit]) {
+        for (const text of ['第 ' + (i+1) + ' 行', who, reward + '\n' + fee, control, hit]) {
           const cell = document.createElement('span');
           cell.textContent = text;
           line.appendChild(cell);

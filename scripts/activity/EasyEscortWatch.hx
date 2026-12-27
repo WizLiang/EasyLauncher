@@ -120,6 +120,16 @@ import flash.utils.RegExp;
   return value==0 ? "top" : value==max ? "bottom" : "middle";
  }
 
+ // Bind an on-screen renderer by reference. Never use a player name, a price,
+ // or a position on the screen to find an entry in the provider.
+ static function boundSlot(list:Array<Dynamic>,entry:Dynamic):Int {
+  try {
+   if(list==null || entry==null || (untyped __typeof__(entry))!="object")return -1;
+   var index=list.indexOf(entry);
+   return index>=0 && index==list.lastIndexOf(entry) ? index : -1;
+  } catch(_:Dynamic) {return -1;}
+ }
+
  // A currency ID must belong to a reward icon. Attack costs and currency icons
  // outside a reward group never qualify, even when the amount looks familiar.
  static function rewardId(icon:Dynamic):String {
@@ -135,6 +145,24 @@ import flash.utils.RegExp;
    if(finite(id))return id==money ? "copper" : id==coupon ? "coupon" : "";
   } catch(_:Dynamic) {}
   return "";
+ }
+
+ // Inspect only explicit reward fields on a bound visible entry. An absent
+ // fee, the quality of the escort and the displayed amount say nothing about
+ // the reward currency. A cost or an unrelated item must not qualify.
+ static function boundRewards(entry:Dynamic):Array<String> {
+  var found:Array<String>=[];
+  for(key in ["rewards","rewardList","rewardItems","reward","rewardItem","awardList","awardItems","award"]){
+   var obj:Dynamic=prop(entry,key);
+   if(obj==null)continue;
+   var items:Array<Dynamic>=(untyped __is__(obj,Array)) ? obj : [obj];
+   if(items.length>12)return [];
+   for(it in items){
+    var kind=rewardId(it);
+    if(kind!="" && found.indexOf(kind)<0)found.push(kind);
+   }
+  }
+  return found;
  }
 
  // A text field can be drawn inside several skins. Walk only the short parent
@@ -167,11 +195,17 @@ import flash.utils.RegExp;
   var title=false,header=false,accept=false,footer=false,route=false,attack=false;
   var barName=new RegExp("(^|::)(mc_?)?(v|vertical|list|easylayout)?scroll_?bar(_?[1-3])?(_?skin|clip|ui|mc|view)?$","i");
   var buttonName=new RegExp("(^|::)(basebutton|movieclipbutton|labelbutton|button(normal|little)?(blue|yellow)?|buttoncomponent)$","i");
-  var prizeName=new RegExp("^(mc_?)?(reward|award|prize)(s|item|items|box|panel|view|mc|icon|list|container)?_?[0-9]?$","i");
-  var costName=new RegExp("^(mc_?)?(cost|consume|pay|price)(s|item|items|box|panel|view|mc|icon|list|container)?_?[0-9]?$","i");
+  var prizeName=new RegExp("^(mc_?)?(reward|award|prize)_?(s|item|items|box|panel|view|mc|icon|list|container|group|money|coupon|copper|dianquan)?_?[0-9]?$","i");
+  var costName=new RegExp("^(mc_?)?(cost|consume|pay|price|fee|need)_?(s|item|items|box|panel|view|mc|icon|list|container|group|money|coupon|dianquan)?_?[0-9]?$","i");
+  var nativePanel=new RegExp("(^|::)EscortTaskRobPanel$").test(qualified);
+  var nativeLayout=new RegExp("(^|::)EasyLayout$");
+  var nativeRow=new RegExp("(^|::)(EscortTaskRob\\w*|ItemRender(er)?)$");
+  var provider:Array<Dynamic>=null;
+  var listPath="";
+  var layouts=0;
   var bars:Array<Dynamic>=[];
   var refresh="unseen";
-  var todo:Array<Dynamic>=[{node:panel,path:"",insideAttack:false,scroller:null,track:null,cost:false,reward:false}];
+  var todo:Array<Dynamic>=[{node:panel,path:"",insideAttack:false,scroller:null,track:null,cost:false,reward:false,slot:-1}];
   var tags:Array<Dynamic>=[];
   var walked=0;
   while(todo.length>0){
@@ -185,12 +219,33 @@ import flash.utils.RegExp;
    var key=node.name==null ? "" : node.name.toLowerCase();
    var type=className(node);
    var attackButton=group!=null && (key=="attackbtn" || key=="btnattack");
+   var slot:Int=next.slot;
    var costArea=next.cost || costName.test(key);
    var rewardArea=!costArea && (next.reward || prizeName.test(key));
    if(group!=null){
     if(path.length>120 || todo.length+walked+group.numChildren>3000)return "limit";
     var source:Dynamic=next.scroller,track:Dynamic=next.track;
-    if(type=="com.tencent.morefun.naruto.plugin.ui.components.layouts::EasyLayout"){
+    var isList=nativePanel && nativeLayout.test(type) && prop(group.parent,"list")==group;
+    if(isList){
+     layouts++;
+     var dataItems:Dynamic=prop(group,"dataProvider");
+     if(layouts==1 && (untyped __is__(dataItems,Array)) && dataItems.length>0 && dataItems.length<=1000){
+      provider=dataItems;
+      listPath=path+walked+"/";
+     }
+    }
+    if(provider!=null && layouts==1 && slot<0 && path.indexOf(listPath)==0 && nativeRow.test(type)){
+     var entry:Dynamic=prop(group,"data");
+     slot=boundSlot(provider,entry);
+     if(slot>=0 && !costArea){
+      var yRow=visibleY(group);
+      if(yRow>=0)for(prize in boundRewards(entry)){
+       if(tags.length>=96)return "limit";
+       tags.push({kind:prize,path:path+walked+"/",y:yRow,value:"",slot:slot});
+      }
+     }
+    }
+    if(isList || type=="com.tencent.morefun.naruto.plugin.ui.components.layouts::EasyLayout"){
      source=prop(group,"scroller");
      track=prop(source,"bar");
     }
@@ -203,7 +258,7 @@ import flash.utils.RegExp;
     var below=path+walked+"/";
     // A named control and its nested caption represent one marker, not two rows.
     for(i in 0...group.numChildren)todo.push({node:group.getChildAt(i),path:below,insideAttack:next.insideAttack || attackButton,
-     scroller:source,track:track,cost:costArea,reward:rewardArea});
+     scroller:source,track:track,cost:costArea,reward:rewardArea,slot:slot});
    }
    if(field!=null && (field.type==TextFieldType.INPUT || field.displayAsPassword || field.length>180))continue;
    var raw=field==null ? "" : field.text;
@@ -250,10 +305,13 @@ import flash.utils.RegExp;
    else if(rewardHint!="")kind=rewardHint;
    else if(!costArea && (text=="点券" || text.indexOf("奖励:点券")==0 || key=="couponicon"))kind="coupon";
    else if(!costArea && (text=="铜币" || text.indexOf("奖励:铜币")==0 || key=="coppericon"))kind="copper";
+   else if(text=="免费" || text=="本次免费" || text=="免费劫掠" || text=="消耗:免费")kind="free";
    else if(text=="消耗" || text.indexOf("消耗:")==0)kind="cost";
    if(kind!=""){
     if(tags.length>=96)return "limit";
-    tags.push({kind:kind,path:path,y:y,value:value});
+    var tag:Dynamic={kind:kind,path:path,y:y,value:value};
+    if(slot>=0)tag.slot=slot;
+    tags.push(tag);
    }
   }
   // An unrelated game box must never export its labels, even if it also has player names.
@@ -261,7 +319,14 @@ import flash.utils.RegExp;
   var state=accept ? "offer" : (route || attack || footer || labelCount>0 ? "list" : "panel");
   if(state!="list")tags=tags.filter(function(t:Dynamic):Bool return t.kind=="quota");
   var data:Dynamic={state:state,tags:tags};
-  if(state=="list")data.paging={scroll:scrollState(bars),refresh:refresh};
+  if(state=="list"){
+   data.paging={scroll:scrollState(bars),refresh:refresh};
+   if(layouts==1 && provider!=null && provider.length>0 && provider.length<=1000){
+    var within=true;
+    for(t in tags)if((t.kind=="route" || t.kind=="attack" || t.kind=="role") && t.path.indexOf(listPath)!=0)within=false;
+    if(within)data.paging.total=provider.length;
+   }
+  }
   var result:String=lookup("JSON").stringify(data);
   return result.length>16384 ? "limit" : result;
  }

@@ -10,7 +10,7 @@ function readOpenBox() {
 const expression = '(' + readOpenBox.toString() + ')()';
 const pending = new WeakMap();
 const states = new Set(['busy', 'closed', 'other', 'multiple', 'limit', 'unavailable']);
-const kinds = new Set(['quota', 'route', 'target', 'attack', 'role', 'coupon', 'copper', 'cost']);
+const kinds = new Set(['quota', 'route', 'target', 'attack', 'role', 'coupon', 'copper', 'cost', 'free']);
 const zone = /^[0-9０-９]{1,6}区[-－—](.+)$/u;
 const normalize = s => s.normalize('NFKC').replace(/\s+/gu, '');
 
@@ -49,7 +49,7 @@ function sameName(a, b, term, prefs) {
 function preferences(input) {
   if (typeof input?.list !== 'string' || input.list.length > 1024 ||
       typeof input.exact !== 'boolean' || typeof input.couponsOnly !== 'boolean') return null;
-  const terms = [...new Set(input.list.split(input.prefix ? /[\n,，、]/u : /[\n,，]/u).map(s => s.trim()).filter(Boolean))];
+  const terms = [...new Set(input.list.split(/[\n,，、]/u).map(s => s.trim()).filter(Boolean))];
   if (terms.length > 30 || terms.some(s => s.length > 48)) return null;
   const { prefix = false, ignoreDecorations = false } = input;
   if (typeof prefix !== 'boolean' || typeof ignoreDecorations !== 'boolean' ||
@@ -74,6 +74,7 @@ function validTag(t) {
   if (!kinds.has(t?.kind) || typeof t.value !== 'string' || typeof t.path !== 'string' ||
       t.path.length > 120 || !/^(?:[1-9]\d{0,3}\/)+$/.test(t.path) ||
       !Number.isFinite(t.y) || t.y < 0 || t.y > 65536) return false;
+  if (t.slot !== undefined && (!Number.isInteger(t.slot) || t.slot < 0 || t.slot >= 1000)) return false;
   if (t.kind === 'role') return t.value.trim().length > 0 && t.value.length <= 48 && !/[\u0000-\u001f\u007f]/u.test(t.value);
   if (t.kind === 'attack') return ['', 'text', 'button', 'listener', 'disabled'].includes(t.value);
   return t.kind === 'quota' ? /^[0-3]\/3$/.test(t.value) : t.value === '';
@@ -95,7 +96,32 @@ function rowScope(anchor, anchors, tags) {
 
 const scrollStates = new Set(['unseen','multiple','seen','fixed','top','middle','bottom']);
 const refreshStates = new Set(['unseen','text','control']);
-const validPaging = info => scrollStates.has(info?.scroll) && refreshStates.has(info?.refresh);
+const validPaging = info => scrollStates.has(info?.scroll) && refreshStates.has(info?.refresh) &&
+  (info.total === undefined || (Number.isInteger(info.total) && info.total > 0 && info.total <= 1000));
+
+// A recycled list can show [1,2,3] then [2,3,4]. An index is trustworthy
+// only when all visible rows have a unique, consecutive data binding.
+function visibleRange(entries, total, paging) {
+  if (!total || total < entries.length || entries.some(r => !r.label || r.conflict)) return;
+  const start = entries[0].slot;
+  const contiguous = start !== undefined && start + entries.length <= total &&
+    entries.every((e, i) => e.slot === start + i);
+  if (!contiguous && entries.some(e => e.slot !== undefined)) return;
+  paging.total = total;
+  if (total === entries.length) {
+    paging.scroll = 'fixed';
+    return;
+  }
+  if (!contiguous) return;
+  const end = start + entries.length;
+  const at = start === 0 ? 'top' : end === total ? 'bottom' : 'middle';
+  if (!['unseen','seen',at].includes(paging.scroll)) {
+    paging.scroll = 'seen';
+    return;
+  }
+  paging.first = start + 1;
+  paging.scroll = at;
+}
 
 function summarize(raw, prefs) {
   if (states.has(raw)) return { state:raw };
@@ -129,19 +155,25 @@ function summarize(raw, prefs) {
     const reward = has('coupon') === has('copper') ? 'unknown' : has('coupon') ? 'coupon' : 'copper';
     const buttons = scope.filter(t => t.kind === 'attack');
     const attack = buttons.length > 1 ? 'multiple' : buttons.length ? (buttons[0].value || 'marker') : 'unseen';
-    return { label, reward, cost:has('cost'), control:buttons.length > 0, attack };
+    const slots = new Set(scope.map(t => t.slot).filter(n => n !== undefined));
+    const conflict = slots.size > 1;
+    const cost = has('cost'), free = has('free');
+    return { label:conflict ? '' : label, reward:conflict ? 'unknown' : reward, cost:!conflict && cost && !free,
+      free:!conflict && free && !cost, control:buttons.length > 0, attack, slot:names[0]?.slot, conflict };
   });
 
+  if (paging) visibleRange(entries, paging.total, page.paging);
   // Report booleans and local list positions only, even when a label itself is untrusted.
   let first = null;
-  const rows = entries.map(({ label, reward, cost, control, attack }, index) => {
-    const pos = label && (!prefs.couponsOnly || reward === 'coupon')
-      ? prefs.terms.findIndex(term => matches(label, term, prefs)) : -1;
+  const rows = entries.map(({ label, reward, cost, free, control, attack }, index) => {
+    const found = label ? prefs.terms.findIndex(term => matches(label, term, prefs)) : -1;
+    const filtered = found >= 0 && prefs.couponsOnly && reward !== 'coupon';
+    const pos = filtered ? -1 : found;
     const term = prefs.terms[pos];
     const ambiguous = pos >= 0 && entries.some((e, n) => n !== index && e.label &&
       matches(e.label, term, prefs) && sameName(e.label, label, term, prefs));
     if (pos >= 0 && (first === null || pos < first.pos)) first = { index, pos, ambiguous };
-    return { name:!!label, zone:zone.test(label), reward, cost, control, attack, match:pos < 0 ? null : pos + 1,
+    return { name:!!label, zone:zone.test(label), reward, cost, free, filtered, control, attack, match:pos < 0 ? null : pos + 1,
       partial:pos >= 0 && !exactMatch(label, term), ambiguous };
   });
   const complete = signals.names === rows.length && rows.every(r => r.name && (!prefs.couponsOnly || r.reward !== 'unknown'));

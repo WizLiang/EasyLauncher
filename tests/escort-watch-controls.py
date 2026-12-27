@@ -5,9 +5,11 @@ import tempfile
 
 adapter = (Path(__file__).resolve().parents[1] / 'scripts/activity/EasyEscortWatch.hx').read_text(encoding='utf-8')
 body = adapter[adapter.index(' static function scrollState('):adapter.rindex('}')]
+body = body.replace('untyped __is__(', 'Std.isOfType(')
 body = body.replace('untyped __in__(key,item)', 'Reflect.hasField(item,key)')
 body = body.replace('untyped item[key]', 'Reflect.field(item,key)')
 body = body.replace('(untyped __typeof__(n))=="number"', 'Std.isOfType(n,Float)')
+body = body.replace('(untyped __typeof__(entry))!="object"', '!Reflect.isObject(entry)')
 body = body.replace('untyped __global__["flash.utils.getQualifiedClassName"](node)', 'node.kind')
 body = body.replace('lookup("bag.utils.BagUtils")', '{MONEY_ID:10, DIANQUAN_ID:11, YUANBAO_ID:12}')
 body = body.replace('untyped __as__(node,TextField)', 'node.field ? node : null')
@@ -45,6 +47,9 @@ class Item {
  public var scroller:Dynamic;
  public var itemId:Dynamic;
  public var itemData:Dynamic;
+ public var list:Dynamic;
+ public var dataProvider:Dynamic;
+ public var data:Dynamic;
  public var alpha=1;
  public var type="dynamic";
  public var displayAsPassword=false;
@@ -140,6 +145,31 @@ class Harness {
   one.itemData={itemId:10};
   two.itemId="10";
   list.scroller.value=101;
+  Sys.println(inspect(panel));
+  panel.kind="test::EscortTaskRobPanel";
+  panel.list=list;
+  list.scroller.value=0;
+  one.parent.visible=two.parent.visible=three.parent.visible=false;
+  var a={rewardList:[{itemId:11},{itemId:77}]};
+  var b={awardItems:[{itemData:{itemId:10}}]};
+  var c={cost:{itemId:11}};
+  var provider:Array<Dynamic>=[a,b,c,{}];
+  list.dataProvider=provider;
+  for(i in 0...3){
+   list.children[i].kind="test::EscortTaskRobCell";
+   list.children[i].data=provider[i];
+  }
+  list.children[0].add("instance","免费",95);
+  list.children[1].add("instance","消耗",165);
+  Sys.println(inspect(panel));
+  provider[3]=a;
+  Sys.println(inspect(panel));
+  provider[3]={}; provider.unshift({}); provider.pop();
+  list.scroller.value=100;
+  Sys.println(inspect(panel));
+  list.children[2].add("rewardCoupon");
+  Sys.println(inspect(panel));
+  list.dataProvider=null;
   Sys.println(inspect(panel));
   for(i in 0...97)panel.add("instance","点券");
   Sys.println(inspect(panel));
