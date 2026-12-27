@@ -317,9 +317,10 @@ import flash.system.ApplicationDomain;
    var boxes=lookup("com.tencent.morefun.naruto.plugin.ui.box.BoxManager");
    var names=lookup("def.BoxDef");
    if(boxes==null || names==null)return "unknown";
-   if(boxes.isShowingByName("MixGvgMainView") ||
+   if(boxes.isShowingByName("MixGvgEnterView") || boxes.isShowingByName("MixGvgMainView") ||
+     boxes.isShowingByName("CrossgvgQualifiersView") || boxes.isShowingByName("GVGMainView") ||
      (untyped __in__("MIX_GVG_VIEW",names) && boxes.isShowingByName(names.MIX_GVG_VIEW))) return "busy";
-   if(boxes.isShowingByName(names.GVG_VIEW)) return "busy";
+   if(untyped __in__("GVG_VIEW",names) && boxes.isShowingByName(names.GVG_VIEW)) return "busy";
    var layer=lookup("com.tencent.morefun.naruto.plugin.ui.layer.LayerManager");
    var state=inspect(layer.singleton.stage,name.indexOf("家园")==0,resolveSpring,boxes);
    if(state=="blocked" || state=="stop" || state=="leave" || state=="exit") return state;
