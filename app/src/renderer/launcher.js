@@ -320,6 +320,17 @@ async function runDiagnostics(channel){
   catch{status.textContent='无法生成诊断报告，请重试。';}
   finally{buttons.forEach(button=>{button.disabled=false;});}
 }
+document.getElementById('importBattleStatus').onclick=async event=>{
+  const button=event.currentTarget;
+  const status=document.getElementById('battleStatusResult');
+  status.textContent='';
+  button.disabled=true;
+  try {
+    const message=await api.invoke('import-battle-status');
+    if(message)status.textContent=message;
+  } catch { status.textContent='无法导入战斗状态名称，请重试。'; }
+  finally { button.disabled=false; }
+};
 async function manageBackup(action,name) {
   const status = document.getElementById('backupStatus');
   const history = document.getElementById('backupHistory');

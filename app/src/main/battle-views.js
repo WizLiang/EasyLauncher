@@ -1,5 +1,6 @@
 'use strict';
 const {createHash} = require('crypto');
+const zlib = require('zlib');
 const {activityClasses} = require('./activity-classes');
 const {readMovieCode} = require('./activity-code-swf');
 const {tag,MAX_MOVIE} = require('./visibility-swf');
@@ -94,13 +95,42 @@ function plan(abc, details) {
   return {cleanup,panel:panel.every(Boolean) && unique.size===panel.length && !unique.has(cleanup?.body) ? panel : []};
 }
 
-function patchBattleViews(movie,body,details,libraryFor) {
+// Try smaller displays only when needed. Reuse the game edits and always
+// start with the verified original helper, never an already patched copy.
+function* panelOptions(library,catalog) {
+  for (const data of catalog ? [catalog,null] : [null]) {
+    try {
+      const {adapter,upgradePanel} = require('./battle-status-view');
+      const upgraded = upgradePanel(library,data);
+      if (!upgraded || (data && !upgraded.includes(data))) continue;
+      yield {library:upgraded,adapter,fallback:catalog && !data ? 'names' : null};
+    } catch { /* the next option does not depend on this upgrade */ }
+  }
+  yield {library,fallback:'layers'};
+}
+
+function assembleViews(parts,library,panel,catalog) {
+  const options = panel ? panelOptions(library,catalog) : [{library}];
+  const size = parts.reduce((total,part)=>total+part.length,8);
+  for (const option of options) {
+    const helpers = [tag(82,option.library)];
+    if (option.adapter) helpers.unshift(tag(82,option.adapter));
+    if (helpers.reduce((total,part)=>total+part.length,size)>MAX_MOVIE) continue;
+    const body = Buffer.concat([parts[0],...helpers,...parts.slice(1)]);
+    const compressed = zlib.deflateSync(body,{level:1});
+    if (compressed.length+8<=MAX_MOVIE) return {body,compressed,fallback:option.fallback};
+  }
+  return null;
+}
+
+function patchBattleViews(movie,body,details,libraryFor,catalog) {
   const input = readMovieCode(movie,body);
   if (!input || input.code.length>128) return null;
   let panel, cleanup;
   for (const block of input.code) {
     if (block.data.toString('ascii',4,23)==='EasyLauncher.battle' ||
-        block.data.includes('EasyBattleUnitDetails') || block.data.includes('EasyBattleEffectCleanup')) return null;
+        block.data.includes('EasyBattleUnitDetails') || block.data.includes('EasyBattleStatus') ||
+        block.data.includes('EasyBattleEffectCleanup')) return null;
     if (!block.data.includes(prefix)) continue;
     let abc;
     try { abc = activityClasses(block.data,owners); }
@@ -135,12 +165,15 @@ function patchBattleViews(movie,body,details,libraryFor) {
     const item=edits.get(block);
     if (!item) continue;
     parts.push(body.subarray(cursor,block.offset));
-    if (!cursor) parts.push(tag(82,library));
     parts.push(tag(82,item.abc.assemble(item.calls)));
     cursor=block.end;
   }
   parts.push(body.subarray(cursor));
-  const output=Buffer.concat(parts);
-  return output.length+8>MAX_MOVIE ? null : {body:output,panel:!!panel,cleanup:!!cleanup};
+  const result=assembleViews(parts,library,!!panel,catalog);
+  if (result) return {...result,panel:!!panel,cleanup:!!cleanup};
+  // Even the original panel did not fit. Only install cleanup hooks.
+  if (!panel || !cleanup) return null;
+  const minimal=patchBattleViews(movie,body,false,libraryFor);
+  return minimal && {...minimal,fallback:'panel'};
 }
-module.exports={patchBattleViews,plan,helper};
+module.exports={patchBattleViews,assembleViews,plan,helper};

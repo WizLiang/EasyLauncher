@@ -35,6 +35,9 @@ app/src/main/activity-battle.js
 app/src/main/activity-priority.js
 app/src/main/activity-round.js
 app/src/main/backup-center.js
+app/src/main/battle-status-catalog.js
+app/src/main/battle-status-view.js
+app/src/main/battlestatus-adapter.json
 app/src/main/beast-schedule.js
 app/src/main/black-market-copper.js
 app/src/main/boss-entry.js
@@ -84,8 +87,10 @@ app/src/renderer/tab-resources.js
 app/src/renderer/timed-activities.js
 app/src/shared/weekly-power.js
 scripts/activity-flow.js
+scripts/activity/BattleStatusTest.hx
 scripts/activity/CarnivalOddsTest.hx
 scripts/activity/CopperMarketTest.hx
+scripts/activity/EasyBattleStatus.hx
 scripts/activity/EasyBoss.hx
 scripts/activity/EasyCarnivalOdds.hx
 scripts/activity/EasyCopperMarket.hx
@@ -124,6 +129,7 @@ tests/activity-priority.test.js
 tests/activity-round.test.js
 tests/backup-center.test.js
 tests/battle-memory.test.js
+tests/battle-status.test.js
 tests/black-market-copper.test.js
 tests/boss-controls.py
 tests/boss-entry.test.js

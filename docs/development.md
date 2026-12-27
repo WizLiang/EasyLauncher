@@ -93,6 +93,12 @@ npm run release:prepare -- /path/to/EasyLauncher-1.4.1-x64.zip /path/to/previous
 
 使用 Haxe 4.3.3 运行 `python3 scripts/activity/build.py`，将自编写的 `scripts/activity/EasyBoss.hx` 和生成的 `app/src/main/boss-adapter.json` 一起提交。常规增量构建直接使用已提交的适配器，无需安装 Haxe。
 
+### 战斗状态面板
+
+使用 Haxe 4.3.3 运行 `haxe -cp scripts/activity -main BattleStatusTest --interp` 验证叠层规则，再执行 `python3 scripts/activity/build.py battleStatus`。提交源文件与 `app/src/main/battlestatus-adapter.json`。运行 `node --test tests/battle-status.test.js tests/battle-views.test.js` 检查面板接入和异常回退。
+
+本机有授权的测试材料时，可将 `BATTLE_MOVIE` 指向 BattlePlugin.swf、`BATTLE_RESOURCES` 指向含 swf 子目录的 1.4.1 组件目录、`BATTLE_STATUS_SOURCE` 指向 2.3.3 原始状态表 JSON，再执行上述 Node 测试。集成测试检查名称表导入、缓存更新和关闭面板后的特效清理。状态表、原包和游戏文件均留在本机。
+
 ### 黑市铜币购买
 
 用 Haxe 4.3.3 运行 `python3 scripts/activity/build.py copper` 生成 `app/src/main/coppermarket-adapter.json`。运行 `haxe -cp scripts/activity -main CopperMarketTest --interp` 测试合成货架和回执，运行 `node --test tests/black-market-copper.test.js` 检查定时、角色切换和关闭行为。测试无需登录或消费。

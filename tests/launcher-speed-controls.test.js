@@ -15,13 +15,16 @@ function launcherFixture() {
   const wine = location.hash === '#wine';
   const settings = { followSystem: true, speedMode: 'global', speedToggleRate: 3.5, dailyTasks: !wine,
     renderWidth: 'auto', gameRenderDensity: 'auto', recordPotionGains: false, shortcuts: {} };
-  let finishReport, finishSetting;
+  let finishReport, finishSetting, finishStatusImport;
   const listeners = {};
   let rejectModeChange = true;
   let rejectDailyChange = false;
   window.easyIPC = {
     on(key, fn) { listeners[key] = fn; },
     async invoke(channel, key, value) {
+      if (channel === 'import-battle-status' && arguments.length === 1) {
+        return new Promise(resolve => { finishStatusImport = resolve; });
+      }
       if (channel === 'share-diagnostics' && arguments.length === 1) {
         return new Promise(resolve => { finishReport = resolve; });
       }
@@ -173,6 +176,17 @@ function launcherFixture() {
       finishReport({message:'已复制'});
       await pendingReport;
       result.report = !share.disabled && !save.disabled && byId('diagnosticStatus').textContent === '已复制';
+      const importer = byId('importBattleStatus');
+      const status = byId('battleStatusResult');
+      const firstImport = importer.onclick({currentTarget: importer});
+      finishStatusImport('已导入');
+      await firstImport;
+      result.imported = !importer.disabled && status.textContent === '已导入';
+      const cancelledImport = importer.onclick({currentTarget: importer});
+      result.importBusy = importer.disabled && status.textContent === '';
+      finishStatusImport(null);
+      await cancelledImport;
+      result.importCancelled = !importer.disabled && status.textContent === '';
       output.textContent = JSON.stringify(result);
     } catch (error) { output.textContent = JSON.stringify({error: String(error.stack)}); }
   });
@@ -204,6 +218,9 @@ test('launcher setting choices use in-page menus on Wine and save through the or
     assert.ok(!result.error, result.error);
     assert.equal(result.busy, true);
     assert.equal(result.report, true);
+    assert.equal(result.imported, true);
+    assert.equal(result.importBusy, true);
+    assert.equal(result.importCancelled, true);
     assert.equal(result.version, 'v1.4.2');
     assert.equal(result.collapsed, true);
     assert.equal(result.enhanced, wine ? result.total : 0);
