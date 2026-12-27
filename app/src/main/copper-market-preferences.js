@@ -3,14 +3,13 @@
 const fs = require('fs');
 const { createHmac, randomBytes } = require('crypto');
 const { atomicWrite } = require('./settings');
-const { protectWindows } = require('./vault');
 
 const id = /^[a-f0-9]{64}$/;
 function invalid() { throw Error('黑市购买记录无法核对，已暂停自动购买'); }
 
 // Only a key protected for this Windows user can associate a saved setting
 // with a role. No access to the account vault, and no new key until opt-in.
-function copperPreferences(file, protect = protectWindows) {
+function copperPreferences(file, protect) {
   let records, key, protectedKey;
   function index(role) {
     return createHmac('sha256', key).update(role).digest('hex');

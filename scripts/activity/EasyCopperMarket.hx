@@ -161,12 +161,14 @@ import flash.system.ApplicationDomain;
   try { ExternalInterface.call("easyLauncherGameFeature",'["copperMarket","configure"]'); }
   catch (_:Dynamic) {}
  }
- static function paint(value:Bool) {
-  if (choice != null && choice.stage != null) draw(true,value);
+ // ExternalInterface must preserve null (saved choice unavailable) separately from false.
+ static function paint(value:Dynamic) {
+  if (choice != null && choice.stage != null) draw(true,value == true,value == null);
  }
- static function draw(ready:Bool, value:Bool) {
+ static function draw(ready:Bool, value:Bool, unreadable:Bool = false) {
   choice.mouseEnabled = ready;
   choice.alpha = ready ? 1 : 0.6;
+  caption.text = unreadable ? "铜币购买已暂停" : "自动购买铜币商品";
   var g = choice.graphics;
   g.clear();
   g.beginFill(0x10232e,0);
@@ -176,7 +178,10 @@ import flash.system.ApplicationDomain;
   g.beginFill(0x132533);
   g.drawRect(1,2,13,13);
   g.endFill();
-  if (ready && value) {
+  if (unreadable) {
+   g.lineStyle(2,0xffcb66);
+   g.moveTo(4,8); g.lineTo(11,8);
+  } else if (ready && value) {
    g.lineStyle(2,0xa7ee65);
    g.moveTo(3,8); g.lineTo(6,11); g.lineTo(12,4);
   }

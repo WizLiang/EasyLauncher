@@ -82,7 +82,10 @@ class CopperMarket {
     try {
       role.enabled = this.preferences.get(key) === true;
       if (role.enabled) this.schedule(role, waitForLogin);
-    } catch { this.report(role, '无法读取开关，已暂停'); }
+    } catch {
+      role.unreadable = true;
+      this.report(role, '无法读取开关，已暂停');
+    }
   }
 
   release(controller) {
@@ -121,10 +124,11 @@ class CopperMarket {
         !controller.readyContexts.has(contextId) || !controller.officialGameContexts.has(contextId)) return;
     if (role.lastSync && this.clock.now() - role.lastSync < 500) return;
     role.lastSync = this.clock.now();
+    const choice = role.unreadable ? null : role.enabled === true;
     const expression = `(() => {
       if ((${gameLocation.toString()})(location.href)?.zone !== ${JSON.stringify(role.zone)}) return;
       const movies = [...document.querySelectorAll('embed,object')].filter(m => typeof m.easyCopperChoice === 'function');
-      if (movies.length === 1) movies[0].easyCopperChoice(${role.enabled === true});
+      if (movies.length === 1) movies[0].easyCopperChoice(${JSON.stringify(choice)});
     })()`;
     try { await controller.api.sendCommand('Runtime.evaluate', {contextId, expression, returnByValue:true}); }
     catch { /* The game may have closed its panel or changed pages. */ }
@@ -150,6 +154,15 @@ class CopperMarket {
   }
 
   async prompt(role, selected, confirm, inStore) {
+    if (role.unreadable) {
+      await confirm({
+        title: '黑市铜币自动购买',
+        message: role.zone + '区 · 黑市铜币自动购买已暂停',
+        detail: '无法读取这个角色的购买设置，原设置已保留。请重新进入角色后再试。',
+        buttons: ['知道了'], defaultId: 0, cancelId: 0, noLink: true, type: 'warning'
+      });
+      return;
+    }
     const revision = role.revision;
     const answer = await confirm({
       title: '黑市铜币自动购买',
@@ -168,6 +181,7 @@ class CopperMarket {
       if (tab.key !== role.key) continue;
       this.cancel(tab);
       tab.enabled = enabled;
+      tab.unreadable = false;
       tab.note = '';
       tab.waitingForClose = false;
       if (tab !== role && this.current(tab)) {
