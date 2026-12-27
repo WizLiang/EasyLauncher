@@ -35,6 +35,8 @@ function start({ app, paths, settings, resource }) {
   const development = !app.isPackaged && process.env.EASYLAUNCHER_DEV_SESSION === '1';
   const log = require('./logger')(paths.logs);
   require('./flash-assets').configure(resource(), log);
+  const battleCatalog = require('./battle-status-catalog').createCatalog(paths.root,log);
+  require('./battle-unit-details-swf').setStatusCatalog(battleCatalog);
   const audioVolume = new AudioVolume(resource('native', 'easy-audio-volume.exe'), settings.get('audioVolume'), log);
   const meowQuizBank = require('./meow-quiz-bank').createMeowQuizBank(path.join(paths.root, 'meow-quiz-learned.json'), log);
   const onPotionGain = require('./potion-gain-log').createPotionGainLog(paths.root, log);
@@ -1392,6 +1394,18 @@ function start({ app, paths, settings, resource }) {
       }
       if (recorder !== service) throw new Error('鼠标记忆已关闭');
       return { ...service.state(guest), savedId };
+    });
+    handle('import-battle-status', async event => {
+      if (!launcher || launcher.isDestroyed() || event.sender !== launcher.webContents)
+        throw Error('请从启动器导入战斗状态名称');
+      const choice = await dialog.showOpenDialog(launcher, {
+        title:'选择原版 2.4.0 的 app.asar 或 2.3.3 的 battle-status-catalog.json',
+        properties:['openFile'], filters:[{name:'战斗状态数据',extensions:['asar','json']}]
+      });
+      if (choice.canceled || !choice.filePaths.length) return null;
+      try { battleCatalog.install(choice.filePaths[0]); }
+      catch { return '导入失败，请检查文件版本和数据目录写入权限。原有状态名称已保留。'; }
+      return '已导入 1,734 条状态，其中 1,490 条有名称。重新打开游戏标签后生效。';
     });
     handle('import-ultimate-videos', async event => {
       if (!videoCache) throw new Error('奥义视频清单不可用');

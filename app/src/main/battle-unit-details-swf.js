@@ -7,7 +7,12 @@ const { decodeMovie } = require('./assist-levels-swf');
 const { readSwfBody } = require('./core-frame-rate-swf');
 const battleUnitPattern = '*://res.huoying.qq.com/*/flash/battle/BattlePlugin.swf*';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-let cached;
+let cached, statusCatalog;
+
+function setStatusCatalog(source) {
+  statusCatalog = source;
+  cached = undefined;
+}
 
 function isBattleUnitResource(value) {
   try {
@@ -20,7 +25,8 @@ function isBattleUnitResource(value) {
 
 function patchBattleUnitDetails(bytes, details = true, report) {
   const identity = hash(bytes);
-  if (cached?.identity === identity && cached.details === details) {
+  const catalog = details ? statusCatalog?.get() : null;
+  if (cached?.identity === identity && cached.details === details && cached.catalog === catalog) {
     report?.(cached.features);
     return cached.movie;
   }
@@ -32,7 +38,7 @@ function patchBattleUnitDetails(bytes, details = true, report) {
   // verified helper from a delta, never replay its old call sites.
   const {patchBattleViews,helper} = require('./battle-views');
   let result;
-  try { result = patchBattleViews(movie,body,details,panel=>helper(manifestFor(panel),panel)); }
+  try { result = patchBattleViews(movie,body,details,panel=>helper(manifestFor(panel),panel),catalog); }
   catch { return null; }
   if (!result) return null;
   const patched = result.body;
@@ -43,9 +49,9 @@ function patchBattleUnitDetails(bytes, details = true, report) {
   if (patched.length+8>MAX_MOVIE) return null;
   const compressed = zlib.deflateSync(patched,{level:1});
   if (compressed.length+8>MAX_MOVIE) return null;
-  cached = { identity, details, features, movie: Buffer.concat([header, compressed]) };
+  cached = { identity, details, catalog, features, movie: Buffer.concat([header, compressed]) };
   report?.(features);
   return cached.movie;
 }
 
-module.exports = { battleUnitPattern, isBattleUnitResource, patchBattleUnitDetails };
+module.exports = { setStatusCatalog, battleUnitPattern, isBattleUnitResource, patchBattleUnitDetails };

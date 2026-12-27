@@ -146,6 +146,8 @@ function activityClasses(data, owners, mailFilter=false) {
     }
   }
   const classes = new Map();
+  const panelStatics = new Map();
+  let panelIndex = -1;
   const total = count();
   for (let i = 0; i < total; i++) {
     const name = names.values[number()];
@@ -156,12 +158,15 @@ function activityClasses(data, owners, mailFilter=false) {
     const path = name?.ns?.name + '.' + name?.name;
     if (name?.kind === 7 && name.ns?.kind === 22 && owners.has(path)) {
       ensure(!classes.has(path));
+      if (path === '.EasyBattleUnitDetails') panelIndex = i;
       classes.set(path, new Map([['$init', {kind:1, value:initializer}]]));
     }
     traits(classes.get(path));
   }
   if (!classes.size) return null;
-  for (let i = 0; i < total; i++) { number(); traits(); }
+  for (let i = 0; i < total; i++) { number(); traits(i === panelIndex ? panelStatics : null); }
+  const conditions = panelStatics.get('conditions');
+  const panelMethod = conditions?.kind === 1 ? conditions.value : -1;
   for (let i = count(); i; i--) { number(); traits(); }
   const methods = new Map(), guardedMethods = new Map();
   for (let i = count(); i; i--) {
@@ -181,7 +186,9 @@ function activityClasses(data, owners, mailFilter=false) {
     const exceptionEnd = pos;
     traits();
     const code = data.subarray(end - length, end);
-    if (code.length >= 3 && code[0] === 0xd0 && code[1] === 0x30 && (code[length-1] === 0x47 || (mailFilter && method===3 && code[length-1]===0x48))) {
+    const returnsValue = (mailFilter && method === 3) || method === panelMethod;
+    if (code.length >= 3 && code[0] === 0xd0 && code[1] === 0x30 &&
+        (code[length-1] === 0x47 || (returnsValue && code[length-1] === 0x48))) {
       ensure(!methods.has(method) && !guardedMethods.has(method));
       const table = exceptions ? guardedMethods : methods;
       table.set(method, {at, stack, rest, lengthAt, end, exceptionEnd, code, locals, handlers, signature: signatures[method]});
@@ -194,7 +201,7 @@ function activityClasses(data, owners, mailFilter=false) {
     // Flash resolves the battle helpers in the explicit empty package.
     // Index zero is a reserved pool entry and breaks getlex on PPAPI 32.
     const explicitPackage = calls.some(c=>c.guard || c.helper==='EasyBattleEffectCleanup' ||
-      c.helper==='EasyBattleUnitDetails' || c.helper==='EasyCarnivalOdds' || c.helper==='EasyJigsaw');
+      c.helper==='EasyBattleUnitDetails' || c.helper==='EasyBattleStatus' || c.helper==='EasyCarnivalOdds' || c.helper==='EasyJigsaw');
     function literal(value) {
       const bytes = Buffer.from(value);
       return strings.append(Buffer.concat([index(bytes.length),bytes]));
@@ -215,8 +222,14 @@ function activityClasses(data, owners, mailFilter=false) {
         ensure(Number.isInteger(local) && local >= 0 && local < body.locals && local <= 3);
         return id ? Buffer.concat([Buffer.from([0xd0+local,0x66]),index(id)]) : Buffer.from([0xd0+local]);
       });
+      // Only replace the display method's argument. The battle model keeps
+      // its original array, including subsequent updates to its entries.
+      const group = helper === 'EasyBattleStatus';
+      if (group) ensure(action === 'group' && before && !guard && body === methods.get(panelMethod) &&
+        body.signature.join() === 'String,Array' && fields.length === 1 && fields[0] === 0 && registers?.[0] === 1);
       const invoke = Buffer.concat([Buffer.from([0x60]),ref(helper), ...args,
-        Buffer.from([guard?0x46:0x4f]),ref(action),index(fields.length),
+        Buffer.from([guard||group?0x46:0x4f]),ref(action),index(fields.length),
+        ...(group?[Buffer.from([0xd5])]:[]), // setlocal1
         // A true guard skips this action. False resumes the original method.
         ...(guard?[guardBranch(guard)]:[])]);
       const { at, end, stack, rest, lengthAt, code } = body;
@@ -267,7 +280,7 @@ function activityClasses(data, owners, mailFilter=false) {
     }
     return Buffer.concat([...parts,data.subarray(cursor)]);
   }
-  return {classes,methods,guardedMethods,signatures,assemble,names:names.values,strings:strings.values};
+  return {classes,methods,guardedMethods,signatures,assemble,conditions:methods.get(panelMethod),names:names.values,strings:strings.values};
 }
 
-module.exports = { activityClasses, guardBranch };
+module.exports = { activityClasses, guardBranch, u30:index };

@@ -94,11 +94,12 @@ if(process.env.BATTLE_MOVIE && process.env.BATTLE_RESOURCES){
       const result=patchBattleUnitDetails(input,details,r=>{status=r;});
       assert.deepEqual(status,{panel:details,cleanup:true,structural:true});
       const {code}=readActivityCode(result);
-      assert.equal(code.length,original.code.length+1);
-      const lib=inspect(code[0]);
+      assert.equal(code.length,original.code.length+(details?2:1));
+      if(details) assert.ok(inspect(code[0]).classes.has('.EasyBattleStatus'));
+      const lib=inspect(code[details?1:0]);
       assert.equal(lib.classes.has('.EasyBattleUnitDetails'),details);
       assert.ok(lib.classes.has('.EasyBattleEffectCleanup'));
-      const before=inspect(original.code[0]),after=inspect(code[1]);
+      const before=inspect(original.code[0]),after=inspect(code[details?2:1]);
       const {panel,cleanup}=plan(before,details);
       const changes=new Map([...panel,cleanup].map(c=>[c.body,c]));
       for(const [id,b] of before.methods){

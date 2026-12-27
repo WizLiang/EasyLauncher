@@ -94,13 +94,14 @@ function plan(abc, details) {
   return {cleanup,panel:panel.every(Boolean) && unique.size===panel.length && !unique.has(cleanup?.body) ? panel : []};
 }
 
-function patchBattleViews(movie,body,details,libraryFor) {
+function patchBattleViews(movie,body,details,libraryFor,catalog) {
   const input = readMovieCode(movie,body);
   if (!input || input.code.length>128) return null;
   let panel, cleanup;
   for (const block of input.code) {
     if (block.data.toString('ascii',4,23)==='EasyLauncher.battle' ||
-        block.data.includes('EasyBattleUnitDetails') || block.data.includes('EasyBattleEffectCleanup')) return null;
+        block.data.includes('EasyBattleUnitDetails') || block.data.includes('EasyBattleStatus') ||
+        block.data.includes('EasyBattleEffectCleanup')) return null;
     if (!block.data.includes(prefix)) continue;
     let abc;
     try { abc = activityClasses(block.data,owners); }
@@ -123,6 +124,15 @@ function patchBattleViews(movie,body,details,libraryFor) {
     library = cleanup && libraryFor(false);
   }
   if (!library) return null;
+  let statusHelper;
+  if (panel) {
+    // An incompatible optional display must never disable effect cleanup.
+    try {
+      const {adapter,upgradePanel} = require('./battle-status-view');
+      const upgraded = upgradePanel(library,catalog);
+      if (upgraded) { library=upgraded; statusHelper=adapter; }
+    } catch { /* keep the original verified 1.4.1 helper */ }
+  }
   const edits = new Map();
   for (const item of [panel,cleanup].filter(Boolean)) {
     const existing = edits.get(item.block);
@@ -135,7 +145,10 @@ function patchBattleViews(movie,body,details,libraryFor) {
     const item=edits.get(block);
     if (!item) continue;
     parts.push(body.subarray(cursor,block.offset));
-    if (!cursor) parts.push(tag(82,library));
+    if (!cursor) {
+      if (statusHelper) parts.push(tag(82,statusHelper));
+      parts.push(tag(82,library));
+    }
     parts.push(tag(82,item.abc.assemble(item.calls)));
     cursor=block.end;
   }

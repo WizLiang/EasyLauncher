@@ -37,6 +37,7 @@ invoke.add('batch-card');
 invoke.add('batch-settings');
 invoke.add('tab-resources');
 receive.add('foreground-audio');
+invoke.add('import-battle-status');
 invoke.add('import-ultimate-videos');
 invoke.add('easyplusplus-result');
 receive.add('easyplusplus-command');
