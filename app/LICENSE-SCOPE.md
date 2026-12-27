@@ -36,10 +36,13 @@ app/src/main/activity-priority.js
 app/src/main/activity-round.js
 app/src/main/backup-center.js
 app/src/main/beast-schedule.js
+app/src/main/black-market-copper.js
 app/src/main/boss-entry.js
 app/src/main/carnival-reminder.js
 app/src/main/carnivalodds-adapter.json
 app/src/main/cdn-preview.js
+app/src/main/copper-market-preferences.js
+app/src/main/coppermarket-adapter.json
 app/src/main/daily-copy.js
 app/src/main/diagnostics.js
 app/src/main/error-report.js
@@ -82,8 +85,10 @@ app/src/renderer/timed-activities.js
 app/src/shared/weekly-power.js
 scripts/activity-flow.js
 scripts/activity/CarnivalOddsTest.hx
+scripts/activity/CopperMarketTest.hx
 scripts/activity/EasyBoss.hx
 scripts/activity/EasyCarnivalOdds.hx
+scripts/activity/EasyCopperMarket.hx
 scripts/activity/EasyJigsaw.hx
 scripts/activity/JigsawTest.hx
 scripts/activity/build.py
@@ -119,6 +124,7 @@ tests/activity-priority.test.js
 tests/activity-round.test.js
 tests/backup-center.test.js
 tests/battle-memory.test.js
+tests/black-market-copper.test.js
 tests/boss-controls.py
 tests/boss-entry.test.js
 tests/cache-center.test.js
