@@ -214,8 +214,11 @@ test('an unreadable setting cannot be mistaken for an opt-in prompt or overwrite
   const protect = () => { throw Error('private component path'); };
   const f = fixture(false, copperPreferences(file, protect));
   const prompts = [];
+  await f.service.syncChoice(f.controller, 9);
+  assert.deepEqual(f.scene.paint,[null]);
   await f.toggle(async options => { prompts.push(options); return {response:0}; });
   await f.ticks.advance(32000);
+  assert.deepEqual(f.scene.paint,[null,null]);
   assert.equal(prompts.length,1);
   assert.match(prompts[0].message,/已暂停/);
   assert.doesNotMatch(JSON.stringify(prompts),/未开启|开启并检查|private component path/);
@@ -480,6 +483,7 @@ test('copper adapter matches source, listens for actual user clicks and has no r
   assert.ok(payload.includes('BuyStoreItemCommand'));
   assert.equal(payload.length,Buffer.from(generated.abc,'base64').length);
   assert.ok(payload.includes('easyCopperChoice'));
+  assert.ok(payload.includes('铜币购买已暂停'));
   assert.match(source, /choice\.addEventListener\("click",request\)/);
   const request = source.slice(source.indexOf('static function request('), source.indexOf('static function paint('));
   assert.match(request, /ExternalInterface\.call\("easyLauncherGameFeature",'\["copperMarket","configure"\]'\)/);

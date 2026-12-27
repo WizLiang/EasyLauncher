@@ -124,10 +124,11 @@ class CopperMarket {
         !controller.readyContexts.has(contextId) || !controller.officialGameContexts.has(contextId)) return;
     if (role.lastSync && this.clock.now() - role.lastSync < 500) return;
     role.lastSync = this.clock.now();
+    const choice = role.unreadable ? null : role.enabled === true;
     const expression = `(() => {
       if ((${gameLocation.toString()})(location.href)?.zone !== ${JSON.stringify(role.zone)}) return;
       const movies = [...document.querySelectorAll('embed,object')].filter(m => typeof m.easyCopperChoice === 'function');
-      if (movies.length === 1) movies[0].easyCopperChoice(${role.enabled === true});
+      if (movies.length === 1) movies[0].easyCopperChoice(${JSON.stringify(choice)});
     })()`;
     try { await controller.api.sendCommand('Runtime.evaluate', {contextId, expression, returnByValue:true}); }
     catch { /* The game may have closed its panel or changed pages. */ }
