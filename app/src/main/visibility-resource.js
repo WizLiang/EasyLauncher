@@ -113,7 +113,7 @@ function patchActivities(bytes, enabled, report) {
   return base;
 }
 
-const patchResource = (bytes, url, enabled, report) => {
+const patchResource = (bytes, url, enabled, report, contents) => {
   if(isCrew(url))return patchCrew(bytes);
   if (isMadaraEffectResource(url)) return patchMadaraEffect(bytes, url);
   if (isBattleUnitResource(url)) return patchBattleUnitDetails(bytes, enabled('battleStatusDisplay'), report);
@@ -143,7 +143,7 @@ const patchResource = (bytes, url, enabled, report) => {
   if (isDamoResource(url)) return patchActivities(bytes, enabled, report);
   if (isRankingStoreResource(url)) return patchRankingStore(bytes);
   if (isJigsawResource(url)) return patchJigsaw(bytes);
-  return patchEntry(bytes);
+  return patchEntry(bytes, contents);
 };
 
 class VisibilityResource {
@@ -275,7 +275,7 @@ class VisibilityResource {
         if (missing.length) this.log(missing.join('、') + '：游戏资源版本未适配，保留原功能');
         feature = selected.filter(([, ,key]) => applied.includes(key)).map(([,label]) => label).join('、');
         if (mode) feature += '（' + mode + '）';
-      });
+      }, this.contents);
       if (this.stopped || this.contents.isDestroyed()) return;
       if (!patched) {
         outcome='unsupported';

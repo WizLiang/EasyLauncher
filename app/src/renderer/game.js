@@ -891,6 +891,7 @@
       webview.addEventListener('did-start-navigation',event=>{
         if(event.isMainFrame && !event.isInPlace && plan.partition.startsWith('persist:'))tab._pendingConfirmation=true;
         if(event.isMainFrame && !event.isInPlace){
+          tab._closeEscortWatch?.();
           tab._stalledLoad=null;
           tab.recovery.cancel();
         }
@@ -947,6 +948,7 @@
         '官方尚未确认角色，关闭后可从账号卡重新尝试。仍要关闭吗？' :
         '角色尚未确认。关闭后可能需要重新登录。若加载卡住，建议先在原标签重试。仍要关闭吗？')) return;
       const tab = tabs[idx];
+      tab._closeEscortWatch?.();
       clearActivityReminders(guestIdFor(tab));
       tab.recovery?.dispose();
       clearTimeout(tab._loadTimer);
@@ -1004,6 +1006,7 @@
     // 切换标签
     function switchTab(tabId) {
       if (activeTabId === tabId) return;
+      window.EasyEscortWatch.dismiss();
 
       const prevTab = tabs.find(t => t.id === activeTabId);
       const nextTab = tabs.find(t => t.id === tabId);
@@ -1738,7 +1741,9 @@
 
     function openMoreMenu() {
       closeSpeedMenu();
-      moreMenu.querySelector('[data-act="official-login"]').hidden = !tabs.find(t => t.id === activeTabId)?._webview;
+      const tab = tabs.find(t => t.id === activeTabId);
+      moreMenu.querySelector('[data-act="official-login"]').hidden = !tab?._webview;
+      moreMenu.querySelector('[data-act="black-market-copper"]').hidden = !tab?._authenticated;
       moreMenu.classList.add('open');
       moreBackdrop.classList.add('open');
     }
@@ -1775,10 +1780,17 @@
       } else if (act === 'tabmode') {
         ipcRenderer.invoke('set-setting', 'tabDisplayMode', tabDisplayMode === 'sidebar' ? 'taskbar' : 'sidebar')
           .catch(() => alert('标签栏设置保存失败，请重试'));
+      } else if (act === 'escort-watch') {
+        window.EasyEscortWatch.open({ owner:tabs.find(t => t.id === activeTabId), activeGuestId,
+          setFocus:held => ipcRenderer.send('escort-watch-focus', held),
+          invoke: (...args) => ipcRenderer.invoke(...args), restoreFocus: btnMore });
       } else if (act === 'meow-quiz' && !miMeowQuiz.hidden) {
         window.EasyMeowQuizPanel.open({ guestId: activeGuestId(), invoke: (...args) => ipcRenderer.invoke(...args), restoreFocus: btnMore });
       } else if (act === 'awakening') {
         awakeningPanel.open();
+      } else if (act === 'black-market-copper') {
+        ipcRenderer.invoke('black-market-copper', activeGuestId())
+          .catch(() => alert('无法修改黑市设置，请确认当前角色已进入游戏，且设置目录可写。'));
       } else if (act === 'replays') {
         window.EasyReplayPanel.open({guestId:activeGuestId(),invoke:(...args)=>ipcRenderer.invoke(...args),restoreFocus:btnMore});
       } else if (act === 'fps') {
@@ -2034,6 +2046,7 @@
     ipcRenderer.on('game-authenticated', (_event, guestId, identity, revoked, pending) => {
       const tab = tabs.find(tab => guestIdFor(tab) === guestId);
       if (!tab) return;
+      tab._closeEscortWatch?.();
       if (revoked) tab._revoked = true;
       if ((identity || revoked) && tab._legacyPasswordFill) {
         clearInterval(tab._injectTimer);
@@ -2197,7 +2210,7 @@
       }
 
       if (action === 'escape') {
-        if (shopPanel.dismiss() || awakeningPanel.dismiss() || window.EasyCurrencyPanel.dismiss() || window.EasyDailyPanel.dismiss()) return;
+        if (window.EasyEscortWatch.dismiss() || shopPanel.dismiss() || awakeningPanel.dismiss() || window.EasyCurrencyPanel.dismiss() || window.EasyDailyPanel.dismiss()) return;
         const modal = document.querySelector('.add-account-modal');
         if (modal) {
           const cancel = document.getElementById('modalCancel');
