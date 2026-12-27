@@ -437,6 +437,17 @@ test('a transient initial query failure retries reads, never an uncertain order'
   assert.match(f.logs.at(-1),/待核对/);
 });
 
+test('copper purchase settings have only the in-store route and no More menu IPC', () => {
+  const read = file => fs.readFileSync('app/src/' + file,'utf8');
+  for (const file of ['renderer/game.html','renderer/game.js','preload/bridge.js']) {
+    assert.doesNotMatch(read(file), /black-market-copper|黑市铜币自动购买/);
+  }
+  const main = read('main/application.js');
+  assert.doesNotMatch(main, /handle\(['"]black-market-copper['"]/);
+  assert.match(main, /action === 'configure'[\s\S]{1,200}showCopperSettings\(win, guest.id, contextId\)/);
+  assert.match(main, /Number\.isInteger\(contextId\)[\s\S]{1,200}controller\.officialGameContexts\.has\(contextId\)/);
+});
+
 test('in-store checkbox mirrors the role preference and only a confirmed change can schedule purchases', async () => {
   const f = fixture(false);
   const c = f.controller;

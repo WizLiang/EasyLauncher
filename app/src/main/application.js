@@ -294,8 +294,8 @@ function start({ app, paths, settings, resource }) {
     const controller = visibilityControllers.get(guest);
     const selected = () => games.has(win) && !win.isDestroyed() && win.isFocused() &&
       selectedGuests.get(win) === id && visibleGuests.get(win) === id &&
-      (contextId === undefined || (controller.readyContexts.size === 1 &&
-        controller.readyContexts.has(contextId) && controller.officialGameContexts.has(contextId)));
+      Number.isInteger(contextId) && controller?.readyContexts.size === 1 &&
+      controller.readyContexts.has(contextId) && controller.officialGameContexts.has(contextId);
     return copperMarket.configure(controller, selected, options => dialog.showMessageBox(win, options), contextId);
   }
 
@@ -521,7 +521,7 @@ function start({ app, paths, settings, resource }) {
       const replayController=visibilityControllers.get(guest);
       replayController.copperSettings = (contextId, action) => {
         if (action === 'show') return copperMarket.syncChoice(replayController, contextId);
-        if (!win.isDestroyed() && !guest.isDestroyed() && activeGuest() === guest.id &&
+        if (action === 'configure' && !win.isDestroyed() && !guest.isDestroyed() && activeGuest() === guest.id &&
             visibleGuests.get(win) === guest.id) {
           showCopperSettings(win, guest.id, contextId).catch(() => log('黑市铜币购买：当前角色已变化，未修改设置'));
         }
@@ -1073,8 +1073,6 @@ function start({ app, paths, settings, resource }) {
       }
       return settings.all();
     });
-    handle('black-market-copper', (event, id) =>
-      showCopperSettings(BrowserWindow.fromWebContents(event.sender), id));
     handle('battle-replays', async (event, action, id) => {
       const win=BrowserWindow.fromWebContents(event.sender);if(!games.has(win))throw Error('请从游戏窗口打开录像');
       if(action==='list')return {items:await replayStore.list(),automatic:settings.get('battleReplayCapture')};
