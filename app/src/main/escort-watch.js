@@ -14,12 +14,51 @@ const kinds = new Set(['quota', 'route', 'target', 'attack', 'role', 'coupon', '
 const zone = /^[0-9０-９]{1,6}区[-－—](.+)$/u;
 const normalize = s => s.normalize('NFKC').replace(/\s+/gu, '');
 
+// Compare text supplied by Flash, independent of how each platform draws it.
+// Keep zone digits separate so a bare prefix can never match the server number.
+function prefixParts(text, ignoreDecorations, keyword = false) {
+  const clean = normalize(text).replace(/[\u200B\uFE0E\uFE0F]/gu, '');
+  const match = /^([0-9]{1,6})区[-—](.*)$/u.exec(clean);
+  let name = match ? match[2] : clean;
+  if (ignoreDecorations) {
+    const bare = name.replace(/^(?:[\p{P}\p{S}\p{Co}]\p{M}*\u200D?)+/u, '');
+    // A wrapped keyword such as 【风】 can be entered as-is. Do not remove
+    // punctuation from the middle of a name, or a delimiter from a plain term.
+    name = keyword && bare !== name ? bare.replace(/(?:[\p{P}\p{S}\p{Co}]\p{M}*\u200D?)+$/u, '') : bare;
+  }
+  return { zone:match ? match[1] : '', name };
+}
+
+function prefixMatch(label, word, ignoreDecorations) {
+  const role = prefixParts(label, ignoreDecorations);
+  const term = prefixParts(word, ignoreDecorations, true);
+  return !!term.name && (!term.zone || term.zone === role.zone) && role.name.startsWith(term.name);
+}
+
+function matches(label, term, prefs) {
+  if (prefs.prefix) return prefixMatch(label, term, prefs.ignoreDecorations);
+  return prefs.exact ? exactMatch(label, term) : normalize(label).includes(normalize(term));
+}
+
+function sameName(a, b, term, prefs) {
+  if (prefs.prefix) return prefixParts(a, prefs.ignoreDecorations).name === prefixParts(b, prefs.ignoreDecorations).name;
+  if (prefs.exact) return true; // Both entries already matched the full term.
+  return normalize(identity(a, term)) === normalize(identity(b, term));
+}
+
 function preferences(input) {
   if (typeof input?.list !== 'string' || input.list.length > 1024 ||
       typeof input.exact !== 'boolean' || typeof input.couponsOnly !== 'boolean') return null;
-  const terms = [...new Set(input.list.split(/[\n,，]/u).map(s => s.trim()).filter(Boolean))];
+  const terms = [...new Set(input.list.split(input.prefix ? /[\n,，、]/u : /[\n,，]/u).map(s => s.trim()).filter(Boolean))];
   if (terms.length > 30 || terms.some(s => s.length > 48)) return null;
-  return { terms, exact:input.exact, couponsOnly:input.couponsOnly };
+  const { prefix = false, ignoreDecorations = false } = input;
+  if (typeof prefix !== 'boolean' || typeof ignoreDecorations !== 'boolean' ||
+      (prefix && input.exact) || (ignoreDecorations && !prefix)) return null;
+  if (prefix && terms.some(term => {
+    const { name } = prefixParts(term, ignoreDecorations, true);
+    return ignoreDecorations ? !/[\p{L}\p{N}]/u.test(name) : !/[^\p{Z}\p{Cc}\p{Cf}\p{M}]/u.test(name);
+  })) return null;
+  return { terms, exact:input.exact, couponsOnly:input.couponsOnly, prefix, ignoreDecorations };
 }
 
 function identity(label, word) {
@@ -36,6 +75,7 @@ function validTag(t) {
       t.path.length > 120 || !/^(?:[1-9]\d{0,3}\/)+$/.test(t.path) ||
       !Number.isFinite(t.y) || t.y < 0 || t.y > 65536) return false;
   if (t.kind === 'role') return t.value.trim().length > 0 && t.value.length <= 48 && !/[\u0000-\u001f\u007f]/u.test(t.value);
+  if (t.kind === 'attack') return ['', 'text', 'button', 'listener', 'disabled'].includes(t.value);
   return t.kind === 'quota' ? /^[0-3]\/3$/.test(t.value) : t.value === '';
 }
 
@@ -87,20 +127,21 @@ function summarize(raw, prefs) {
     const names = scope.filter(t => t.kind === 'role');
     const label = names.length === 1 ? names[0].value : '';
     const reward = has('coupon') === has('copper') ? 'unknown' : has('coupon') ? 'coupon' : 'copper';
-    return { label, reward, cost:has('cost'), control:has('attack') };
+    const buttons = scope.filter(t => t.kind === 'attack');
+    const attack = buttons.length > 1 ? 'multiple' : buttons.length ? (buttons[0].value || 'marker') : 'unseen';
+    return { label, reward, cost:has('cost'), control:buttons.length > 0, attack };
   });
 
   // Report booleans and local list positions only, even when a label itself is untrusted.
   let first = null;
-  const rows = entries.map(({ label, reward, cost, control }, index) => {
+  const rows = entries.map(({ label, reward, cost, control, attack }, index) => {
     const pos = label && (!prefs.couponsOnly || reward === 'coupon')
-      ? prefs.terms.findIndex(term => prefs.exact ? exactMatch(label, term) : normalize(label).includes(normalize(term))) : -1;
+      ? prefs.terms.findIndex(term => matches(label, term, prefs)) : -1;
     const term = prefs.terms[pos];
     const ambiguous = pos >= 0 && entries.some((e, n) => n !== index && e.label &&
-      (prefs.exact ? exactMatch(e.label, term) : normalize(e.label).includes(normalize(term)) &&
-        normalize(identity(e.label, term)) === normalize(identity(label, term))));
+      matches(e.label, term, prefs) && sameName(e.label, label, term, prefs));
     if (pos >= 0 && (first === null || pos < first.pos)) first = { index, pos, ambiguous };
-    return { name:!!label, zone:zone.test(label), reward, cost, control, match:pos < 0 ? null : pos + 1,
+    return { name:!!label, zone:zone.test(label), reward, cost, control, attack, match:pos < 0 ? null : pos + 1,
       partial:pos >= 0 && !exactMatch(label, term), ambiguous };
   });
   const complete = signals.names === rows.length && rows.every(r => r.name && (!prefs.couponsOnly || r.reward !== 'unknown'));
@@ -148,7 +189,11 @@ function diagnostic(result) {
     ' 含区服=' + rows.filter(row => row.zone).length : '';
   const { paging } = result;
   const markers = validPaging(paging) ? ' 滚动条=' + paging.scroll + ' 刷新=' + paging.refresh : '';
-  return '劫掠只读 ' + state + ' 次数字段=' + (Number.isInteger(result.remaining) ? '可读' : '未知') + counts + markers;
+  const count = key => rows.filter(row => row.attack === key).length;
+  const buttons = rows.some(row => row.attack && !['marker','unseen'].includes(row.attack))
+    ? ' 按钮=' + (count('button') + count('listener') + count('disabled')) + ' 监听=' + count('listener') +
+      ' 停用=' + count('disabled') + ' 仅文字=' + count('text') + ' 重复=' + count('multiple') : '';
+  return '劫掠只读 ' + state + ' 次数字段=' + (Number.isInteger(result.remaining) ? '可读' : '未知') + counts + markers + buttons;
 }
 
 module.exports = { read, preferences, summarize, diagnostic };

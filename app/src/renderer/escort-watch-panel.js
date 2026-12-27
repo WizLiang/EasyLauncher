@@ -12,8 +12,11 @@ window.EasyEscortWatch = (() => {
     uncertain:'列表行数或位置未确认，暂不匹配。', options:'最多填写 30 项，每项不超过 48 个字符。'
   };
 
-  const scrollLabels = { unseen:'未见', multiple:'有多个', seen:'位置未知', fixed:'无滚动范围', top:'顶部', middle:'中间', bottom:'底部' };
-  const refreshLabels = { unseen:'未见', text:'仅文字', control:'有控件标记' };
+  const scrollLabels = { unseen:'未识别', multiple:'有多个', seen:'位置未知', fixed:'无滚动范围', top:'顶部', middle:'中间', bottom:'底部' };
+  const refreshLabels = { unseen:'未识别', text:'仅读到文字', control:'已识别控件' };
+
+  const attackLabels = { marker:'有攻击标记', unseen:'未识别', text:'仅读到文字', button:'已找到按钮',
+    listener:'有点击监听', disabled:'按钮已停用', multiple:'标记不唯一' };
 
   function dismiss() {
     if (!current) return false;
@@ -37,8 +40,16 @@ window.EasyEscortWatch = (() => {
             <label for="escortWatchList">角色名单 <span>可留空 · 按填写顺序匹配</span></label>
             <textarea id="escortWatchList" maxlength="1024" rows="2" autocomplete="off" spellcheck="false"
               placeholder="角色名或区服-角色名，每行一个，也可用逗号分隔"></textarea>
-            <label><input type="checkbox" class="ew-exact">完整匹配</label>
+            <div class="ew-match" role="radiogroup" aria-label="匹配方式">
+              <label><input type="radio" name="ewMatch" class="ew-contains" checked>包含</label>
+              <label><input type="radio" name="ewMatch" class="ew-prefix">前缀</label>
+              <label><input type="radio" name="ewMatch" class="ew-exact">完整匹配</label>
+            </div>
             <label><input type="checkbox" class="ew-coupons">只匹配明确标有点券的行</label>
+            <div class="ew-prefix-options" hidden>
+              <label><input type="checkbox" class="ew-ignore">忽略前缀装饰符号</label>
+              <span>勾选后填「风、火、雷」，也能找到「【风】甲」「☆火☆乙」「雷丙」。</span>
+            </div>
           </div>
           <div class="ew-snapshot" role="status" aria-live="polite">
             <div class="ew-title"><strong></strong><span></span></div>
@@ -50,7 +61,7 @@ window.EasyEscortWatch = (() => {
             <button type="button" class="ew-read">读取当前屏</button>
           </div>
         </div>
-        <footer class="daily-footer">仅读取本屏，不操作游戏。押镖与劫掠共用次数。关闭或切换角色时清空名单。</footer>
+        <footer class="daily-footer">仅读取本屏，未点击任何按钮。押镖与劫掠共用次数。关闭或切换角色时清空名单。</footer>
       </section>
       <div class="ew-mini" hidden>
         <button type="button" class="ew-expand">劫掠 · 重读本屏</button>
@@ -58,7 +69,8 @@ window.EasyEscortWatch = (() => {
       </div>`;
     const get = selector => host.querySelector(selector);
     const dialog = get('section'), mini = get('.ew-mini'), list = get('textarea');
-    const exact = get('.ew-exact'), coupons = get('.ew-coupons'), read = get('.ew-read');
+    const contains = get('.ew-contains'), prefix = get('.ew-prefix'), exact = get('.ew-exact');
+    const ignore = get('.ew-ignore'), coupons = get('.ew-coupons'), read = get('.ew-read');
     const title = get('.ew-title strong'), remaining = get('.ew-title span');
     const rows = get('.ew-rows'), detail = get('.ew-detail');
     let revision = 0;
@@ -80,7 +92,11 @@ window.EasyEscortWatch = (() => {
       if ('remaining' in result) remaining.textContent = result.remaining === null ? '次数未读到' : '剩余 ' + result.remaining + '/3';
       if (result.signals) {
         const s = result.signals;
-        detail.textContent = '本屏标记　路线 ' + s.routes + ' · 名称 ' + s.names + ' · 奖励 ' + s.rewards + ' · 传送攻击 ' + s.controls;
+        const known = (result.rows || []).filter(r => r.reward !== 'unknown').length;
+        const reward = known ? '奖励已识别 ' + known + ' 行' : '奖励类型未识别';
+        const buttons = (result.rows || []).filter(r => ['button','listener','disabled'].includes(r.attack)).length;
+        const action = result.rows?.length ? '传送攻击按钮 ' + buttons + '/' + result.rows.length : '传送攻击标记 ' + s.controls;
+        detail.textContent = '路线 ' + s.routes + ' · 名称 ' + s.names + ' · ' + action + ' · ' + reward;
       }
       if (result.paging) {
         const { scroll, refresh } = result.paging;
@@ -88,6 +104,9 @@ window.EasyEscortWatch = (() => {
         paging.textContent = '滚动条 ' + scrollLabels[scroll] + ' · 刷新列表 ' + refreshLabels[refresh];
         detail.append(document.createElement('br'), paging);
       }
+      if (result.state === 'options' && prefix.checked)
+        title.textContent = ignore.checked ? '忽略装饰后每项须含文字或数字。只查符号请取消勾选。最多 30 项，每项 48 字。'
+          : '请填写有效的角色名前缀，最多 30 项，每项 48 字。';
       if (result.state !== 'list') return;
       const named = result.rows.filter(row => row.name).length;
       title.textContent = '劫掠列表 · 已读角色 ' + named + '/' + result.rows.length;
@@ -97,10 +116,11 @@ window.EasyEscortWatch = (() => {
         line.className = 'ew-row' + (i === result.preferred ? ' ew-first' : '');
         const who = row.zone ? '区服和名称' : row.name ? '仅名称' : '未读到名称';
         const reward = row.reward === 'coupon' ? '点券' : row.reward === 'copper' ? '铜币' : '奖励未知';
-        let hit = '—';
-        if (row.match !== null) hit = '第 ' + row.match + ' 项' + (row.ambiguous ? ' · 重名' : row.partial ? ' · 部分相同' : ' · 完整相同');
-        else if (row.name && list.value.trim()) hit = coupons.checked && row.reward !== 'coupon' ? '未确认点券' : '未匹配';
-        const control = row.control ? '有攻击标记' : '未见攻击标记';
+        let hit = '未填名单';
+        if (row.match !== null) hit = '第 ' + row.match + ' 项' + (row.ambiguous ? ' · 重名' : prefix.checked ? ' · 前缀命中' : row.partial ? ' · 部分相同' : ' · 完整相同');
+        else if (!row.name) hit = '无法匹配';
+        else if (list.value.trim()) hit = coupons.checked && row.reward !== 'coupon' ? '未确认点券' : '未匹配';
+        const control = attackLabels[row.attack] || '未识别';
         for (const text of ['第 ' + (i+1) + ' 行', who, reward + (row.cost ? ' · 有消耗' : ''), control, hit]) {
           const cell = document.createElement('span');
           cell.textContent = text;
@@ -117,7 +137,8 @@ window.EasyEscortWatch = (() => {
       read.setAttribute('aria-disabled','true');
       get('.ew-fold').disabled = true;
       clear('正在读取本屏…');
-      const options = { list:list.value, exact:exact.checked, couponsOnly:coupons.checked };
+      const options = { list:list.value, exact:exact.checked, couponsOnly:coupons.checked,
+        prefix:prefix.checked, ignoreDecorations:prefix.checked && ignore.checked };
       let result;
       try { result = await invoke('escort-watch', id, options); }
       catch { result = { state:'unavailable' }; }
@@ -146,8 +167,10 @@ window.EasyEscortWatch = (() => {
       get('.ew-expand').focus();
     });
     get('.ew-expand').addEventListener('click', expand);
-    [list, exact, coupons].forEach(field => field.addEventListener('input', () => {
+    [list, contains, prefix, exact, ignore, coupons].forEach(field => field.addEventListener('input', () => {
       revision++;
+      get('.ew-prefix-options').hidden = !prefix.checked;
+      if (!prefix.checked) ignore.checked = false;
       clear('名单或筛选已更改，请重新读取。');
     }));
     read.addEventListener('click', refresh);

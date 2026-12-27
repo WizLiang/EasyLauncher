@@ -801,6 +801,9 @@
 .escort-watch textarea{display:block;width:100%;min-height:58px;max-height:140px;padding:8px 10px;resize:vertical;font:inherit;line-height:1.55;border:1px solid var(--border);border-radius:7px;background:var(--bg2);color:var(--text);user-select:text}
 .escort-watch textarea:focus{outline:2px solid var(--accent)}
 .escort-watch input{accent-color:var(--accent);margin:0}
+.escort-watch .ew-match,.escort-watch .ew-prefix-options{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.escort-watch .ew-prefix-options{width:100%;gap:5px 12px}
+.escort-watch .ew-prefix-options span{line-height:1.55;opacity:.8}
 .escort-watch .ew-snapshot{margin:18px 0;padding:14px;background:var(--bg2);border:1px solid var(--border);border-radius:10px;line-height:1.6}
 .escort-watch .ew-title,.escort-watch .ew-actions{display:flex;align-items:center;gap:10px;justify-content:space-between}
 .escort-watch .ew-title span{white-space:nowrap;font-size:13px}

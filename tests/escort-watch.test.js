@@ -63,6 +63,73 @@ test('劫掠只读 · 先按名单再按本屏上下顺序，部分命中和区�
   assert.equal(snapshot(items,options('6区-雨-Ａ',true)).preferred,1);
 });
 
+test('劫掠只读 · 前缀从角色名开头匹配，按名单顺序并可指定区服', () => {
+  const match = (str, ignoreDecorations = false) => snapshot([quota, ...row(1,'12区-新木叶'), ...row(2,'9区-木叶甲'), ...row(3,'194区-木叶乙')],
+    {...options(str),prefix:true,ignoreDecorations});
+  assert.deepEqual(match('木叶').rows.map(r => r.match), [null,1,1]);
+  assert.equal(match('木叶').preferred,1);
+  assert.equal(match('１９４区－木叶,新').preferred,2);
+  assert.equal(match('194区—木叶').preferred,2);
+  assert.equal(match('12').preferred,null);
+  assert.equal(match('3区-木叶').preferred,null);
+  assert.equal(match('叶').preferred,null);
+  assert.equal(match('194区-木叶乙').rows[2].partial,false);
+  assert.equal(match('新').rows[0].partial,true);
+  assert.equal(snapshot(list,options('叶')).preferred,null);
+  assert.equal(snapshot(list,options('白')).preferred,0);
+});
+
+test('劫掠只读 · 特殊前缀按文字比较，保留汉字、内嵌符号及不同表情组合', () => {
+  const labels = [quota,...row(1,'19区-★Ａ丶星'),...row(2,'13区-☆A丶星'),...row(3,'8区-👩‍💻木叶')];
+  const parse = (str, ignoreDecorations = false) => snapshot(labels,{...options(str),prefix:true,ignoreDecorations});
+  assert.equal(parse('★').preferred,0);
+  assert.equal(parse('★\uFE0F A').preferred,0);
+  assert.equal(parse('☆\u200BＡ').preferred,1);
+  assert.equal(parse('星',true).preferred,null);
+  assert.equal(parse('Ａ星',true).preferred,null);
+  assert.equal(parse('☆A丶',true).preferred,null);
+  assert.deepEqual(parse('☆A',true).rows.map(r => r.ambiguous),[true,true,false]);
+  assert.equal(parse('１３区-★A',true).preferred,1);
+  assert.equal(parse('★木',true).preferred,2);
+  assert.equal(parse('👩‍💻木').preferred,2);
+  assert.equal(parse('👩💻木').preferred,null);
+  assert.doesNotMatch(JSON.stringify(parse('★A')), /★|☆|木叶|19区|👩/);
+  const a = [quota,...row(1,'3区-乄星河'), ...row(2,'4区-灬星河'), ...row(3,'9区-\uE012星河')];
+  assert.equal(snapshot(a,{...options('星'),prefix:true,ignoreDecorations:true}).preferred,2);
+  assert.equal(snapshot(a,{...options('乄'),prefix:true,ignoreDecorations:true}).preferred,0);
+});
+
+test('劫掠只读 · 三个名单前缀可以混用包围装饰和普通字，区服及姓名内部仍要对齐', () => {
+  const panel = [quota,...row(1,'8区-【风】甲'),...row(2,'9区-☆火☆乙'),...row(3,'10区-雷丙')];
+  const find = (str, ignoreDecorations = true) => snapshot(panel,{ ...options(str),prefix:true,ignoreDecorations });
+  assert.deepEqual(find('风、火、雷').rows.map(r => r.match), [1,2,3]);
+  assert.deepEqual(find('风、火、雷',false).rows.map(r => r.match), [null,null,3]);
+  assert.equal(find('★火★,风').preferred,1);
+  assert.equal(find('【雷】,9区-风').preferred,2);
+  assert.equal(find('风】甲').preferred,0);
+  assert.equal(find('风甲').preferred,null);
+  assert.equal(find('雷-').preferred,null);
+  assert.equal(find('8区-火').preferred,null);
+  assert.equal(find('丙').preferred,null);
+});
+
+test('劫掠只读 · 不让空前缀匹配全屏，未知奖励和同名仍然停止优先排序', () => {
+  const strict = { ...options('★'), prefix:true, ignoreDecorations:true };
+  for (const word of ['★','19区-★','19区-','☆\u200D','\u200B','!!!!','\uE123','名字\n★'])
+    assert.equal(preferences({...strict,list:word}),null);
+  for (const partial of [{ignoreDecorations:1},{prefix:'1'},{prefix:false},{exact:true}])
+    assert.equal(preferences({...strict,list:'名字',...partial}),null);
+  for (const word of ['\u200B','12区-','\uFE0F','\u200D'])
+    assert.equal(preferences({...options(word),prefix:true}),null);
+  assert.equal(snapshot(list,{...options(),prefix:true}).preferred,null);
+  const filtered = snapshot(list,{...options('小,白',false,true),prefix:true});
+  assert.deepEqual(filtered.rows.map(r => r.match),[null,null,2]);
+  assert.equal(filtered.preferred,null);
+  const dup = [quota,...row(1,'3区-★星河'),...row(2,'8区-★星河')];
+  assert.equal(snapshot(dup,{...options('★'),prefix:true}).preferred,null);
+  assert.equal(snapshot(dup,{...options('8区-★'),prefix:true}).preferred,1);
+});
+
 test('劫掠只读 · 角色缺失或范围不明确时，不用相邻镖车、面板标题或相近位置补行', () => {
   const tags = [quota, ...row(1, '12区-白鹭'), ...row(2), ...row(3,'11区-青石'),tag('role','1/33/',220,'3区-小白')];
   const s = snapshot(tags,options('小白,白鹭'));
@@ -180,6 +247,21 @@ test('劫掠只读 · 脱敏日志不含原名、关键词、次数值和命中�
   assert.doesNotMatch(diagnostic(partial),/青石|2\/3/);
 });
 
+test('劫掠只读 · 按行区分文字、按钮和停用状态，拒绝任意控件值', () => {
+  const {diagnostic} = require('../app/src/main/escort-watch');
+  const data = list.map(t => t.kind === 'attack' ?
+    {...t,value:t.y < 110 ? 'button' : t.y < 220 ? 'text' : 'disabled'} : t);
+  const s = snapshot(data,options('青石'));
+  assert.deepEqual(s.rows.map(r => r.attack),['button','text','disabled']);
+  assert.match(diagnostic(s), /按钮=2 监听=0 停用=1 仅文字=1 重复=0$/);
+  for (const value of ['未知内容','ready','click',null,7])
+    assert.equal(snapshot([...data,tag('attack','1/8/11/',6,value)]).state,'invalid');
+  const double = snapshot([...data.filter(t => t.kind !== 'attack' || t.y > 110),
+    tag('attack','1/8/12/14/',185,'listener')]);
+  assert.deepEqual(double.rows.map(r => r.attack),['unseen','multiple','disabled']);
+  assert.doesNotMatch(diagnostic(double),/青石|白鹭/);
+});
+
 test('劫掠只读 · 只保留滚动位置和刷新标记，不回传控件名称或任意字段', () => {
   const {diagnostic} = require('../app/src/main/escort-watch');
   const parse = paging => summarize(JSON.stringify({state:'list',tags:list,paging}),preferences(options()));
@@ -239,9 +321,20 @@ test('劫掠只读 · 含外框和文字的攻击按钮只算一次，直接同�
     return;
   }
   const lines = execFileSync(python,[require.resolve('./escort-watch-controls.py')],{encoding:'utf8'}).trim().split(/\r?\n/);
-  assert.equal(lines.length,10);
+  assert.equal(lines.length,17);
   assert.equal(lines.pop(),'limit');
-  const paging = lines.slice(2).map(raw => summarize(raw,preferences(options())).paging);
+  const screens = lines.slice(0,3).map(raw => summarize(raw,preferences(options())));
+  assert.deepEqual(screens.map(s => s.rows.map(r => r.attack)),[
+    ['button','button','button'], ['text','text','text'], ['button','listener','disabled']
+  ]);
+  assert.match(require('../app/src/main/escort-watch').diagnostic(screens[2]), /按钮=3 监听=1 停用=1 仅文字=0 重复=0$/);
+  const paging = lines.slice(2,9).map(raw => summarize(raw,preferences(options())).paging);
+  const extended = lines.slice(9).map(raw => summarize(raw,preferences(options('样本0',true,true))));
+  assert.deepEqual(extended.map(s => s.paging.scroll), ['seen','top','middle','bottom','seen','bottom','seen']);
+  assert.ok(extended.every(s => s.paging.refresh === 'control'));
+  assert.deepEqual(extended[5].rows.map(r => r.reward),['coupon','copper','unknown']);
+  assert.equal(extended[5].signals.rewards,2);
+  assert.deepEqual(extended[6].rows.map(r => r.reward),['unknown','unknown','unknown']);
   assert.deepEqual(paging,[
     {scroll:'top',refresh:'control'}, {scroll:'middle',refresh:'control'},
     {scroll:'bottom',refresh:'text'}, {scroll:'seen',refresh:'text'}, {scroll:'fixed',refresh:'text'},

@@ -78,9 +78,8 @@ import flash.utils.RegExp;
    try {
     var values:Array<Float>=[];
     for(key in keys){
-     if(!(untyped __in__(key,bar)))break;
-     var n:Dynamic=untyped bar[key];
-     if((untyped __typeof__(n))!="number" || !Math.isFinite(n))break;
+     var n:Dynamic=prop(bar,key);
+     if(!finite(n))break;
      values.push(n);
     }
     if(values.length!=3)continue;
@@ -90,20 +89,89 @@ import flash.utils.RegExp;
     return value==min ? "top" : value==max ? "bottom" : "middle";
    } catch(_:Dynamic) {}
   }
+  var percent:Dynamic=prop(bar,"scrollPercent");
+  if(finite(percent) && className(bar).indexOf("naruto.component.controls::ScrollBar_")==0)
+   return position(percent,1);
+  // The legacy scroller reports value as a percentage, not a row number.
+  if(className(bar)=="com.tencent.morefun.naruto.plugin.ui.components.scrollers::ScrollBar"){
+   var lines:Dynamic=prop(bar,"lineCount"),value:Dynamic=prop(bar,"value");
+   if(finite(lines) && lines>0 && finite(value))return position(value,100);
+  }
   return "seen";
  }
 
+ static function prop(item:Dynamic,key:String):Dynamic {
+  if(item!=null)try {
+   if(untyped __in__(key,item))return untyped item[key];
+  } catch(_:Dynamic) {}
+  return null;
+ }
+
+ static function finite(n:Dynamic):Bool {
+  return (untyped __typeof__(n))=="number" && Math.isFinite(n);
+ }
+
+ static function className(node:Dynamic):String {
+  return untyped __global__["flash.utils.getQualifiedClassName"](node);
+ }
+
+ static function position(value:Float,max:Float):String {
+  if(value<0 || value>max)return "seen";
+  return value==0 ? "top" : value==max ? "bottom" : "middle";
+ }
+
+ // A currency ID must belong to a reward icon. Attack costs and currency icons
+ // outside a reward group never qualify, even when the amount looks familiar.
+ static function rewardId(icon:Dynamic):String {
+  try {
+   var bag=lookup("bag.utils.BagUtils");
+   var money:Dynamic=prop(bag,"MONEY_ID"),coupon:Dynamic=prop(bag,"DIANQUAN_ID"),gold:Dynamic=prop(bag,"YUANBAO_ID");
+   if(!finite(money) || !finite(coupon) || !finite(gold) || money<=0 || coupon<=0 ||
+       money==coupon || money==gold || coupon==gold)return "";
+   var id:Dynamic=prop(icon,"itemId");
+   var nested:Dynamic=prop(prop(icon,"itemData"),"itemId");
+   if(id!=null && nested!=null && id!=nested)return "";
+   if(id==null)id=nested;
+   if(finite(id))return id==money ? "copper" : id==coupon ? "coupon" : "";
+  } catch(_:Dynamic) {}
+  return "";
+ }
+
+ // A text field can be drawn inside several skins. Walk only the short parent
+ // chain belonging to this caption. Never infer a button from the whole row.
+ static function buttonState(node:DisplayObject,panel:DisplayObjectContainer,named:Bool,buttonName:RegExp):String {
+  var owner:Dynamic=named ? node : node.parent;
+  var state="text";
+  for(i in 0...4){
+   if(owner==null || owner==panel)break;
+   var typed=(i==0 && named) || buttonName.test(className(owner));
+   var hand=prop(owner,"buttonMode")==true;
+   var listens=false;
+   if(typed || hand)try {listens=owner.hasEventListener("click");}catch(_:Dynamic) {}
+   if(typed || (hand && listens && owner.width<=node.width*4 && owner.height<=node.height*4)){
+    if(prop(owner,"enabled")==false || prop(owner,"mouseEnabled")==false)return "disabled";
+    if(listens)return "listener";
+    state="button";
+   }
+   owner=owner.parent;
+  }
+  return state;
+ }
+
  static function inspect(panel:DisplayObjectContainer):String {
-  var qualified:String=untyped __global__["flash.utils.getQualifiedClassName"](panel);
+  var qualified=className(panel);
   var known=new RegExp("(task|guild|escort).*(rob|loot|plunder|intercept|hijack)","i").test(qualified);
   var role=new RegExp("^[0-9０-９]{1,6}区[-－—].{1,40}$");
   var quota=new RegExp("^[0-3]/3$");
   var labelCount=0;
   var title=false,header=false,accept=false,footer=false,route=false,attack=false;
-  var barName=new RegExp("(^|::)(v|vertical|list)?scroll_?bar(ui|mc|view)?$","i");
+  var barName=new RegExp("(^|::)(mc_?)?(v|vertical|list|easylayout)?scroll_?bar(_?[1-3])?(_?skin|clip|ui|mc|view)?$","i");
+  var buttonName=new RegExp("(^|::)(basebutton|movieclipbutton|labelbutton|button(normal|little)?(blue|yellow)?|buttoncomponent)$","i");
+  var prizeName=new RegExp("^(mc_?)?(reward|award|prize)(s|item|items|box|panel|view|mc|icon|list|container)?_?[0-9]?$","i");
+  var costName=new RegExp("^(mc_?)?(cost|consume|pay|price)(s|item|items|box|panel|view|mc|icon|list|container)?_?[0-9]?$","i");
   var bars:Array<Dynamic>=[];
   var refresh="unseen";
-  var todo:Array<Dynamic>=[{node:panel,path:"",insideAttack:false}];
+  var todo:Array<Dynamic>=[{node:panel,path:"",insideAttack:false,scroller:null,track:null,cost:false,reward:false}];
   var tags:Array<Dynamic>=[];
   var walked=0;
   while(todo.length>0){
@@ -115,23 +183,38 @@ import flash.utils.RegExp;
    var field:TextField=untyped __as__(node,TextField);
    var group:DisplayObjectContainer=untyped __as__(node,DisplayObjectContainer);
    var key=node.name==null ? "" : node.name.toLowerCase();
-   var attackButton=key=="attackbtn" || key=="btnattack";
+   var type=className(node);
+   var attackButton=group!=null && (key=="attackbtn" || key=="btnattack");
+   var costArea=next.cost || costName.test(key);
+   var rewardArea=!costArea && (next.reward || prizeName.test(key));
    if(group!=null){
     if(path.length>120 || todo.length+walked+group.numChildren>3000)return "limit";
-    if(node!=panel && (barName.test(key) || barName.test(untyped __global__["flash.utils.getQualifiedClassName"](node))) &&
-       node.height>node.width){
+    var source:Dynamic=next.scroller,track:Dynamic=next.track;
+    if(type=="com.tencent.morefun.naruto.plugin.ui.components.layouts::EasyLayout"){
+     source=prop(group,"scroller");
+     track=prop(source,"bar");
+    }
+    var owns=source!=null && (node==source || node==track);
+    if(node!=panel && (owns || barName.test(key) || barName.test(type)) && node.height>node.width){
      // Nested parts of a scrollbar belong to one control. Never scan them as rows.
-     if(visibleY(node)>=0)bars.push(node);
+     if(visibleY(node)>=0)bars.push(owns ? source : node);
      continue;
     }
     var below=path+walked+"/";
     // A named control and its nested caption represent one marker, not two rows.
-    for(i in 0...group.numChildren)todo.push({node:group.getChildAt(i),path:below,insideAttack:next.insideAttack || attackButton});
+    for(i in 0...group.numChildren)todo.push({node:group.getChildAt(i),path:below,insideAttack:next.insideAttack || attackButton,
+     scroller:source,track:track,cost:costArea,reward:rewardArea});
    }
    if(field!=null && (field.type==TextFieldType.INPUT || field.displayAsPassword || field.length>180))continue;
    var raw=field==null ? "" : field.text;
    var text:String=untyped raw.split(" ").join("").split("　").join("").split("：").join(":").split("\r").join("").split("\n").join("");
-   if(text=="" && key.indexOf("instance")==0)continue;
+   var rewardHint="";
+   if(rewardArea){
+    if(key=="dianquanicon" || key=="rewarddianquan" || key=="rewardcoupon" || type.split("::").pop()=="DianQuanIcon")rewardHint="coupon";
+    else if(key=="moneyicon" || key=="rewardmoney" || key=="rewardcopper")rewardHint="copper";
+    else if(type=="com.tencent.morefun.naruto.plugin.exui.item::ItemIcon")rewardHint=rewardId(node);
+   }
+   if(text=="" && key.indexOf("instance")==0 && rewardHint=="")continue;
    var y=visibleY(node);
    if(y<0)continue;
    var kind="",value="";
@@ -145,22 +228,28 @@ import flash.utils.RegExp;
    if(key=="refreshbtn" || key=="btnrefresh" || key=="refreshlistbtn" || key=="btnrefreshlist"){
     footer=true;refresh="control";continue;
    }
-   if(text=="刷新列表"){footer=true;if(refresh=="unseen")refresh="text";continue;}
+   if(text=="刷新列表"){
+    footer=true;
+    if(buttonState(node,panel,false,buttonName)!="text")refresh="control";
+    else if(refresh=="unseen")refresh="text";
+    continue;
+   }
    if(text=="取消委托"){footer=true;continue;}
    if(quota.test(text)){kind="quota";value=text;}
    else if(text.indexOf("押送物品至")==0 || text.indexOf("押送物资至")==0){kind="route";route=true;}
    else if(text=="目标" || text.indexOf("目标:")==0){kind="target";route=true;}
    else if(text=="传送攻击" || attackButton){
     if(next.insideAttack)continue;
-    kind="attack";attack=true;
+    kind="attack";attack=true;value=buttonState(node,panel,attackButton,buttonName);
    }
    else if(role.test(raw) || (raw!="" && raw.length<=40 &&
       (key=="rolename" || key=="rolenametxt" || key=="playername" || key=="playernametxt" ||
        key=="nicknametxt" || key=="txtrolename" || key=="txtplayername"))){
     kind="role";value=raw;labelCount++;
    }
-   else if(text=="点券" || text.indexOf("奖励:点券")==0 || key=="couponicon")kind="coupon";
-   else if(text=="铜币" || text.indexOf("奖励:铜币")==0 || key=="coppericon")kind="copper";
+   else if(rewardHint!="")kind=rewardHint;
+   else if(!costArea && (text=="点券" || text.indexOf("奖励:点券")==0 || key=="couponicon"))kind="coupon";
+   else if(!costArea && (text=="铜币" || text.indexOf("奖励:铜币")==0 || key=="coppericon"))kind="copper";
    else if(text=="消耗" || text.indexOf("消耗:")==0)kind="cost";
    if(kind!=""){
     if(tags.length>=96)return "limit";
