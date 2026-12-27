@@ -1,0 +1,235 @@
+'use strict';
+
+const { createHash, randomBytes } = require('crypto');
+const { gameLocation, normalizeUin } = require('./credentials');
+
+const marker = 'EASY_COPPER_00000000000000000000';
+const bridges = new WeakMap();
+const waitForLogin = 8000, afterRefresh = 10000;
+const progress = new Set(['loading', 'loaded', 'reading', 'ready', 'ordering', 'verify']);
+const messages = {
+  locked: '黑市尚未开放或角色状态不完整',
+  busy: '正在切换场景、参加活动或浏览商店，稍后再检查',
+  failed: '黑市请求失败，本期已停止',
+  changed: '角色或货架已变化，本期已停止',
+  unconfirmed: '未确认商品售罄，本期已停止',
+  stale: '商品信息已过期，本期已停止',
+  boundary: '临近换货，等待自然刷新',
+  done: '本期已检查'
+};
+
+// A new movie gets its own marker. A command for a replaced movie or a
+// different tab must never advance a purchase, even with the same account.
+function copperBridge(contents) {
+  const gate = randomBytes(16).toString('hex');
+  const bytes = Buffer.from(require('./coppermarket-adapter.json').abc, 'base64');
+  const at = bytes.indexOf(marker);
+  if (at < 0 || bytes.lastIndexOf(marker) !== at || gate.length !== marker.length)
+    throw Error('黑市组件格式不匹配');
+  bytes.write(gate, at, marker.length, 'ascii');
+  if (contents) bridges.set(contents, gate);
+  return bytes;
+}
+
+function readState(raw, now) {
+  if (typeof raw !== 'string' || raw.length > 256) return null;
+  let v;
+  try { v = JSON.parse(raw); } catch { return null; }
+  if (!v || typeof v.state !== 'string' ||
+      (!progress.has(v.state) && !Object.prototype.hasOwnProperty.call(messages, v.state)) ||
+      !Number.isInteger(v.bought) || v.bought < 0 || v.bought > 64 ||
+      !Number.isInteger(v.shortfall) || v.shortfall < 0 || v.shortfall > 64 ||
+      !Number.isInteger(v.spent) || v.spent < 0 || v.spent > 2147483647 ||
+      !Number.isSafeInteger(v.refreshAt) || (v.refreshAt !== 0 &&
+        (v.refreshAt < now - 10000 || v.refreshAt > now + 86405000))) return null;
+  return v;
+}
+
+async function invoke(controller, pass, role, action, deadline) {
+  const contextId = pass.context;
+  const args = [pass.gate, pass.token, action, role.qq, deadline].map(value => JSON.stringify(value)).join(',');
+  const expression = `(() => {
+    if ((${gameLocation.toString()})(location.href)?.zone !== ${JSON.stringify(role.zone)}) return null;
+    const movies = [...document.querySelectorAll('embed,object')].filter(m => typeof m.easyCopperMarket === 'function');
+    if (movies.length !== 1) return null;
+    return movies[0].easyCopperMarket(${args});
+  })()`;
+  const r = await controller.api.sendCommand('Runtime.evaluate', {contextId, expression, returnByValue: true});
+  return r?.exceptionDetails ? null : r?.result?.value;
+}
+
+class CopperMarket {
+  constructor(preferences, log, clock = { now: Date.now, setTimeout, clearTimeout }) {
+    this.preferences = preferences;
+    this.log = log;
+    this.clock = clock;
+    this.roles = new Map();
+    this.owners = new Map();
+    // An order may already be on the wire when a tab closes or a setting changes.
+    this.holds = new Map();
+  }
+
+  bind(controller, qq, zone, live, alias) {
+    this.release(controller);
+    if (!normalizeUin(qq) || !/^\d{1,8}$/.test(String(zone))) return;
+    // Never put raw role numbers or display names in the preference file.
+    const key = createHash('sha256').update('copper:' + normalizeUin(qq) + ':' + zone).digest('hex');
+    const previous = this.owners.get(key);
+    if (previous) this.release(previous.controller);
+    const role = { controller, key, qq: normalizeUin(qq), zone: String(zone), live,
+      alias: typeof alias === 'string' ? alias.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 40) : '',
+      enabled: false, note: '', revision: 0 };
+    this.roles.set(controller, role);
+    this.owners.set(key, role);
+    for (const [held, until] of this.holds) {
+      if (until <= this.clock.now()) this.holds.delete(held);
+    }
+    try {
+      role.enabled = this.preferences.get(key) === true;
+      if (role.enabled) this.schedule(role, waitForLogin);
+    } catch { this.report(role, '无法读取开关，已暂停'); }
+  }
+
+  release(controller) {
+    const role = this.roles.get(controller);
+    if (!role) return;
+    this.cancel(role);
+    this.roles.delete(controller);
+    this.owners.delete(role.key);
+  }
+
+  cancel(role) {
+    role.revision++;
+    this.clock.clearTimeout(role.timer);
+    this.clock.clearTimeout(role.timeout);
+    role.pass = null;
+  }
+
+  current(role) {
+    return !!role && this.roles.get(role.controller) === role && role.live();
+  }
+
+  async configure(controller, selected, confirm) {
+    const role = this.roles.get(controller);
+    if (!this.current(role) || !selected()) throw Error('请先进入游戏角色');
+    const revision = role.revision;
+    const answer = await confirm({
+      title: '黑市铜币自动购买',
+      message: [role.zone + '区', role.alias, '黑市铜币自动购买' + (role.enabled ? '已开启' : '未开启')].filter(Boolean).join(' · '),
+      detail: [role.note, '仅本角色生效。开启后立即检查，以后每次进入角色和黑市自然刷新后，逐件购买买得起的纯铜币商品，可能用完铜币。',
+        '不花点券、元宝或道具，不主动刷新，不购买行脚商人的商品。关闭后不再下新单，已发出的订单无法撤销。'].filter(Boolean).join('\n\n'),
+      buttons: [role.enabled ? '关闭自动购买' : '开启并检查本期', '取消'],
+      defaultId: 1, cancelId: 1, noLink: true, type: 'question'
+    });
+    if (answer.response !== 0) return;
+    if (!this.current(role) || !selected() || revision !== role.revision) throw Error('角色或设置已变化，请重新打开');
+    this.preferences.set(role.key, !role.enabled);
+    this.cancel(role);
+    role.enabled = !role.enabled;
+    role.note = '';
+    if (role.enabled) this.schedule(role, 0);
+  }
+
+  schedule(role, delay, retries = 0) {
+    const revision = role.revision;
+    this.clock.clearTimeout(role.timer);
+    role.timer = this.clock.setTimeout(() => {
+      if (!this.current(role) || !role.enabled || role.revision !== revision) return;
+      const hold = this.holds.get(role.key) || 0;
+      if (hold > this.clock.now()) {
+        this.report(role, '上次下单尚未确认，等待自然刷新');
+        return this.schedule(role, hold - this.clock.now());
+      }
+      this.holds.delete(role.key);
+      const pass = role.pass = { token: randomBytes(16).toString('hex'), start: this.clock.now(),
+        gate: bridges.get(role.controller.contents),
+        bought: 0, spent: 0, next: 0, ordering: false, retries };
+      role.note = '正在检查本期货架';
+      this.step(role, pass, 'start');
+    }, delay);
+  }
+
+  report(role, message) {
+    role.note = message;
+    this.log('黑市铜币购买：' + message);
+  }
+
+  finish(role, pass, message) {
+    if (role.pass !== pass) return;
+    role.pass = null;
+    this.clock.clearTimeout(role.timeout);
+    const result = '已确认 ' + pass.bought + ' 件，花费 ' + pass.spent + ' 铜币';
+    this.report(role, message + '。' + result + (pass.ordering ? '，另有一笔待核对' : ''));
+    if (pass.next && role.enabled && this.current(role))
+      this.schedule(role, Math.max(10000, pass.next + afterRefresh - this.clock.now()));
+  }
+
+  async step(role, pass, action) {
+    if (role.pass !== pass || !role.enabled) return;
+    const c = role.controller;
+    const valid = () => this.current(role) && pass.gate === bridges.get(c.contents) && c.readyContexts.size === 1 &&
+      c.readyContexts.has(pass.context) && c.officialGameContexts.has(pass.context);
+    const end = message => this.finish(role, pass, message);
+    const now = this.clock.now();
+    if (action === 'start') [pass.context] = c.readyContexts;
+    if (!pass.gate) return end('未加载黑市组件，已停止');
+    if (!valid()) return end('游戏页面已变化，已停止');
+    if (now < pass.start || now - pass.start >= 120000) return end('本期检查超时');
+    if (action === 'buy') {
+      if (pass.ordering || !pass.next || pass.next - now <= 15000 || pass.bought >= 64)
+        return end('无法安全下单，等待自然刷新');
+      pass.ordering = true;
+      this.holds.set(role.key, pass.next + afterRefresh);
+    }
+    role.timeout = this.clock.setTimeout(() => end('黑市响应超时，本期已停止'), 6000);
+    let response;
+    try {
+      response = await invoke(c, pass, role, action, now + 2000);
+    } catch { /* A closed or replaced game frame cannot acknowledge an order. */ }
+    if (role.pass !== pass) return;
+    this.clock.clearTimeout(role.timeout);
+    if (!valid()) return end('角色或游戏页面已变化');
+    const v = readState(response, this.clock.now());
+    if ((!v || v.state === 'failed' || v.state === 'stale') && !pass.next &&
+        !pass.ordering && !pass.bought && pass.retries < 2) {
+      // Only a missing initial quote can be retried. Never repeat an order.
+      role.pass = null;
+      role.note = '黑市首次读取未成功，稍后再检查';
+      this.schedule(role, pass.retries ? 60000 : 15000, pass.retries + 1);
+      return;
+    }
+    if (!v) return end('未识别黑市回执，已停止');
+    if (pass.next && pass.next !== v.refreshAt) return end('换货时间已变化，已停止');
+    pass.next = v.refreshAt;
+    if (v.bought !== pass.bought || v.spent !== pass.spent) {
+      if (!pass.ordering || v.bought !== pass.bought + 1 || v.spent <= pass.spent)
+        return end('购买记录不一致，已停止');
+      this.holds.delete(role.key);
+      pass.ordering = false;
+      pass.bought = v.bought;
+      pass.spent = v.spent;
+    }
+    if (action === 'buy' && ['stale','changed','busy'].includes(v.state)) {
+      // Pre-dispatch guard. No order has been sent for this quote.
+      this.holds.delete(role.key);
+      pass.ordering = false;
+    }
+    if (v.state === 'busy' && !pass.ordering) {
+      // The Flash guard ran before dispatch. Retry only after a fresh read.
+      role.pass = null;
+      role.note = messages.busy;
+      this.schedule(role, 30000);
+      return;
+    }
+    if (!progress.has(v.state)) {
+      const skipped = v.state === 'done' && v.shortfall ? '，余额不足跳过 ' + v.shortfall + ' 件' : '';
+      return end(messages[v.state] + skipped);
+    }
+    if ((v.state === 'ordering' || v.state === 'verify') && !pass.ordering)
+      return end('未能核实订单，已停止');
+    const next = v.state === 'ready' ? 'buy' : 'poll';
+    role.timer = this.clock.setTimeout(() => this.step(role, pass, next), next === 'buy' ? 100 : 300);
+  }
+}
+
+module.exports = { CopperMarket, copperBridge };

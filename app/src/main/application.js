@@ -44,7 +44,10 @@ function start({ app, paths, settings, resource }) {
   const currencyLog = require('./currency-gain-log');
   const currencyChanges = currencyLog.createCurrencyGainLog(paths.root, log);
   const currencyReader = currencyLog.createCurrencyLogReader(paths.root);
-  const merchantPotions = require('./merchant-potion-preferences').merchantPotionPreferences(path.join(paths.root, 'merchant-potions.json'));
+  const { merchantPotionPreferences } = require('./merchant-potion-preferences');
+  const merchantPotions = merchantPotionPreferences(path.join(paths.root, 'merchant-potions.json'));
+  const copperMarket = new (require('./black-market-copper').CopperMarket)(
+    merchantPotionPreferences(path.join(paths.root, 'black-market-copper.json')), log);
   const renderer = name => path.join(__dirname, '../renderer', name);
   const preload = path.join(__dirname, '../preload/bridge.js');
   const {diagnostics,notifyExport}=require('./diagnostics');
@@ -331,6 +334,7 @@ function start({ app, paths, settings, resource }) {
         const controller = visibilityControllers.get(guest);
         if (controller) {
           activities.release(controller);
+          copperMarket.release(controller);
           controller.resetRole();
           controller.dailyProfileReady = controller.dailyQueue.unbindProfile();
           controller.dailyProfileReady.catch(() => log('停止旧角色的日常队列失败'));
@@ -507,7 +511,7 @@ function start({ app, paths, settings, resource }) {
       };
       replayController.battleReplays=new (require('./battle-replay-capture').BattleReplayCapture)(replayController,replayStore,()=>settings.get('battleReplayCapture'),log);
       guest.once('destroyed', () => qualityControllers.delete(guest));
-      guest.once('destroyed', () => {rounds.cancel(guest);activities.release(replayController);visibilityControllers.delete(guest);});
+      guest.once('destroyed', () => {rounds.cancel(guest);activities.release(replayController);copperMarket.release(replayController);visibilityControllers.delete(guest);});
       const cookieEvents = loginContext.remembered && !loginContext.legacyBrowser &&
         !loginContext.switchingZone && guest.session?.cookies;
       if (cookieEvents?.on) {
@@ -612,6 +616,7 @@ function start({ app, paths, settings, resource }) {
               allowDaily:()=>settings.get('dailyTasks')&&live(),foreground:live,live:()=>live()&&!rounds.jobs.has(guest)&&!controller.meowQuiz.state().active
             });
             controller.confirmLogin();
+            copperMarket.bind(controller, qq, zoneId, live, card?.windowName);
             stopPower?.();
             stopPower = power.bind({
               guest, controller,
@@ -1045,6 +1050,14 @@ function start({ app, paths, settings, resource }) {
         if (result.response === 1) { app.relaunch(); app.quit(); }
       }
       return settings.all();
+    });
+    handle('black-market-copper', async (event, id) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const selected = () => games.has(win) && !win.isDestroyed() && win.isFocused() &&
+        selectedGuests.get(win) === id && visibleGuests.get(win) === id;
+      if (!selected()) throw Error('请先选中游戏角色');
+      const guest = [...(guests.get(win) || [])].find(item => item.id === id && !item.isDestroyed());
+      return copperMarket.configure(visibilityControllers.get(guest), selected, options => dialog.showMessageBox(win, options));
     });
     handle('battle-replays', async (event, action, id) => {
       const win=BrowserWindow.fromWebContents(event.sender);if(!games.has(win))throw Error('请从游戏窗口打开录像');
