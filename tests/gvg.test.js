@@ -19,7 +19,7 @@ function fixture(mode='both',history) {
     const movie={easyGvg(action,id,kind){
       events.push({action,id,kind,now});
       const result=replies.shift();
-      return typeof result==='function'?result():result;
+      return typeof result==='function'?result(action,kind,id):result;
     }};
     c.api.sendCommand=async(_,params)=>({result:{value:await vm.runInNewContext(params.expression,
       {document:{querySelectorAll:()=>[movie]}})}});
@@ -46,7 +46,9 @@ test('Beijing 19:30–23:00 only, legacy reminder settings never enable auto-ent
   assert.equal(a.bindings.get(c).gvg,undefined);
   a.release(c);
 });
-test('enter the confirmed cross-server field, retry unconfirmed entry and only deduplicate confirmed rounds',async()=>{
+// The scheduler accepts an explicit inside:cross, but the current Flash
+// bridge only confirms that the qualifier is visible (covered below).
+test('an explicit cross-server confirmation deduplicates only its own round after retries',async()=>{
   const {step,events}=fixture();
   await step('pending');
   await step('ready:1:cross','sent');
@@ -208,17 +210,38 @@ function springWar({home=true,loaded=true,battle=false,flags={canEnter:true,stat
  if(loaded)game['gvg.command.RequestGvgInfoCommand']=class extends Query {
   call(){actions.push('query');this.gvgInfo={round:1,...flags};this.finish();}
  };
- const run=vm.runInNewContext(['view','ordinary','ask','request','run'].map(fn).join('\n')+'\nrun',{
+ const context={
   lookup(name){if(!game[name])throw Error('missing');return game[name];},
   Date:class extends Date {
    constructor(ms=start){super(ms);}
    get time(){return this.getTime();}
    get hoursUTC(){return this.getUTCHours();}
   },
-  int:Math.trunc,enterAfter:0,entryFull:false,observe(){},loadPage(){actions.push('open');return 'loading';}
- });
+  int:Math.trunc,enterAfter:0,entryFull:false,entryId:null,
+  observe(_cmd,id){context.entryId=id;},loadPage(){actions.push('open');return 'loading';}
+ };
+ const run=vm.runInNewContext(['view','ordinary','ask','request','run'].map(fn).join('\n')+'\nrun',context);
  return {actions,self,app,showing,answers,call:(action,mode='war',id='test')=>run(action,id,mode)};
 }
+test('Flash qualifier reply stops the scheduler from re-entering after the panel closes',async()=>{
+ const flags={canEnter:true,status:1,signedUpCrossGvg:1,canEnterMixGvg:false};
+ const game=springWar({flags,cross:1});
+ game.self.mobile=true;
+ const {step,g,events}=fixture();
+ await step(game.call);
+ await step(game.call,game.call);
+ assert.deepEqual(events.map(e=>e.action),['query','poll','enter']);
+ game.showing.add('CrossgvgQualifiersView');
+ await step(game.call);
+ assert.match(g.message,/资格赛面板已打开/);
+ assert.doesNotMatch(g.message,/已进入/);
+ game.showing.clear();
+ await step(game.call);
+ await step(game.call);
+ assert.equal(game.actions.filter(a=>a==='cross').length,1);
+ assert.equal(events.filter(e=>e.action==='enter').length,1);
+ assert.match(g.message,/请确认参战状态/);
+});
 test('GVG can only read eligibility when the spring blocks transport, without navigating or entering',()=>{
  const t=springWar();
  assert.equal(t.call('query'),'pending');
