@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const asar = require('@electron/asar');
-const { APP_NOTICES, stageCleanApp } = require('./stage-app');
+const { APP_NOTICES, stageCleanApp, writeArchive } = require('./stage-app');
 
 async function buildVerifiedApp(archivePath) {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'easylauncher-asar-verify-'));
@@ -13,7 +13,7 @@ async function buildVerifiedApp(archivePath) {
     if (!archivePath) archivePath = path.join(tempRoot, 'app.asar');
     const pkg = stageCleanApp(stagedDir);
 
-    await asar.createPackage(stagedDir, archivePath);
+    await writeArchive(stagedDir, archivePath);
     const stat = fs.statSync(archivePath);
     if (stat.size <= 0) {
       throw new Error('生成的 app.asar 文件为空');

@@ -2,6 +2,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const { finished } = require('node:stream/promises');
+const asar = require('@electron/asar');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_DIR = path.join(ROOT_DIR, 'app');
@@ -73,7 +75,26 @@ function stageCleanApp(destDir) {
   return pkg;
 }
 
+// @electron/asar 3.4.1 resolves createPackage with the output stream just
+// after end(). Its last write may still be pending when the Promise resolves.
+async function writeArchive(directory, archive) {
+  const parent = path.dirname(archive);
+  fs.mkdirSync(parent, { recursive: true });
+  const work = fs.mkdtempSync(path.join(parent, '.asar-'));
+  try {
+    const pending = path.join(work, 'pending.asar');
+    const output = await asar.createPackage(directory, pending);
+    await finished(output);
+    fs.renameSync(pending, archive);
+  } finally {
+    // Never serve a cached index after an attempted rewrite.
+    asar.uncache(archive);
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
 module.exports = {
+  writeArchive,
   ROOT_DIR,
   APP_DIR,
   APP_NOTICES,
