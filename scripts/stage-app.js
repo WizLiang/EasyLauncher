@@ -78,10 +78,19 @@ function stageCleanApp(destDir) {
 // @electron/asar 3.4.1 resolves createPackage with the output stream just
 // after end(). Its last write may still be pending when the Promise resolves.
 async function writeArchive(directory, archive) {
-  const output = await asar.createPackage(directory, archive);
-  await finished(output);
-  // A baseline archive may have been read before rewriting the same path.
-  asar.uncache(archive);
+  const parent = path.dirname(archive);
+  fs.mkdirSync(parent, { recursive: true });
+  const work = fs.mkdtempSync(path.join(parent, '.asar-'));
+  try {
+    const pending = path.join(work, 'pending.asar');
+    const output = await asar.createPackage(directory, pending);
+    await finished(output);
+    fs.renameSync(pending, archive);
+  } finally {
+    // Never serve a cached index after an attempted rewrite.
+    asar.uncache(archive);
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 }
 
 module.exports = {

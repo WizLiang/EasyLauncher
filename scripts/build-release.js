@@ -73,6 +73,7 @@ function resolveExtractedRoot(extractDir) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'easylauncher-release-'));
+  let pending;
 
   try {
     const stagedApp = path.join(tempRoot, 'staged-app');
@@ -87,15 +88,16 @@ async function main() {
     }
 
     fs.mkdirSync(options.outDir, { recursive: true });
+    pending = fs.mkdtempSync(path.join(options.outDir, '.release-'));
     const builtFiles = [];
 
     // 1. 构建开源应用层覆盖包 EasyLauncher-app-v<version>.zip
-    const appZipPath = path.join(options.outDir, `EasyLauncher-app-v${version}.zip`);
+    const appZipPath = path.join(pending, `EasyLauncher-app-v${version}.zip`);
     createZipFromDir(stagedApp, appZipPath);
     builtFiles.push(appZipPath);
 
     // 2. 构建开源应用层归档 EasyLauncher-app-v<version>.asar
-    const appAsarPath = path.join(options.outDir, `EasyLauncher-app-v${version}.asar`);
+    const appAsarPath = path.join(pending, `EasyLauncher-app-v${version}.asar`);
     await writeArchive(stagedApp, appAsarPath);
     builtFiles.push(appAsarPath);
 
@@ -123,22 +125,33 @@ async function main() {
       fs.rmSync(unpackedApp, { recursive: true, force: true });
       fs.rmSync(path.join(distRoot, 'data'), { recursive: true, force: true });
 
-      const fullZipPath = path.join(options.outDir, `EasyLauncher-${version}-x64.zip`);
+      const fullZipPath = path.join(pending, `EasyLauncher-${version}-x64.zip`);
       createZipFromDir(distRoot, fullZipPath);
       builtFiles.push(fullZipPath);
     }
 
     // 4. 生成 SHA256SUMS.txt
     const checksums = builtFiles.map(file => `${sha256File(file)}  ${path.basename(file)}`).join('\n') + '\n';
-    const checksumPath = path.join(options.outDir, 'SHA256SUMS.txt');
+    const checksumPath = path.join(pending, 'SHA256SUMS.txt');
     fs.writeFileSync(checksumPath, checksums, 'utf8');
 
-    console.log(`Release 构建完成 (v${version})，输出目录: ${options.outDir}`);
+    // Keep the previous set intact until all outputs have been built.
+    // Publish the manifest last so an interrupted swap has no stale sums.
+    fs.rmSync(path.join(options.outDir, 'SHA256SUMS.txt'), { force: true });
+    const published = [];
     for (const file of [...builtFiles, checksumPath]) {
+      const dest = path.join(options.outDir, path.basename(file));
+      fs.renameSync(file, dest);
+      published.push(dest);
+    }
+
+    console.log(`Release 构建完成 (v${version})，输出目录: ${options.outDir}`);
+    for (const file of published) {
       const mb = (fs.statSync(file).size / (1024 * 1024)).toFixed(2);
       console.log(` - ${path.basename(file)} (${mb} MB)`);
     }
   } finally {
+    if (pending) fs.rmSync(pending, { recursive: true, force: true });
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 }
