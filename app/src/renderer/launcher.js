@@ -323,6 +323,7 @@ async function runDiagnostics(channel){
 document.getElementById('importBattleStatus').onclick=async event=>{
   const button=event.currentTarget;
   const status=document.getElementById('battleStatusResult');
+  status.textContent='';
   button.disabled=true;
   try {
     const message=await api.invoke('import-battle-status');
