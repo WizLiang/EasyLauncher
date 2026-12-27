@@ -12,6 +12,9 @@ window.EasyEscortWatch = (() => {
     uncertain:'列表行数或位置未确认，暂不匹配。', options:'最多填写 30 项，每项不超过 48 个字符。'
   };
 
+  const scrollLabels = { unseen:'未见', multiple:'有多个', seen:'位置未知', fixed:'无滚动范围', top:'顶部', middle:'中间', bottom:'底部' };
+  const refreshLabels = { unseen:'未见', text:'仅文字', control:'有控件标记' };
+
   function dismiss() {
     if (!current) return false;
     current.close();
@@ -78,6 +81,12 @@ window.EasyEscortWatch = (() => {
       if (result.signals) {
         const s = result.signals;
         detail.textContent = '本屏标记　路线 ' + s.routes + ' · 名称 ' + s.names + ' · 奖励 ' + s.rewards + ' · 传送攻击 ' + s.controls;
+      }
+      if (result.paging) {
+        const { scroll, refresh } = result.paging;
+        const paging = document.createElement('span');
+        paging.textContent = '滚动条 ' + scrollLabels[scroll] + ' · 刷新列表 ' + refreshLabels[refresh];
+        detail.append(document.createElement('br'), paging);
       }
       if (result.state !== 'list') return;
       const named = result.rows.filter(row => row.name).length;

@@ -66,6 +66,33 @@ import flash.utils.RegExp;
   return mid.y;
  }
 
+ // Report only a position category. A visible skin, missing getter or ambiguous
+ // range isn't enough evidence to say the user is at either end of the list.
+ static function scrollState(bars:Array<Dynamic>):String {
+  if(bars.length==0)return "unseen";
+  if(bars.length!=1)return "multiple";
+  var bar:Dynamic=bars[0];
+  for(keys in [["minScrollPosition","scrollPosition","maxScrollPosition"],
+               ["minScrollPosition","position","maxScrollPosition"],
+               ["minimum","value","maximum"],["minValue","value","maxValue"],["min","value","max"]]){
+   try {
+    var values:Array<Float>=[];
+    for(key in keys){
+     if(!(untyped __in__(key,bar)))break;
+     var n:Dynamic=untyped bar[key];
+     if((untyped __typeof__(n))!="number" || !Math.isFinite(n))break;
+     values.push(n);
+    }
+    if(values.length!=3)continue;
+    var min=values[0],value=values[1],max=values[2];
+    if(value<min || value>max)return "seen";
+    if(min==max)return "fixed";
+    return value==min ? "top" : value==max ? "bottom" : "middle";
+   } catch(_:Dynamic) {}
+  }
+  return "seen";
+ }
+
  static function inspect(panel:DisplayObjectContainer):String {
   var qualified:String=untyped __global__["flash.utils.getQualifiedClassName"](panel);
   var known=new RegExp("(task|guild|escort).*(rob|loot|plunder|intercept|hijack)","i").test(qualified);
@@ -73,6 +100,9 @@ import flash.utils.RegExp;
   var quota=new RegExp("^[0-3]/3$");
   var labelCount=0;
   var title=false,header=false,accept=false,footer=false,route=false,attack=false;
+  var barName=new RegExp("(^|::)(v|vertical|list)?scroll_?bar(ui|mc|view)?$","i");
+  var bars:Array<Dynamic>=[];
+  var refresh="unseen";
   var todo:Array<Dynamic>=[{node:panel,path:"",insideAttack:false}];
   var tags:Array<Dynamic>=[];
   var walked=0;
@@ -88,6 +118,12 @@ import flash.utils.RegExp;
    var attackButton=key=="attackbtn" || key=="btnattack";
    if(group!=null){
     if(path.length>120 || todo.length+walked+group.numChildren>3000)return "limit";
+    if(node!=panel && (barName.test(key) || barName.test(untyped __global__["flash.utils.getQualifiedClassName"](node))) &&
+       node.height>node.width){
+     // Nested parts of a scrollbar belong to one control. Never scan them as rows.
+     if(visibleY(node)>=0)bars.push(node);
+     continue;
+    }
     var below=path+walked+"/";
     // A named control and its nested caption represent one marker, not two rows.
     for(i in 0...group.numChildren)todo.push({node:group.getChildAt(i),path:below,insideAttack:next.insideAttack || attackButton});
@@ -106,7 +142,11 @@ import flash.utils.RegExp;
     text=untyped text.split("劫掠次数").pop().split(":").join("");
    }
    if(text=="接受委托" || text.indexOf("你愿意接受委托吗")>=0 || key=="acceptbtn"){accept=true;continue;}
-   if(text=="取消委托" || text=="刷新列表" || key=="refreshbtn"){footer=true;continue;}
+   if(key=="refreshbtn" || key=="btnrefresh" || key=="refreshlistbtn" || key=="btnrefreshlist"){
+    footer=true;refresh="control";continue;
+   }
+   if(text=="刷新列表"){footer=true;if(refresh=="unseen")refresh="text";continue;}
+   if(text=="取消委托"){footer=true;continue;}
    if(quota.test(text)){kind="quota";value=text;}
    else if(text.indexOf("押送物品至")==0 || text.indexOf("押送物资至")==0){kind="route";route=true;}
    else if(text=="目标" || text.indexOf("目标:")==0){kind="target";route=true;}
@@ -131,7 +171,9 @@ import flash.utils.RegExp;
   if(!header && !title && !known && !(route && attack && footer))return "other";
   var state=accept ? "offer" : (route || attack || footer || labelCount>0 ? "list" : "panel");
   if(state!="list")tags=tags.filter(function(t:Dynamic):Bool return t.kind=="quota");
-  var result:String=lookup("JSON").stringify({state:state,tags:tags});
+  var data:Dynamic={state:state,tags:tags};
+  if(state=="list")data.paging={scroll:scrollState(bars),refresh:refresh};
+  var result:String=lookup("JSON").stringify(data);
   return result.length>16384 ? "limit" : result;
  }
 }

@@ -180,6 +180,27 @@ test('劫掠只读 · 脱敏日志不含原名、关键词、次数值和命中�
   assert.doesNotMatch(diagnostic(partial),/青石|2\/3/);
 });
 
+test('劫掠只读 · 只保留滚动位置和刷新标记，不回传控件名称或任意字段', () => {
+  const {diagnostic} = require('../app/src/main/escort-watch');
+  const parse = paging => summarize(JSON.stringify({state:'list',tags:list,paging}),preferences(options()));
+  for (const paging of [null, {}, {scroll:'top',refresh:'模拟'}, {scroll:'__proto__',refresh:'text'},
+    {scroll:2,refresh:'unseen'}, {scroll:'unseen',refresh:['text']}]) {
+    assert.deepEqual(parse(paging), {state:'invalid'});
+  }
+  for (const scroll of ['top','middle','bottom','multiple','fixed','unseen','seen']) {
+    for (const refresh of ['unseen','control','text']) {
+      const result = parse({scroll,refresh,private:'模拟'});
+      assert.deepEqual(result.paging,{scroll,refresh});
+      assert.ok(diagnostic(result).endsWith('滚动条=' + scroll + ' 刷新=' + refresh));
+      assert.doesNotMatch(JSON.stringify(result),/模拟|小白龙/);
+    }
+  }
+  const sparse = summarize(JSON.stringify({state:'list', tags:[quota],paging:{scroll:'top',refresh:'text'}}),preferences(options()));
+  assert.equal(sparse.state,'uncertain');
+  assert.equal(sparse.paging.scroll,'top');
+  assert.doesNotMatch(diagnostic({...sparse,paging:{scroll:'模拟',refresh:'text'}}),/模拟/);
+});
+
 test('劫掠只读 · 原始入口和已有其他适配的入口只增加一次只读回调', () => {
   const {tag:swfTag,injectBridge} = require('../app/src/main/visibility-swf');
   const marker = Buffer.from('EasyLauncher.escortWatch\0');
@@ -218,8 +239,14 @@ test('劫掠只读 · 含外框和文字的攻击按钮只算一次，直接同�
     return;
   }
   const lines = execFileSync(python,[require.resolve('./escort-watch-controls.py')],{encoding:'utf8'}).trim().split(/\r?\n/);
-  assert.equal(lines.length,3);
-  assert.equal(lines[2],'limit');
+  assert.equal(lines.length,10);
+  assert.equal(lines.pop(),'limit');
+  const paging = lines.slice(2).map(raw => summarize(raw,preferences(options())).paging);
+  assert.deepEqual(paging,[
+    {scroll:'top',refresh:'control'}, {scroll:'middle',refresh:'control'},
+    {scroll:'bottom',refresh:'text'}, {scroll:'seen',refresh:'text'}, {scroll:'fixed',refresh:'text'},
+    {scroll:'multiple',refresh:'text'}, {scroll:'unseen',refresh:'unseen'}
+  ]);
   for (const raw of lines.slice(0,2)) {
     const s = summarize(raw,preferences(options('样本1',true)));
     assert.equal(s.state,'list');

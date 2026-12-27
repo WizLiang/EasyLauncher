@@ -53,6 +53,10 @@ function rowScope(anchor, anchors, tags) {
   return [];
 }
 
+const scrollStates = new Set(['unseen','multiple','seen','fixed','top','middle','bottom']);
+const refreshStates = new Set(['unseen','text','control']);
+const validPaging = info => scrollStates.has(info?.scroll) && refreshStates.has(info?.refresh);
+
 function summarize(raw, prefs) {
   if (states.has(raw)) return { state:raw };
   if (typeof raw !== 'string' || raw.length > 16384) return { state:'invalid' };
@@ -65,6 +69,9 @@ function summarize(raw, prefs) {
   const remaining = quota.length === 1 ? Number(quota[0].value[0]) : null;
   if (state !== 'list') return { state, remaining };
 
+  const paging = snapshot.paging;
+  if (paging !== undefined && !validPaging(paging)) return { state:'invalid' };
+  const page = paging ? { paging:{ scroll:paging.scroll, refresh:paging.refresh } } : {};
   const markers = ['route','attack','target'].map(kind => tags.filter(t => t.kind === kind));
   const signals = {
     routes:markers[0].length, controls:markers[1].length, names:tags.filter(t => t.kind === 'role').length,
@@ -72,7 +79,7 @@ function summarize(raw, prefs) {
   };
   const anchors = markers.sort((a, b) => b.length - a.length)[0].sort((a,b) => a.y - b.y);
   if (!anchors.length || anchors.length > 3 || anchors.some((a,i) => i && a.y === anchors[i-1].y))
-    return { state:'uncertain', remaining, signals };
+    return { state:'uncertain', remaining, signals, ...page };
 
   const entries = anchors.map(anchor => {
     const scope = rowScope(anchor, anchors, tags);
@@ -98,7 +105,7 @@ function summarize(raw, prefs) {
   });
   const complete = signals.names === rows.length && rows.every(r => r.name && (!prefs.couponsOnly || r.reward !== 'unknown'));
   const preferred = complete && first && !first.ambiguous && remaining > 0 ? first.index : null;
-  return { state, remaining, rows, signals, preferred };
+  return { state, remaining, rows, signals, preferred, ...page };
 }
 
 async function read(controller, current, options) {
@@ -139,7 +146,9 @@ function diagnostic(result) {
   const counts = signals ? ' 路线=' + signals.routes + ' 名称=' + signals.names + ' 奖励=' + signals.rewards +
     ' 攻击标记=' + signals.controls + ' 已关联=' + rows.filter(row => row.name).length +
     ' 含区服=' + rows.filter(row => row.zone).length : '';
-  return '劫掠只读 ' + state + ' 次数字段=' + (Number.isInteger(result.remaining) ? '可读' : '未知') + counts;
+  const { paging } = result;
+  const markers = validPaging(paging) ? ' 滚动条=' + paging.scroll + ' 刷新=' + paging.refresh : '';
+  return '劫掠只读 ' + state + ' 次数字段=' + (Number.isInteger(result.remaining) ? '可读' : '未知') + counts + markers;
 }
 
 module.exports = { read, preferences, summarize, diagnostic };

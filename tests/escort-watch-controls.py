@@ -4,7 +4,11 @@ import subprocess
 import tempfile
 
 adapter = (Path(__file__).resolve().parents[1] / 'scripts/activity/EasyEscortWatch.hx').read_text(encoding='utf-8')
-body = adapter[adapter.index(' static function inspect('):adapter.rindex('}')]
+body = adapter[adapter.index(' static function scrollState('):adapter.rindex('}')]
+body = body.replace('untyped __in__(key,bar)', 'Reflect.hasField(bar,key)')
+body = body.replace('untyped bar[key]', 'Reflect.field(bar,key)')
+body = body.replace('(untyped __typeof__(n))!="number"', '!Std.isOfType(n,Float)')
+body = body.replace('untyped __global__["flash.utils.getQualifiedClassName"](node)', 'node.kind')
 body = body.replace('untyped __global__["flash.utils.getQualifiedClassName"](panel)', '"Panel"')
 body = body.replace('untyped __as__(node,TextField)', 'node.field ? node : null')
 body = body.replace('untyped __as__(node,DisplayObjectContainer)', 'node.field ? null : node')
@@ -25,6 +29,12 @@ class Item {
  public var text:String;
  public var y:Int;
  public var visible=true;
+ public var kind="Sprite";
+ public var width=10;
+ public var height=100;
+ public var minScrollPosition:Dynamic=0;
+ public var scrollPosition:Dynamic=0;
+ public var maxScrollPosition:Dynamic=10;
  public var alpha=1;
  public var type="dynamic";
  public var displayAsPassword=false;
@@ -58,6 +68,30 @@ class Harness {
   }
   Sys.println(inspect(panel));
   for(row in list.children)row.children[2].name="instance";
+  Sys.println(inspect(panel));
+  var bar=panel.add();
+  bar.kind="synthetic::VerticalScrollBar";
+  bar.add("scrollBar");
+  var btn=panel.add("refreshBtn");
+  btn.add("caption","刷新列表");
+  Sys.println(inspect(panel));
+  bar.scrollPosition=5;
+  Sys.println(inspect(panel));
+  bar.scrollPosition=10;
+  btn.name="instance";
+  Sys.println(inspect(panel));
+  bar.scrollPosition="10";
+  Sys.println(inspect(panel));
+  bar.scrollPosition=bar.maxScrollPosition=0;
+  Sys.println(inspect(panel));
+  var second=panel.add("vScrollBar");
+  Sys.println(inspect(panel));
+  second.visible=false;
+  bar.visible=false;
+  var horizontal=panel.add("scrollBar");
+  horizontal.width=200;
+  btn.visible=false;
+  panel.add("instance","取消委托");
   Sys.println(inspect(panel));
   for(i in 0...97)panel.add("instance","点券");
   Sys.println(inspect(panel));
