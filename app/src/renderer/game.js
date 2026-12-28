@@ -1740,7 +1740,6 @@
       closeSpeedMenu();
       const tab = tabs.find(t => t.id === activeTabId);
       moreMenu.querySelector('[data-act="official-login"]').hidden = !tab?._webview;
-      moreMenu.querySelector('[data-act="black-market-copper"]').hidden = !tab?._authenticated;
       moreMenu.classList.add('open');
       moreBackdrop.classList.add('open');
     }
@@ -1781,9 +1780,6 @@
         window.EasyMeowQuizPanel.open({ guestId: activeGuestId(), invoke: (...args) => ipcRenderer.invoke(...args), restoreFocus: btnMore });
       } else if (act === 'awakening') {
         awakeningPanel.open();
-      } else if (act === 'black-market-copper') {
-        ipcRenderer.invoke('black-market-copper', activeGuestId())
-          .catch(() => alert('无法修改黑市设置，请确认当前角色已进入游戏，且设置目录可写。'));
       } else if (act === 'replays') {
         window.EasyReplayPanel.open({guestId:activeGuestId(),invoke:(...args)=>ipcRenderer.invoke(...args),restoreFocus:btnMore});
       } else if (act === 'fps') {

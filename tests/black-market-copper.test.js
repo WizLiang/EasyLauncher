@@ -437,6 +437,53 @@ test('a transient initial query failure retries reads, never an uncertain order'
   assert.match(f.logs.at(-1),/待核对/);
 });
 
+test('copper purchase settings have only the in-store route and no More menu IPC', () => {
+  const read = file => fs.readFileSync('app/src/' + file,'utf8');
+  for (const file of ['renderer/game.html','renderer/game.js','preload/bridge.js']) {
+    assert.doesNotMatch(read(file), /black-market-copper|黑市铜币自动购买/);
+  }
+  const main = read('main/application.js');
+  assert.doesNotMatch(main, /handle\(['"]black-market-copper['"]/);
+  assert.match(main, /action === 'configure'[\s\S]{1,200}showCopperSettings\(win, guest.id, contextId\)/);
+});
+
+test('the in-store confirmation must still belong to the same official context on approval', async () => {
+  // Exercise the actual selected() closure and CopperMarket.prompt together.
+  const source = fs.readFileSync(require.resolve('../app/src/main/application'), 'utf8');
+  const start = source.indexOf('function showCopperSettings(');
+  const end = source.indexOf('function createGame(', start);
+  assert.ok(start >= 0 && end > start);
+  for (const change of ['unchanged', 'replaced', 'ambiguous', 'untrusted', 'hidden']) {
+    const f = fixture(false);
+    const win = {isDestroyed: () => false, isFocused: () => true};
+    const guest = {id: 42, isDestroyed: () => false};
+    const visibleGuests = new Map([[win, guest.id]]);
+    let reply;
+    const show = vm.runInNewContext('(' + source.slice(start, end) + ')', {
+      games: new Set([win]), guests: new Map([[win, [guest]]]),
+      visibilityControllers: new Map([[guest, f.controller]]),
+      selectedGuests: new Map([[win, guest.id]]), visibleGuests, copperMarket: f.service,
+      dialog: {showMessageBox: () => new Promise(resolve => { reply = resolve; })}
+    });
+    const pending = show(win, guest.id, 9);
+    assert.equal(typeof reply, 'function');
+    if (change === 'replaced') f.controller.readyContexts = new Set([10]);
+    if (change === 'ambiguous') f.controller.readyContexts.add(10);
+    if (change === 'untrusted') f.controller.officialGameContexts.delete(9);
+    if (change === 'hidden') visibleGuests.delete(win);
+    reply({response: 0});
+    if (change === 'unchanged') {
+      await pending;
+      assert.equal(f.prefs.get(key), true);
+    } else {
+      await assert.rejects(pending, /角色或设置已变化/, change);
+      assert.equal(f.prefs.get(key), false, change);
+      await f.ticks.advance(30000);
+      assert.deepEqual(f.calls, [], change);
+    }
+  }
+});
+
 test('in-store checkbox mirrors the role preference and only a confirmed change can schedule purchases', async () => {
   const f = fixture(false);
   const c = f.controller;
