@@ -28,7 +28,7 @@ function damaged(text,policy){
 async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false,policy='damage'}){
  const inspect='inspect:'+scene;
  let sample=await call(inspect);
- for(let i=0;i<12&&['unknown','missing','no-timer','no-count'].includes(sample);i++){
+ for(let i=0;i<12&&['unknown','missing','no-timer','no-timer:map2','no-count'].includes(sample);i++){
   await sleep(350);sample=await call(inspect);
  }
  const finish=async message=>{
@@ -41,7 +41,7 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
   throw Error('上一次通灵兽奖励弹窗尚未处理，请手动确认后再检查');
  if(!/^native:map[12]:$/.test(sample)){
   if(policy==='below447')throw Error('无法直读通灵兽血量，已停止');
-  if(sample==='portrait-dialog'||sample==='no-timer')throw Error('请确认通灵兽倒计时和游戏弹窗');
+  if(sample==='portrait-dialog'||sample==='no-timer'||sample==='no-timer:map2')throw Error('请确认通灵兽倒计时和游戏弹窗');
   return null;
  }
  const initial=await read();

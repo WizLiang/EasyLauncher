@@ -177,7 +177,7 @@ test('a lost or obstructed native reward and uncertain closure never switch targ
  }
 });
 test('a reduced counter alone cannot authorize the next fight if the native panel or quota is uncertain',async()=>{
- for(const after of ['native:reward:','portrait-dialog','unknown','control-error','native:map2:','map0']){
+ for(const after of ['native:reward:','portrait-dialog','unknown','control-error','no-timer:map2','hud:map2:','native:map2:','map0']){
   const f=simulation({modify:({view})=>({view,flash:'click'})});
   const sent=[];
   await assert.rejects(f.run({click:assert.fail,pressControl:async view=>{
@@ -304,5 +304,22 @@ test('state changes during the final control sample cancel the click',async()=>{
   await assert.rejects(f.run(),/变化/);
   assert.equal(frames,17);
   assert.deepEqual(f.clicks,[]);
+ }
+});
+
+test('通灵领奖后旧头像不可用，独立核对次数和可点击头像后再打第二场',async()=>{
+ for(const stale of [false,true]){
+  const sent=[];
+  const f=simulation({modify:({view})=>({view:stale&&view==='map1'?'map2':view,flash:'click'})});
+  const run=f.run({click:assert.fail,pressControl:async view=>{
+   sent.push(view);f.advance();return 'sent';
+  },beastReward:async press=>{
+   if(press){sent.push('reward');f.advance();return 'sent';}
+   if(sent.at(-1)!=='reward')return 'native:reward:';
+   return sent.includes('map1')?'map0':'hud:map1:';
+  }});
+  if(stale)await assert.rejects(run,/剩余攻击次数/);
+  else assert.match(await run,/剩余攻击次数为 0/);
+  assert.deepEqual(sent,['map2','fight','confirm','reward',...(stale?[]:['map1','fight','confirm','reward'])]);
  }
 });

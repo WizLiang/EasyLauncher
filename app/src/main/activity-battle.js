@@ -53,7 +53,10 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
     if(typeof state==='string' && state.startsWith('reward-'))return {view:'unknown',reason:state};
     // Missing legacy HUD fields occur after the native box scan. A broken
     // bridge or a conflicting native count is not evidence of dismissal.
-    if(!['missing','no-count','no-timer',panel.remaining===0?'map0':'native:map1:'].includes(state))
+    // A HUD-only reading still requires a stable matching control frame
+    // and the usual preflight before another attack.
+    const expected=panel.remaining===0?['map0']:['native:map1:','hud:map1:'];
+    if(!['missing','no-count','no-timer',...expected].includes(state))
      return {view:'unknown',reason:'reward-unverified'};
     return frame();
    }
