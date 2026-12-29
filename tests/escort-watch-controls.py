@@ -14,6 +14,7 @@ body = body.replace('(untyped __typeof__(amount))=="number"', 'Std.isOfType(amou
 body = body.replace('(untyped __typeof__(source))!="object"', '!Reflect.isObject(source)')
 for field in ('entry', 'obj'):
     body = body.replace(f'(untyped __typeof__({field}))!="object"', f'!Reflect.isObject({field})')
+body = body.replace('untyped __in__("needRobCost",entry)', 'Reflect.hasField(entry,"needRobCost")')
 for field in ('free', 'charge'):
     body = body.replace(f'(untyped __typeof__({field}))=="boolean"', f'Std.isOfType({field},Bool)')
 # Fault injection belongs only in this interpreter fixture. No Flash objects or personal data.
@@ -316,6 +317,11 @@ class Harness {
   ui.list=ui.add();
   Sys.println(inspect(panel));
   ui.list=list;
+  if(boundFee({isFreeRob:true})!="free" || boundFee({isFreeRob:true,needRobCost:false})!="free")
+   throw "missing explicit waiver";
+  var malformed:Array<Dynamic>=[0,1,null,"false","",{},true];
+  for(flag in malformed)
+   if(boundFee({isFreeRob:true,needRobCost:flag})=="free")throw "ambiguous fee was treated as free";
   // Repeated snapshots of one empty Vector must keep its identity even
   // though the scanner allocates a fresh array on every conversion.
   var empty:Dynamic={kind:"__AS3__.vec::Vector.<Object>",length:0};

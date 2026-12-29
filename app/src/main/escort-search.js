@@ -61,8 +61,8 @@ function labelsSettled(before, after) {
   });
 }
 
-// Only the planner can choose an operation. Neither the roster nor any row
-// index is an argument to the movie. A page must still match the bound zone.
+// The renderer cannot select an action or a row in the movie. The main
+// process supplies only a fixed operation or a verified slot, never names.
 function command(job, action, revision, deadline) {
   const args = [job.gate,action,revision,deadline].map(v => JSON.stringify(v)).join(',');
   const expression = `(() => {
@@ -134,7 +134,8 @@ class EscortSearch {
       const zone = binding.key.split(':')[1];
       if (!gate || !/^\d{1,8}$/.test(zone)) return stop('unavailable');
       if (this.pending.get(controller)?.context === context) return stop('pending');
-      job = {id, context, zone, binding, gate, prefs, observe:searchPlan(), due:0, round:1, verified:new Set()};
+      const transferOnce = request.options.transferOnce === true && prefs.exact;
+      job = {transferOnce, id, context, zone, binding, gate, prefs, observe:searchPlan(), due:0, round:1, verified:new Set()};
       this.jobs.set(controller, job);
     } else if (action !== 'step' || !job || job.id !== id || job.binding !== binding) return stop('changed');
     const active = () => this.jobs.get(controller) === job && current() &&
@@ -195,6 +196,10 @@ class EscortSearch {
         }
         job.cover = null;
       }
+      // More than three labels cannot be one screen. Do not feed stale
+      // labels to the planner or wait for a generic navigation timeout.
+      if (job.turn && snapshot.signals?.names > 3 && fingerprint === job.previous)
+        return finish({...stop('incomplete'), round:job.round});
       const settled = labelsSettled(job.turn, f.stamps);
       // A recycled EasyLayout may briefly expose only its wheel listener
       // after refresh. On the native non-display scrollbar this listener
@@ -224,7 +229,28 @@ class EscortSearch {
         delete reply.result;
         if (plan.state === 'waiting') reply.reason = 'turning';
       }
-      if (plan.state === 'found') return finish({...reply, row:plan.row});
+      if (plan.state === 'found') {
+        reply.row = plan.row;
+        if (!job.transferOnce) return finish(reply);
+        job.transferOnce = false;
+        const row = snapshot.rows[plan.row-1];
+        if (row.cost || !row.free) return finish(reply);
+        reply.transfer = 'manual';
+        const target = job.prefs.terms[row.match-1];
+        if (!settled || f.blocked || plan.reason !== 'matched' || snapshot.preferred !== plan.row-1 ||
+            !row.zone || row.attack !== 'listener' || row.reward === 'unknown' ||
+            !/^[0-9]{1,6}区-.+$/u.test(target)) return finish(reply);
+        // Select by exact bound label, never a renderer-supplied row or slot.
+        const tags = JSON.parse(f.raw).tags;
+        const roles = tags.filter(t => t.kind === 'role');
+        const matches = roles.filter(t => t.value === target);
+        const slot = matches[0]?.slot;
+        if (matches.length !== 1 || !Number.isInteger(slot) || slot < 0 || slot > 999 ||
+            roles.filter(t => t.slot === slot).length !== 1 || !active()) return finish(reply);
+        const sent = await this.call(controller, job, 'transfer'+slot, f.revision);
+        reply.transfer = sent === 'sent' || sent === 'manual' ? sent : 'uncertain';
+        return finish(reply);
+      }
       if (plan.state === 'stopped') return finish(reply);
       if (plan.state === 'move') {
         if (f.blocked || !active()) return finish(stop('changed'));

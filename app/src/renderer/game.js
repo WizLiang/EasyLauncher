@@ -1782,7 +1782,7 @@
         ipcRenderer.invoke('set-setting', 'tabDisplayMode', tabDisplayMode === 'sidebar' ? 'taskbar' : 'sidebar')
           .catch(() => alert('标签栏设置保存失败，请重试'));
       } else if (act === 'escort-watch') {
-        window.EasyEscortWatch.open({ owner:tabs.find(t => t.id === activeTabId), activeGuestId,
+        window.EasyEscortWatch.open({ notify:showReminder, owner:tabs.find(t => t.id === activeTabId), activeGuestId,
           setFocus:held => ipcRenderer.send('escort-watch-focus', held),
           invoke: (...args) => ipcRenderer.invoke(...args), restoreFocus: btnMore });
       } else if (act === 'meow-quiz' && !miMeowQuiz.hidden) {

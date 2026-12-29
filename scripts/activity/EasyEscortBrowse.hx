@@ -1,6 +1,6 @@
 // Optional list navigation. The separate read-only adapter has no input path.
-// Only the identified list may scroll. The only click target is the verified
-// refresh button outside the list. Never dispatch into a player's row.
+// Navigation is restricted to the verified list and refresh button.
+// The separate one-shot action revalidates the bound free row. No dialog handling.
 import flash.display.DisplayObject;
 import flash.display.DisplayObjectContainer;
 import flash.display.InteractiveObject;
@@ -422,7 +422,7 @@ import flash.utils.Timer;
   var pager=pageTarget(list,resolved,parsed,provider.length);
   var wheel=pager==null ? wheelTarget(list) : null;
   var mode=wheel!=null ? "wheel" : pager!=null ? pager.mode : "noWheel";
-  return {wheel:wheel,button:button,scroll:wheel!=null || pager!=null,refresh:ready,total:provider.length,
+  return {list:list,provider:provider,wheel:wheel,button:button,scroll:wheel!=null || pager!=null,refresh:ready,total:provider.length,
     origin:resolved.origin,pager:pager,mode:mode,flags:pagingFlags(list),buttonState:buttonState,listState:barrier(list)};
  }
  // A visible list may still be useful even if the game no longer exposes
@@ -432,9 +432,53 @@ import flash.utils.Timer;
   return lookup("JSON").stringify({raw:raw,blocked:reason});
  }
 
+ // A fee-free provider entry must own a single live
+ // captioned button. Never infer payment status from an absent price.
+ static function transferButton(current:Dynamic,parsed:Dynamic,slot:Int):InteractiveObject {
+  var list:DisplayObjectContainer=current.list;
+  var provider:Array<Dynamic>=current.provider;
+  if(slot<0 || slot>=provider.length)return null;
+  var entry:Dynamic=provider[slot];
+  if(entry==null || lookup("EasyEscortWatch").boundFee(entry)!="free")return null;
+  var roles=0,attacks=0,free=false,prize=false;
+  for(t in (parsed.tags:Array<Dynamic>)){
+   if(t.slot==null || t.slot!=slot)continue;
+   if(t.kind=="cost")return null;
+   if(t.kind=="role")roles++;
+   if(t.kind=="attack" && t.value=="listener")attacks++;
+   if(t.kind=="free")free=true;
+   if(t.kind=="coupon" || t.kind=="copper")prize=true;
+  }
+  if(roles!=1 || attacks!=1 || !free || !prize)return null;
+  var todo:Array<DisplayObject>=[list];
+  var found:InteractiveObject=null;
+  var count=0;
+  while(todo.length>0){
+   if(++count>600)return null;
+   var node=todo.pop();
+   var group:DisplayObjectContainer=untyped __as__(node,DisplayObjectContainer);
+   if(group!=null){
+    if(group.numChildren+todo.length>600)return null;
+    for(i in 0...group.numChildren)todo.push(group.getChildAt(i));
+   }
+   var field:TextField=untyped __as__(node,TextField);
+   if(field==null || field.text!="传送攻击" || !shown(field))continue;
+   var button=field.parent;
+   if(button==null || !new RegExp("(^|::)ButtonNormal(Blue|Yellow)$").test(nameOf(button)) ||
+      !button.hasEventListener("click"))continue;
+   var owner=button.parent;
+   while(owner!=null && owner!=list && !(untyped __in__("data",owner)))owner=owner.parent;
+   if(owner==null || owner==list || (untyped owner.data)!=entry)continue;
+   if(found!=null || !usable(button) || hitState(button)!="ok")return null;
+   found=button;
+  }
+  return found;
+ }
+
  static function browse(gate:String,action:String,expected:Int,deadline:Float):String {
+  var transfer=new RegExp("^transfer[0-9]{1,3}$").test(action);
   if(gate!="EASY_LIST_0000000000000000000000" ||
-      (action!="look" && action!="down" && action!="up" && action!="refresh"))return "";
+      (action!="look" && action!="down" && action!="up" && action!="refresh" && !transfer))return "";
   try {
    var stamp=now();
    if(!(deadline>=stamp && deadline-stamp<=2000))return "";
@@ -476,7 +520,11 @@ import flash.utils.Timer;
      scroll:wheel,refresh:current.refresh,mode:current.mode,flags:current.flags,listState:current.listState,buttonState:current.buttonState});
    }
    if(before!=frame || now()>deadline || now()>limit)return "";
-   if(action=="refresh"){
+   if(transfer){
+    var button=transferButton(current,parsed,untyped __int__(action.substr(8)));
+    if(button==null || now()>deadline || now()>limit)return "manual";
+    button.dispatchEvent(new MouseEvent(MouseEvent.CLICK,false,false));
+   }else if(action=="refresh"){
     if(current.refresh!="ready")return "";
     current.button.dispatchEvent(new MouseEvent(MouseEvent.CLICK,false,false));
    }else if(pager!=null){
