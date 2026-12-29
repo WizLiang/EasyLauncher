@@ -80,6 +80,7 @@ label.page-locked select:disabled { color:var(--sub); cursor:not-allowed; }
 .activity-guide p { margin:2px 0 0; color:var(--text); }
 
 /* Keep the compact filter bar within the existing main scroll area. */
+[data-theme=light] #assistantPanel { --sub:#666b73; }
 #assistantPanel[open] { overflow:visible; }
 #assistantPanel[open]>summary { border-radius:15px 15px 0 0; }
 #assistantPanel [hidden], #assistantPanel.editable-only .page-locked, #assistantPanel.editable-only #assistantPanelNote { display:none; }
@@ -95,7 +96,7 @@ label.page-locked select:disabled { color:var(--sub); cursor:not-allowed; }
 .assistant-toolbar button[aria-pressed=true] { border-color:var(--accent); background:var(--panel); font-weight:600; }
 #assistantEditable { flex:none; padding:6px 10px; border-radius:8px; }
 #assistantEditable[aria-pressed=false] { border-color:var(--line); }
-#assistantPanelNote { color:var(--sub); margin:10px 0 0; }
+#assistantPanelNote { margin:10px 0 0; }
 .assistant-group h2 { display:flex; align-items:center; gap:8px; margin:0; padding:16px 0 9px; font-size:13px; }
 .assistant-group h2::before { content:''; width:3px; height:14px; border-radius:2px; background:var(--accent); }
 .assistant-group h2 small { margin-left:auto; font-size:12px; font-weight:400; color:var(--sub); font-variant-numeric:tabular-nums; }
@@ -107,4 +108,5 @@ label.page-locked select:disabled { color:var(--sub); cursor:not-allowed; }
 #assistantGuide { margin-top:12px; padding:10px 12px; border-radius:9px; background:var(--surface); color:var(--sub); font-size:12px; line-height:1.9; }
 #assistantGuide strong { color:var(--text); font-weight:600; }
 #assistantEmpty { padding:24px 0 10px; text-align:center; font-size:13px; color:var(--sub); }
-#assistantReset { background:transparent; border:0; color:var(--accent); }
+#assistantReset { margin-left:6px; padding:5px 9px; border:1px solid var(--accent); border-radius:7px; color:var(--text); background:var(--panel); }
+#assistantReset:hover { background:var(--selection); }
