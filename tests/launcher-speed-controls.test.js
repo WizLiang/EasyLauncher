@@ -14,7 +14,7 @@ const browser = process.env.CHROME_BIN || ['/usr/bin/google-chrome', '/usr/bin/c
 function launcherFixture() {
   const wine = location.hash === '#wine';
   const settings = { followSystem: true, speedMode: 'global', speedToggleRate: 3.5, dailyTasks: !wine,
-    renderWidth: 'auto', gameRenderDensity: 'auto', recordPotionGains: false, shortcuts: {} };
+    renderWidth: 'auto', gameRenderDensity: 'auto', recordPotionGains: false, carnivalOdds: false, carnivalThreshold: 3.2, shortcuts: {} };
   let finishReport, finishSetting, finishStatusImport;
   const listeners = {};
   let rejectModeChange = true;
@@ -109,6 +109,64 @@ function launcherFixture() {
         sendKey(picker(), 'Escape');
         result.cancelled = rate.value === '3.5' && !picker();
       }
+      const panel = byId('assistantPanel');
+      const search = byId('assistantSearch');
+      const visible = id => byId(id).getClientRects().length > 0;
+      const switches = () => [...panel.querySelectorAll('input[type=checkbox]')].map(input => input.id).filter(visible);
+      const category = name => panel.querySelector('.assistant-categories [value="' + name + '"]').click();
+      const find = value => {
+        search.value = value;
+        search.dispatchEvent(new Event('input'));
+        return switches();
+      };
+      const count = id => byId(id).closest('section').querySelector('h2 small').textContent;
+      result.groups = [...panel.querySelectorAll('.assistant-group')].map(group => group.querySelectorAll('input[type=checkbox]').length);
+      result.categories = ['daily', 'shop', 'battle', 'tools', 'all'].map(name => {
+        category(name);
+        return switches().length;
+      });
+      result.mail = find(' 月印 ');
+      result.points = find('点券');
+      category('tools');
+      result.filtered = switches();
+      find('月印');
+      result.otherCategory = visible('assistantEmpty') && byId('assistantReset').textContent === '查看全部匹配项';
+      byId('assistantReset').click();
+      result.expanded = search.value === '月印' && visible('mailAssist') && switches().length === 1;
+      find('不存在的功能');
+      result.noMatches = visible('assistantEmpty') && !visible('assistantGuide') && switches().length === 0;
+      byId('assistantReset').click();
+      result.reset = !search.value && document.activeElement === search && switches().length === result.categories[4];
+      result.guide = ['劫掠', '战斗回放', '铜币', '觉醒'].every(query => {
+        find(query);
+        return visible('assistantGuide') && !visible('assistantEmpty');
+      });
+      find('倍速切换键');
+      result.speedGroup = visible('speedMode') && visible('speedToggleRate') && !visible('timedActivityGuide');
+      find('五折券');
+      result.thresholdOff = visible('carnivalOdds') && !visible('carnivalThreshold');
+      byId('carnivalOdds').click();
+      await Promise.resolve();
+      result.thresholdOn = visible('carnivalThreshold') && count('carnivalOdds').endsWith('1/7');
+      listeners['game-pages-open'](null, true);
+      byId('assistantEditable').click();
+      result.editThreshold = !visible('carnivalOdds') && visible('carnivalThreshold') && !byId('carnivalThreshold').disabled;
+      find('');
+      result.editable = switches();
+      find('月印');
+      result.hiddenByLock = visible('assistantEmpty') && !visible('mailAssist');
+      listeners['game-pages-open'](null, false);
+      result.unfiltered = !visible('assistantEditable') && visible('mailAssist') && !visible('assistantEmpty');
+      find('');
+      byId('carnivalOdds').click();
+      await Promise.resolve();
+      find('提醒阈值');
+      find('');
+      result.thresholdRestored = !visible('carnivalThreshold') && settings.carnivalThreshold === 3.2;
+      listeners['cdn-preview-state'](null, {enabled:true});
+      result.externalCount = count('wednesdayCdnPreview');
+      listeners['cdn-preview-state'](null, {enabled:false});
+
       const daily = byId('dailyTasks');
       const guide = byId(daily.getAttribute('aria-describedby'));
       const correctPath = () => daily.checked === settings.dailyTasks &&
@@ -122,6 +180,7 @@ function launcherFixture() {
       await Promise.resolve();
       await Promise.resolve();
       result.dailyRejected = settings.dailyTasks === wine && correctPath();
+      result.countAfterRejection = count('dailyTasks');
       rejectDailyChange = 'after-save';
       daily.click();
       await Promise.resolve();
@@ -131,6 +190,7 @@ function launcherFixture() {
       const gates = byId('autoEightGates');
       if (wine) byId('flashRenderMode').click();
       listeners['game-pages-open'](null, true);
+      result.badge = getComputedStyle(gates.closest('label'), '::after').content.includes('需先关标签');
       result.locked = window.testReloadSettings.every(id => byId(id).disabled &&
         byId(byId(id).getAttribute('aria-describedby'))?.hidden === false) &&
         !picker() && !potion.disabled && !byId('shopAutoPurchase').disabled &&
@@ -147,6 +207,7 @@ function launcherFixture() {
       await Promise.resolve();
       result.potionOff = !potion.checked && !settings.recordPotionGains;
       listeners['game-pages-open'](null, false);
+      result.badgeCleared = !getComputedStyle(gates.closest('label'), '::after').content.includes('需先关标签');
       result.unlocked = window.testReloadSettings.every(id => !byId(id).disabled && !byId(id).hasAttribute('aria-describedby')) &&
         byId('assistantPanelNote').hidden && byId('theme').disabled;
       gates.click();
@@ -192,7 +253,7 @@ function launcherFixture() {
   });
 }
 
-test('launcher setting choices use in-page menus on Wine and save through the original controls', {
+test('launcher filters, locks and Wine menus preserve the original setting controls', {
   skip: !browser && 'Set CHROME_BIN to a Chromium-based browser to run the renderer test'
 }, t => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'easy-launcher-speed-'));
@@ -208,7 +269,7 @@ test('launcher setting choices use in-page menus on Wine and save through the or
     const url = pathToFileURL(home);
     url.hash = wine ? 'wine' : 'windows';
     const run = spawnSync(browser, ['--headless', '--disable-gpu', '--disable-background-networking',
-      '--no-first-run', '--user-data-dir=' + path.join(tmp, 'profile'), '--dump-dom', url.href],
+      '--no-first-run', '--window-size=480,740', '--user-data-dir=' + path.join(tmp, 'profile'), '--dump-dom', url.href],
     { encoding: 'utf8', timeout: 30000 });
     assert.ifError(run.error);
     assert.equal(run.status, 0, run.stderr);
@@ -241,6 +302,19 @@ test('launcher setting choices use in-page menus on Wine and save through the or
     assert.deepEqual(result.retry, ['tab', '']);
     assert.deepEqual(result.saved, [2, 1600]);
     assert.equal(result.custom, true);
+    assert.deepEqual(result.groups, [4, 7, 7, 8]);
+    assert.deepEqual(result.categories, [11, 7, 3, 5, 26]);
+    assert.deepEqual(result.mail, ['mailAssist']);
+    assert.deepEqual(result.points, ['autoMerchantPotions', 'recordCurrencyChanges']);
+    assert.deepEqual(result.filtered, ['recordCurrencyChanges']);
+    assert.equal(result.editable.length, 12);
+    assert.ok(result.editable.every(id => !reloadSettings.includes(id)));
+    assert.equal(result.externalCount, '已开启 1/8');
+    assert.equal(result.countAfterRejection, wine ? '已开启 1/4' : '已开启 0/4');
+    for (const key of ['otherCategory', 'expanded', 'noMatches', 'reset', 'guide', 'speedGroup', 'thresholdOff', 'thresholdOn',
+      'editThreshold', 'hiddenByLock', 'thresholdRestored', 'unfiltered', 'badge', 'badgeCleared']) {
+      assert.equal(result[key], true, key);
+    }
     assert.equal(result.dailyInitial, true);
     assert.equal(result.dailyChanged, true);
     assert.equal(result.dailyRejected, true);

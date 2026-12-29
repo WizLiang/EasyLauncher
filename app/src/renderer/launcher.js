@@ -101,6 +101,7 @@ document.getElementById('clearVideoCache').onclick = async event => {
 };
 async function initialize() {
   // Subscribe first so a tab opened during the initial IPC call isn't missed.
+  const assistant = window.createAssistantPanel();
   let pagesOpen, closeChoices;
   const pageControls = [], saving = new Set();
   function updatePageControls() {
@@ -114,6 +115,7 @@ async function initialize() {
       row.classList.toggle('page-locked', pagesOpen);
       row.title = pagesOpen ? '关闭所有游戏标签后即可修改' : '';
     }
+    assistant.syncLocks(pagesOpen);
   }
   api.on('game-pages-open', (_event, open) => {
     if (pagesOpen === open) return;
@@ -249,9 +251,11 @@ async function initialize() {
         saving.delete(input);
         input.disabled = pagesOpen && pageControls.includes(input);
         theme.disabled = state.settings.followSystem;
+        if (input.type === 'checkbox') assistant.refresh();
       }
     });
   }
+  assistant.refresh();
   if (state.runningInWine) closeChoices = window.enableSettingChoices();
   applyTheme(state.appearance);
   if(state.bossError)showError(state.bossError);
@@ -273,6 +277,7 @@ async function initialize() {
     if (previewToggle && !saving.has(previewToggle)) {
       state.settings.wednesdayCdnPreview = snap.enabled !== false;
       previewToggle.checked = state.settings.wednesdayCdnPreview;
+      assistant.refresh();
     }
     if (!snap.unread) previewBanner.hidden = true;
   }

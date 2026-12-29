@@ -82,7 +82,10 @@
     element.setAttribute('aria-label', (title || descriptions[key] && descriptions[key][0] || '') + '说明');
     element.onclick = event => { event.preventDefault(); event.stopPropagation(); info(key, title); }; return element;
   }
-  window.EasyHelp = { show, info, button };
+  function searchText(key) {
+    return descriptions[key] ? descriptions[key].join(' ') : extra[key] || '';
+  }
+  window.EasyHelp = { show, info, button, searchText };
   document.addEventListener('DOMContentLoaded', () => {
     const dialog = document.getElementById('settingsDialog');
     document.getElementById('dialogAccept').onclick = () => dialog.close('accept');

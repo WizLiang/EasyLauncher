@@ -43,10 +43,29 @@
 <label>软件渲染（兼容模式）<input id="softwareRender" type="checkbox"></label>
 </div></details>
 <details class="settings settings-panel" id="assistantPanel"><summary>辅助功能</summary><div class="panel-content">
-<p class="hint page-settings-note" role="status" id="assistantPanelNote" hidden>部分设置在游戏加载时生效。关闭全部游戏标签后即可修改灰色选项。</p>
+<div class="assistant-toolbar">
+  <div class="assistant-search">
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+    <input id="assistantSearch" type="search" aria-label="搜索辅助功能" placeholder="搜索功能名称或说明" autocomplete="off">
+    <button id="assistantEditable" type="button" aria-pressed="false" hidden>只看可修改</button>
+  </div>
+  <div class="assistant-categories" role="group" aria-label="辅助功能分类">
+    <button type="button" value="all" aria-pressed="true">全部</button>
+    <button type="button" value="daily" aria-pressed="false">日常与活动</button>
+    <button type="button" value="shop" aria-pressed="false">养成与商店</button>
+    <button type="button" value="battle" aria-pressed="false">画面与战斗</button>
+    <button type="button" value="tools" aria-pressed="false">统计与工具</button>
+  </div>
+</div>
+<p class="hint page-settings-note" role="status" id="assistantPanelNote" hidden>关闭全部游戏标签后，即可修改标有「需先关标签」的选项。</p>
+<section class="assistant-group" data-category="daily">
+<h2>日常与控制<small></small></h2>
+<div class="assistant-item" data-shortcut="toggle-speed" data-keywords="快捷键 倍速切换键">
 <label>变速设置<select id="speedMode" aria-describedby="speedModeError"><option value="global">统一控制</option><option value="tab" selected>标签页单独控制</option></select></label>
 <div id="speedModeError" role="alert"></div>
 <div id="speedShortcutSlot"><div class="shortcut-row speed-toggle-row"><span>1倍 / <select id="speedToggleRate" aria-label="切换目标倍率"><option>0.5</option><option>2</option><option>4</option><option>6</option><option>10</option><option>20</option></select> 倍速切换</span><span id="speedToggleControl"></span></div></div>
+</div>
+<div class="assistant-item">
 <label>自动日常<input id="dailyTasks" type="checkbox" aria-describedby="timedActivityGuide"></label>
 <div id="timedActivityGuide" class="activity-guide">
   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18M11 8h5M11 12h5M11 16h3"/></svg>
@@ -54,35 +73,58 @@
     <p>关闭日常后，押镖等限时活动仍可自动检查。请选中角色标签，保持游戏窗口可见且不最小化。</p>
   </div>
 </div>
-<label>喵问答辅助<input id="meowQuizAssist" type="checkbox"></label>
+</div>
+<label>鼠标记忆<input id="operationRecording" type="checkbox"></label>
+<label>自动领取在线礼包<input id="autoOnlineGifts" type="checkbox"></label>
+<label>自动领取节日礼包<input id="autoFestivalGifts" type="checkbox"></label>
+</section>
+<section class="assistant-group" data-category="daily">
+<h2>周期活动减负<small></small></h2>
 <label>邮箱辅助<input id="mailAssist" type="checkbox"></label>
-<label>碎片明细<input id="fragmentDetails" type="checkbox"></label>
-<label>技能说明滚动<input id="skillTooltipScroll" type="checkbox"></label>
-<label>战力变动详情<input id="combatChangeDetails" type="checkbox"></label>
-<label>自动记录每周最高战力（实验）<input id="recordWeeklyPower" type="checkbox"></label>
-<label>记录铜币/点券变化日报<input id="recordCurrencyChanges" type="checkbox"></label>
-<label>不良状态显示<input id="battleStatusDisplay" type="checkbox"></label>
-<label>时装筛选<input id="fashionFilters" type="checkbox"></label>
-<label>忍者培养、协助与秘卷<input id="assistLevels" type="checkbox"></label>
-<label>屏蔽其他玩家<input id="isolateMapPlayers" type="checkbox"></label>
-<label>减弱站街特效<input id="reduceStreetEffects" type="checkbox"></label>
-<label>八门遁甲自动修炼<input id="autoEightGates" type="checkbox"></label>
+<label>喵问答辅助<input id="meowQuizAssist" type="checkbox"></label>
+<label>一键达摩<input id="autoDamo" type="checkbox"></label>
+<label>忍具特训辅助<input id="weaponTrainingAssist" type="checkbox"></label>
+<label>忍者拼图一键完成<input id="autoNinjaJigsaw" type="checkbox"></label>
+<label>任务总动员辅助<input id="missionCardsAssist" type="checkbox"></label>
+<div class="assistant-item">
 <label>嘉年华概率<input id="carnivalOdds" type="checkbox"></label>
 <label id="carnivalThresholdRow" hidden>
   <span>五折券提醒阈值（%）<small id="carnivalThresholdHint">可填 2 至 4，留空关闭提醒</small><small id="carnivalThresholdError" role="alert"></small></span>
   <input id="carnivalThreshold" type="number" min="2" max="4" step="0.01" placeholder="关闭" aria-describedby="carnivalThresholdHint carnivalThresholdError">
 </label>
-<label>一键达摩<input id="autoDamo" type="checkbox"></label>
-<label>忍具特训辅助<input id="weaponTrainingAssist" type="checkbox"></label>
-<label>忍者拼图一键完成<input id="autoNinjaJigsaw" type="checkbox"></label>
-<label>任务总动员辅助<input id="missionCardsAssist" type="checkbox"></label>
+</div>
+</section>
+<section class="assistant-group" data-category="shop">
+<h2>养成、商店与界面<small></small></h2>
+<label>八门遁甲自动修炼<input id="autoEightGates" type="checkbox"></label>
 <label>商人体力药水自动购买<input id="autoMerchantPotions" type="checkbox"></label>
 <label>杂货屋自动购买<input id="shopAutoPurchase" type="checkbox"></label>
-<label>自动领取在线礼包<input id="autoOnlineGifts" type="checkbox"></label>
-<label>自动领取节日礼包<input id="autoFestivalGifts" type="checkbox"></label>
-<label>记录体力药水<input id="recordPotionGains" type="checkbox"></label>
-<label>鼠标记忆<input id="operationRecording" type="checkbox"></label>
-<label>周三更新前瞻<input id="wednesdayCdnPreview" type="checkbox"></label>
+<label>忍者培养、协助与秘卷<input id="assistLevels" type="checkbox"></label>
+<label>碎片明细<input id="fragmentDetails" type="checkbox"></label>
+<label>时装筛选<input id="fashionFilters" type="checkbox"></label>
+<label>技能说明滚动<input id="skillTooltipScroll" type="checkbox"></label>
+</section>
+<section class="assistant-group" data-category="battle">
+<h2>画面、战斗与数据统计<small></small></h2>
+<label>屏蔽其他玩家<input id="isolateMapPlayers" type="checkbox"></label>
+<label>减弱站街特效<input id="reduceStreetEffects" type="checkbox"></label>
+<label>不良状态显示<input id="battleStatusDisplay" type="checkbox"></label>
+<label data-category="tools">战力变动详情<input id="combatChangeDetails" type="checkbox"></label>
+<label data-category="tools">自动记录每周最高战力（实验）<input id="recordWeeklyPower" type="checkbox"></label>
+<label data-category="tools" data-keywords="货币日报">记录铜币/点券变化日报<input id="recordCurrencyChanges" type="checkbox"></label>
+<label data-category="tools">记录体力药水<input id="recordPotionGains" type="checkbox"></label>
+<label data-category="tools">周三更新前瞻<input id="wednesdayCdnPreview" type="checkbox"></label>
+</section>
+<aside id="assistantGuide" aria-label="游戏内入口">
+  <strong>游戏内入口</strong>
+  <div data-category="shop" data-keywords="黑市铜币购买">黑市铜币自动购买 → 在黑市勾选「自动购买铜币商品」</div>
+  <div data-category="shop">批量觉醒 → 忍者 → 觉醒 →「一键觉醒」</div>
+  <div data-category="battle tools" data-keywords="战斗回放 更多">劫掠查找、战斗录像 → 游戏窗口右上角「⋯」</div>
+</aside>
+<div id="assistantEmpty" hidden>
+  <span role="status">当前筛选下没有结果</span>
+  <button type="button" id="assistantReset">清空筛选</button>
+</div>
 </div></details>
 <details class="settings settings-panel" id="shortcutSettings"><summary>快捷键</summary><div class="panel-content">
 <div id="shortcutList"></div><div class="actions"><button id="resetShortcuts" type="button">恢复默认</button></div></div></details>
@@ -144,4 +186,4 @@
     </button>
   </div>
 </footer>
-<script src="scrollbars.js"></script><script src="ui-common.js"></script><script src="setting-help.js"></script><script src="shortcut-keys.js"></script><script src="shortcut-settings.js"></script><script src="setting-choices.js"></script><script src="flash-panel.js"></script><script src="launcher.js"></script></body></html>
+<script src="scrollbars.js"></script><script src="ui-common.js"></script><script src="setting-help.js"></script><script src="shortcut-keys.js"></script><script src="shortcut-settings.js"></script><script src="setting-choices.js"></script><script src="flash-panel.js"></script><script src="assistant-panel.js"></script><script src="launcher.js"></script></body></html>
