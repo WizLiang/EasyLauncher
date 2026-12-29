@@ -63,3 +63,29 @@ for(const fox of [true,false]){
   assert.match(log[0],/回村超时/);
  });
 }
+
+for(const scenario of ['empty','disabled','timed','unsafe','busy','already','off','retry']){
+ test('empty daily handoff: '+scenario,async()=>{
+  const {DailyQueue}=require('../app/src/main/daily-queue');
+  const log=[],tasks=[];
+  const trust={state:()=>({summary:'已进入游戏托管'}),start:()=>log.push('trust'),stop:()=>{}};
+  const q=new DailyQueue({trusteeship:trust},{now:Date.now,setTimeout:fn=>tasks.push(fn),clearTimeout(){}});
+  q.trustAfter=scenario!=='off';
+  if(scenario==='disabled')q.items=[{enabled:false,type:'survival',options:{}}];
+  q.priority={pending:new Map(),live:()=>true,foreground:()=>true,
+   ui:{read:async()=>scenario==='already'?'trust':scenario==='busy'?'busy':'village'},
+   hasTimed:()=>['timed','unsafe'].includes(scenario),runPass:async()=>{log.push('pass');return scenario!=='unsafe';}};
+  if(scenario==='off'||scenario==='retry'){
+   assert.throws(()=>q.start(undefined,undefined,scenario==='retry'));
+   return;
+  }
+  q.start();
+  for(let i=0;i<5&&tasks.length;i++){
+   tasks.shift()();
+   await new Promise(resolve=>setImmediate(resolve));
+  }
+  assert.equal(q.active,false);
+  assert.deepEqual(log,scenario==='unsafe'?['pass']:scenario==='timed'?['pass','trust']:
+   ['already','busy'].includes(scenario)?[]:['trust']);
+ });
+}

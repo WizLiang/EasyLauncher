@@ -175,7 +175,8 @@ class DailyQueue {
   this.checkSelection(expectedId,expectedRevision);
   const checkTimed=!retry&&this.priority?.hasTimed?.();
   if(skip&&(!checkTimed||owner||this.priority.recovery!==skip))throw Error('活动状态已变化，请重新核对');
-  if(!checkTimed&&!this.items.some(item=>item.enabled))throw Error('请先添加并勾选至少一个任务');
+  const trustOnly=this.trustAfter&&!retry;
+  if(!checkTimed&&!trustOnly&&!this.items.some(item=>item.enabled))throw Error('请先添加并勾选至少一个任务');
   if(owner){
    if(!owner.id||owner.restoring||owner.manualStop||owner.cancelled)throw Error('活动正在收尾，请稍后再试');
    if(!owner.queued){
@@ -187,7 +188,7 @@ class DailyQueue {
   }
   if(Object.values(this.services).some(service=>service.active || service.state().stopping))throw Error('请先停止当前标签页正在执行的日常任务');
   const selected=this.items.filter(item=>item.enabled && (!retry || this.results[item.type]==='error' || (this.retry && this.results[item.type]==='stopped')));
-  if(!selected.length&&!checkTimed)throw Error('没有可重试的失败任务');
+  if(!selected.length&&!checkTimed&&!trustOnly)throw Error('没有可重试的失败任务');
   if(!retry){this.results={};this.already=new Set();}
   this.retry=retry;this.didRun=false;this.runItems=JSON.parse(JSON.stringify(selected));this.index=-1;this.current=null;
   const configuration=this.profileData?.configurations.find(config=>config.id===this.profileData.activeId);
@@ -205,7 +206,7 @@ class DailyQueue {
     if(!this.active||epoch!==this.epoch)return;
     this.paused=false;
     if(!safe||!valid())return this.stop(this.passStopReason||'活动场景或角色未确认，请核对后继续日常');
-    if(!this.runItems.length){
+    if(!this.runItems.length&&!this.trustAfter){
      this.active=false;
      this.summary='本轮限时活动检查结束';
      this.add(this.summary);
@@ -241,6 +242,21 @@ class DailyQueue {
     this.active=false;this.summary=this.retry?'重试项今日已完成':'今日已全部完成';this.add('全部跳过，未进入托管','skipped');return;
    }
    if(this.trustAfter && !this.retry){
+    if(!this.runItems.length&&this.priority){
+     const p=this.priority,profile=this.profile;
+     let scene;
+     try{scene=await p.ui.read();}catch{scene='unknown';}
+     if(!this.active||epoch!==this.epoch)return;
+     if(p!==this.priority||profile!==this.profile||p.closed||!p.live()||!p.foreground()||p.needsVillage||
+        !['village','ready','trust'].includes(scene))return this.stop('当前场景未确认，未进入托管');
+     if(p.owner||p.pending.size)return this.next(epoch);
+     if(scene==='trust'){
+      this.active=false;
+      this.summary='已在游戏托管中';
+      this.add(this.summary,'success');
+      return;
+     }
+    }
     this.summary='正在进入游戏托管';this.add(this.summary,'running');
     try{await this.services.trusteeship.start();if(!this.active || epoch!==this.epoch)return;this.waitForTrust(epoch);}
     catch(error){if(this.active && epoch===this.epoch){this.active=false;this.summary='任务已结束，进入游戏托管失败';this.add(this.summary+'：'+error.message,'error');}}return;

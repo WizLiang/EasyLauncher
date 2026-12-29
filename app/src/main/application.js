@@ -1287,7 +1287,8 @@ function start({ app, paths, settings, resource }) {
         if(queue.priority!==priority||!controller.hasAuthenticatedPlayer()||!settings.get('dailyTasks'))
           throw Error('角色或设置已变化');
         if(priority.owner)return queue.start(payload?.expectedId,payload?.expectedRevision,payload?.retry===true);
-        if(scene==='trust'||controller.trusteeship?.active){
+        const keepTrust=scene==='trust'&&queue.trustAfter&&!payload?.retry&&!priority.hasTimed?.()&&!queue.items.some(item=>item.enabled);
+        if(!keepTrust&&(scene==='trust'||controller.trusteeship?.active)){
           const ready=await priority.run('退出托管',()=>settings.get('dailyTasks'),async()=>true,{restore:false});
           if(!ready||queue.priority!==priority||!controller.hasAuthenticatedPlayer())throw Error('未确认退出托管，请重试');
         }
