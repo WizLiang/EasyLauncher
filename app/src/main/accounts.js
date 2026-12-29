@@ -95,8 +95,8 @@ class Accounts {
         const sample = weeklyPower.current(a.weeklyPower);
         if (sample && zone && zone === a.zoneId && split.length === 1) card.weeklyPower = sample;
         const partition = hasNativeSessions ? a.browserPartition : undefined;
-        // A crash during a direct reopen may leave a guarded partition with
-        // a previously verified ticket. Keep it isolated until the user acts.
+        // A confirmed browser may have no usable ticket. An interrupted reopen
+        // must quarantine that binding without authorizing replay or erasure.
         const profile = partition || (hasNativeSessions && a.heldPartition);
         const previous = rolePartition(card);
         const returned = !this.legacyMigration && this.originalLayout && !profile && !pending.has(previous) &&
@@ -138,7 +138,9 @@ class Accounts {
           }
         } else if (isRememberedPartition(profile) && disk.has(profile) && !claimed.has(profile)) {
           const ticket = validSessionTicket(a.sessionTicket, a.qq);
-          const interrupted = partition && pending.has(profile) && ticket;
+          const interrupted = partition && pending.has(profile) &&
+            (ticket || (saved.nativeSessions === NATIVE_SESSION_FORMAT && split.length === 1 &&
+              normalizeUin(card.qq) && /^[1-9]\d{0,7}$/.test(zone)));
           if (!pending.has(profile) || interrupted) {
             if (interrupted) pending.delete(profile);
             if (!partition || interrupted) card.heldPartition = profile;
@@ -226,6 +228,8 @@ class Accounts {
     if (!browserPartition && (!heldPartition || (legacyLogin==='candidate' && !originalRevision))) {
       const label = localStatusLabel(this.originalStatus.get(card.id));
       if (label) metadata.originalLoginReason = label;
+      if (legacyLogin === 'candidate' && this.originalStatus.get(card.id) === 'localIdentity')
+        metadata.chooseFreshLogin = true;
     }
     if (legacyLogin === 'candidate') metadata.canVerifyLegacy = true;
     else if (heldPartition) metadata.loginNeedsReview = true;

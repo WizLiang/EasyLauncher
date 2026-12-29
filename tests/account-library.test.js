@@ -38,8 +38,8 @@ test('explicit in-place role verification coalesces two steps but never opts in 
   const start = source.indexOf('async function createWebview(');
   const end = source.indexOf('      tab._officialEntry = plan.entry;',start);
   assert.ok(start > 0 && end > start);
-  for (const option of ['explicit','batch','other source','closed','changed']) {
-    const tab = {id:'tab-10-1',_pendingAccount:{...cards[0],canVerifyLegacy:true}};
+  for (const option of ['explicit','batch','other source','closed','changed','identity']) {
+    const tab = {id:'tab-10-1',_pendingAccount:{...cards[0],canVerifyLegacy:true,chooseFreshLogin:option==='identity'}};
     const calls=[], tabs=[tab];
     const prepareAccount = async(id,card,target,mode) => {
       calls.push(mode);
@@ -312,6 +312,10 @@ test('login choice keeps its warning separate from zone text and submits each ch
   render();
   assert.match(zone.textContent,/未找到旧版区服目录.*无需点/);
   tab._verifyLegacy = true;
+  tab._account.chooseFreshLogin=true;
+  render();
+  assert.match(zone.textContent,/记住此设备.*同一角色/);
+  delete tab._account.chooseFreshLogin;
   tab._sameAccountZone = '123';
   render();
   assert.ok(!legacy.hidden && !same.hidden);
@@ -552,4 +556,10 @@ test('card hints use only the individual reason, with a neutral fallback and no 
   assert.ok(html.includes('class="credential-dot '+expected+'" aria-hidden="true"></span>'+label+'</span>'));
   assert.doesNotMatch(html,/需扫码登录|区服未匹配/);
  }
+});
+
+test('旧记录身份不明确的卡片提示选择登录',()=>{
+  const html=groupHtml(groups,[{...cards[0],canVerifyLegacy:true,chooseFreshLogin:true}],new Map());
+  assert.match(html,/选择登录/);
+  assert.doesNotMatch(html,/验证并进入/);
 });

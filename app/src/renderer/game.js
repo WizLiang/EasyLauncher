@@ -725,7 +725,9 @@
       const loginZone = document.getElementById('login-zone');
       const reason = legacy.hidden && same.hidden && tab?._account?.originalLoginStored && tab._account.originalLoginReason;
       loginZone.hidden = !zone && !reason;
-      loginZone.textContent = (reason ? reason + '。旧记录仍保留，无需点「忘记登录」。' : '') +
+      const fresh = !legacy.hidden && tab?._account?.chooseFreshLogin;
+      if (fresh) loginZone.hidden = false;
+      loginZone.textContent = (fresh ? '旧记录身份无法确认。可先验证旧版登录。若反复要求扫码，在个人电脑上选「记住此设备」，确认同一角色后替换旧绑定。' : reason ? reason + '。旧记录仍保留，无需点「忘记登录」。' : '') +
         (zone ? '请在官方页面登录并选择 ' + zone + '。' : '');
       const message = tab?._loadError;
       gameLoadError.textContent = message || '';
@@ -758,7 +760,7 @@
         // Batch, startup and zone-switch tabs never opt in on the user's behalf.
         const verify = mode === 'resume-local' && pending?.canVerifyLegacy && !pending.targetZone;
         plan = await window.gameAPI.prepareAccount(tab.id, pending?.id, pending?.targetZone, verify ? undefined : mode);
-        if (verify && plan?.chooseLogin && plan.verifyLegacy && !plan.sameAccountZone && tabs.includes(tab)) {
+        if (verify && !pending.chooseFreshLogin && plan?.chooseLogin && plan.verifyLegacy && !plan.sameAccountZone && tabs.includes(tab)) {
           plan = await window.gameAPI.prepareAccount(tab.id, pending.id, undefined, 'verify-legacy');
         }
       }
