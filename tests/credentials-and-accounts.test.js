@@ -301,7 +301,18 @@ test('failed unlink followed by process loss cannot restore the wrong profile or
   assert.equal(restart.accounts.findZone(qq, '1').browserPartition, undefined);
   assert.equal(restart.accounts.findZone(qq, '2').browserPartition, other.plan.partition);
   await restart.sessions.drain();
-  assert.deepEqual(restart.erased, [first.plan.partition]);
+  // A failed disk write cannot distinguish this case from process loss
+  // during navigation. The old browser must be inaccessible in either case.
+  const held=restart.accounts.findZone(qq,'1');
+  assert.equal(held.heldPartition,first.plan.partition);
+  assert.deepEqual(restart.erased,[]);
+  const choice=choose(restart,held.id);
+  assert.deepEqual(choice.offer,{chooseLogin:true});
+  assert.notEqual(choice.open('remember').plan.partition,first.plan.partition);
+  restart.sessions.forget(held,false);
+  await restart.sessions.drain();
+  assert.ok(restart.erased.includes(first.plan.partition));
+  assert.ok(!restart.erased.includes(other.plan.partition));
   clearTimeout(f.sessions.retry);
 });
 
@@ -2615,4 +2626,86 @@ test('original login checks distinguish unsupported formats from ambiguous profi
     const {open}=upgradeFixture(t,saved,disk);
     assert.equal(open().originalStatus.get('a'),status);
   }
+});
+
+test('旧记录身份不明可改选新登录，取消不替换，确认同一区服后重启不再退回旧卡',async t=>{
+  const {saved,disk,demo}=localUpgradeFixture();
+  demo.cookies.shift();
+  const upgrade=upgradeFixture(t,saved,disk);
+  const accounts=upgrade.open();
+  const browser={clearStorageData:async()=>{},clearCache:async()=>{}};
+  const fromPartition=()=>browser;
+  const f={accounts,fromPartition,sessions:new OfficialSessions(accounts,fromPartition,()=>{},()=>{})};
+  const card=f.accounts.pick('a');
+  assert.equal(card.chooseFreshLogin,true);
+  assert.equal(card.canContinueLocal,undefined);
+  assert.equal(choose(f,'a').offer.verifyLegacy,true);
+  const cancel=choose(f,'a').open('remember');
+  await f.sessions.release(cancel.ctx);
+  assert.equal(f.accounts.find('a').heldPartition,disk[0]);
+  assert.equal(f.accounts.pick('a').chooseFreshLogin,true);
+  const fresh=choose(f,'a').open('remember');
+  assert.notEqual(fresh.plan.partition,disk[0]);
+  assert.ok(f.sessions.confirm(fresh.ctx,qq,'1','一区'));
+  await f.sessions.release(fresh.ctx);
+  const restart={accounts:upgrade.open([fresh.plan.partition])};
+  assert.equal(restart.accounts.pick('a').deviceRemembered,true);
+  assert.equal(restart.accounts.pick('a').chooseFreshLogin,undefined);
+  assert.equal(restart.accounts.find('a').browserPartition,fresh.plan.partition);
+});
+
+test('已确认角色直达中断且无有效快照时，重启隔离原目录，不能自动使用或清理', async () => {
+  for (const expired of [false,true]) {
+    const f=fixture([card]);
+    const first=f.open('remember',f.accounts.find(card.id));
+    const {partition}=first.plan;
+    assert.ok(f.sessions.confirm(first.ctx,qq,'1','一区'));
+    await f.sessions.release(first.ctx);
+    const role=f.accounts.find(card.id);
+    f.sessions.prepare({},'tab-8-3',role,role,undefined,OFFICIAL);
+    let saved=f.vault.read();
+    if(expired) saved.accounts[0].sessionTicket={expiresAt:1,cookies:[]};
+    for(let i=0;i<2;i++){
+      const restart=fixture(saved,[partition]);
+      await restart.sessions.drain();
+      assert.deepEqual(restart.erased,[]);
+      const held=restart.accounts.find(card.id);
+      assert.equal(held.heldPartition,partition);
+      assert.equal(held.sessionTicket,undefined);
+      assert.equal(restart.accounts.pick(card.id).loginNeedsReview,true);
+      assert.equal(restart.accounts.pick(card.id).deviceRemembered,false);
+      assert.deepEqual(restart.sessions.prepare({},'tab-9-1',held,held,undefined,OFFICIAL),{chooseLogin:true});
+      saved=restart.vault.read();
+      if(i===1){
+        restart.sessions.forget(held,false);
+        await restart.sessions.drain();
+        assert.deepEqual(restart.erased,[partition]);
+      }
+    }
+  }
+});
+
+test('1.4.1 身份字段缺失时可验证原区服浏览器，未复制旧记录且官方确认后可重启',async t=>{
+  const {saved,disk,demo}=localUpgradeFixture();
+  demo.cookies.shift();
+  const upgrade=upgradeFixture(t,saved,disk);
+  const accounts=upgrade.open(), owner={}, tab='tab-22-1';
+  const original=upgrade.vault.read().qqLogins;
+  const browser={cookies:{
+    get:async ({name})=>name==='uin'?[{name,value:qq}]:[],
+    set:()=>assert.fail('不能写入身份不明的旧记录')
+  }};
+  const sessions=new OfficialSessions(accounts,()=>browser,()=>{},()=>{});
+  const plan=choose({accounts,sessions},'a',owner,tab).prepare('verify-legacy');
+  assert.equal(plan.partition,disk[0]);
+  assert.equal(await sessions.restoreTicket(owner,tab),false);
+  assert.ok(sessions.authorize(owner,plan.partition,plan.url));
+  const ctx=sessions.attach(owner,browser);
+  assert.equal(accounts.pick('a').deviceRemembered,false);
+  assert.ok(sessions.confirm(ctx,qq,'1','一区'));
+  await sessions.release(ctx);
+  const restart=upgrade.open();
+  assert.equal(restart.pick('a').deviceRemembered,true);
+  assert.equal(restart.find('a').browserPartition,disk[0]);
+  assert.deepEqual(upgrade.vault.read().qqLogins,original);
 });

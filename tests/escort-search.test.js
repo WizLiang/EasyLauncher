@@ -74,12 +74,12 @@ function fixture(labels = first) {
   return env;
 }
 
-test('劫掠查找 · 入口中两个组件各一份，列表操作独立校验且没有攻击路径', () => {
+test('劫掠查找 · 入口中两个组件各一份，测试版仍禁止通用输入和委托操作', () => {
   const source = fs.readFileSync(require.resolve('../scripts/activity/EasyEscortBrowse.hx'));
   const adapter = require('../app/src/main/escortbrowse-adapter.json');
   assert.equal(adapter.source,createHash('sha256').update(source).digest('hex'));
   const abc = Buffer.from(adapter.abc,'base64');
-  assert.doesNotMatch(abc.toString(),/sendCommand|sendRequest|sendInputEvent|传送攻击|接受委托|取消委托|元宝/);
+  assert.doesNotMatch(abc.toString(),/sendCommand|sendRequest|sendInputEvent|接受委托|取消委托|元宝|paidOnce|confirmCost|情报书/);
   assert.match(abc.toString(),/刷新列表/);
   const {tag,injectBridge} = require('../app/src/main/visibility-swf');
   const body = Buffer.concat([Buffer.alloc(5),tag(69,Buffer.from([8,0,0,0])),
@@ -505,7 +505,7 @@ test('劫掠查找 · 页面、角色、标签、适配版本或上下文变化�
 });
 
 test('劫掠查找 · 不能通过 IPC 指定翻页或按钮，重复请求和读到一半按停止均不再发动作',async()=>{
-  for(const action of ['down','up','refresh','attack','startNow','step','manual']) {
+  for(const action of ['down','up','refresh','attack','paidOnce1','transfer0','startNow','step','manual']) {
     const e=fixture();
     assert.equal((await e.run(action)).state,'stopped');
     assert.equal(e.calls.length,0);
@@ -747,5 +747,58 @@ test('劫掠查找 · 六人刷新成四人，回顶后等原生滚动条同步�
     e.data=screen(four,1);
     assert.equal((await e.repeat()).state,'found');
     assert.deepEqual(e.moves(),['down','refresh','up','down']);
+  }
+});
+
+test('劫掠查找 · 翻页后连续出现第四个角色标签时，停止并提示未对应到行', async () => {
+  const labels=[...first, '秋日', '小舟', '目标'];
+  const e=fixture(labels);
+  assert.equal((await e.stable(options)).reason,'down');
+  e.data=screen(labels,3);
+  e.data.tags.push({...e.data.tags.find(t=>t.kind==='role'),value:'11区-额外角色'});
+  const r=await e.repeat();
+  assert.equal(r.state,'stopped');
+  assert.equal(r.reason,'incomplete');
+  assert.deepEqual(e.moves(),['down']);
+});
+
+test('劫掠测试 · 仅本次完整区服名称、明确免费和奖励可读时发一次，未确认不重试', async () => {
+  const prefs={...options,list:'11区-目标',exact:true,transferOnce:true};
+  for (const [changes,fee,reward,output,want] of [
+    [{},'free','coupon','sent','sent'],[{},'free','coupon','','uncertain'],
+    [{},'free','coupon','manual','manual'],
+    [{transferOnce:false},'free','coupon','sent',undefined],
+    [{exact:false},'free','coupon','sent',undefined],
+    [{list:'目标'},'free','coupon','sent','manual'],
+    [{},'cost','coupon','sent',undefined],[{},'','coupon','sent',undefined],
+    [{},'free','','sent','manual']
+  ]) {
+    const e=fixture(['甲',{role:'目标',fee,reward},'乙']);
+    e.output=output;
+    const r=await e.stable({...prefs,...changes});
+    assert.equal(r.state,'found');
+    assert.equal(r.transfer,want);
+    await e.step();
+    const requested=['sent','uncertain'].includes(want) || output === 'manual';
+    assert.deepEqual(e.moves(),requested ? ['transfer1'] : []);
+  }
+  const changed=fixture([{role:'目标',fee:'free'},'甲','乙']);
+  await changed.start(prefs);
+  changed.data=screen(first);
+  await changed.step();
+  assert.deepEqual(changed.moves(),[]);
+});
+
+test('劫掠 · 收费或免费标记冲突时命中仅通知，即使请求夹带付费选项也不点击',async()=>{
+  for(const conflict of [false,true]){
+    const e=fixture(['甲',{role:'目标',fee:'cost'},'乙']);
+    if(conflict)e.data.tags.push({...e.data.tags.find(t=>t.kind==='cost'),kind:'free'});
+    const r=await e.stable({...options,list:'11区-目标',exact:true,transferOnce:true,allowCost:true});
+    assert.equal(r.state,'found');
+    assert.equal(r.row,2);
+    assert.equal(r.transfer,undefined);
+    assert.equal(r.result.rows[1].free,false);
+    await e.step();
+    assert.deepEqual(e.moves(),[]);
   }
 });

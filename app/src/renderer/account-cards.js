@@ -41,7 +41,7 @@
         active._identity && active._identity.qq === a.qq && active._identity.zoneId === a.zoneId && zone));
       const retry = tab?._loadError && !options.selected;
       const resume = current && a.loginNeedsReview && tab?._pendingConfirmation && !tab._authenticated;
-      const label = retry ? '重试登录' : canReenter ? '重进' : resume ? '继续登录' : current ? '当前角色' : tab ? '切换' : a.canVerifyLegacy ? '验证并进入' : '进入';
+      const label = retry ? '重试登录' : canReenter ? '重进' : resume ? '继续登录' : current ? '当前角色' : tab ? '切换' : a.chooseFreshLogin ? '选择登录' : a.canVerifyLegacy ? '验证并进入' : '进入';
       const action = retry ? 'data-retry-login="' + key + '"' : canReenter ? 'data-reenter="' + key + '" title="在新标签进入原区服，登录过期时仍需验证"' :
         current && !resume ? 'disabled' : 'data-open-id="' + key + '" data-open-zone="' + zone + '"';
       const power = zone && window.EasyWeeklyPower.label(a.weeklyPower);

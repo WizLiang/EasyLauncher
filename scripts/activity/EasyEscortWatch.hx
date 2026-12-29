@@ -406,13 +406,18 @@ import flash.utils.RegExp;
 
  // Per-player fee flags only. The default cost in a task config does not
  // describe a player's remaining free attempt. No fee field means unknown.
- static function boundFee(entry:Dynamic):String {
+ public static function boundFee(entry:Dynamic):String {
   var free:Dynamic=prop(entry,"isFreeRob");
   var charge:Dynamic=prop(entry,"needRobCost");
   var hasFree=(untyped __typeof__(free))=="boolean";
   var hasCharge=(untyped __typeof__(charge))=="boolean";
   if(hasFree && hasCharge && free==charge)return "";
-  if(hasFree && free==true)return "free";
+  if(hasFree && free==true){
+   // A present but malformed flag (including numeric 0) cannot prove
+   // that the fee is waived. Never rely on ActionScript loose equality.
+   if(!hasCharge && (untyped __in__("needRobCost",entry)))return "";
+   return "free";
+  }
   if(hasCharge && charge==true)return "cost";
   return "";
  }

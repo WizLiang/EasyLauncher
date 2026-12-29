@@ -786,6 +786,7 @@ import flash.system.ApplicationDomain;
   var reward:Dynamic=null;
   if(!app.selfInfo.isBattling){
    var boxes=lookup(game+"ui.box.BoxManager").showingList;
+   if(boxes==null)return "unknown";
    var otherBox=false;
    var k=0;
    while(untyped __has_next__(boxes,k)){
@@ -805,15 +806,27 @@ import flash.system.ApplicationDomain;
    }
    else{
     var info=childOf(layerOf("MAIN_UI"),scene+"GuildBeastSceneBeastInfo");
-    if(info==null || info.numChildren==0 || info.getBeastId()<=0)return "missing";
+    if(info==null || info.numChildren==0 || !(untyped __in__("getBeastId",info)) || info.getBeastId()<=0)return "missing";
     var ui=info.getChildAt(0);
-    var count:String=untyped ui.timeUI.remainderAttackNumTxt.text.split(" ").join("");
+    if(ui==null || !(untyped __in__("timeUI",ui)) || ui.timeUI==null)return "missing";
+    var timer:Dynamic=ui.timeUI;
+    if(!(untyped __in__("remainderAttackNumTxt",timer)) || timer.remainderAttackNumTxt==null)return "no-count";
+    var count:String=untyped timer.remainderAttackNumTxt.text.split(" ").join("");
     if(count=="0/2")return "map0";
     if(count!="1/2" && count!="2/2")return "no-count";
-    var clock:String=ui.timeUI.remainTimeTf.text;
-    if(clock.indexOf(":")<0 || untyped clock.split(":").join("").split("0").join("")=="")return "no-timer";
     view="map"+count.charAt(0);
-    button=ui.bossUI.head;
+    var clock:String=(untyped __in__("remainTimeTf",timer)) && timer.remainTimeTf!=null ? timer.remainTimeTf.text : null;
+    if(clock==null || clock.indexOf(":")<0 || untyped clock.split(":").join("").split("0").join("")=="")
+     return view=="map2" ? "no-timer:map2" : "no-timer";
+    // A readable quota does not imply that this skin exposes a clickable
+    // head. Keep this observation separate from permission to attack.
+    try {
+     button=ui.bossUI.head;
+     if(request=="inspect:"+id && !available(button))return "hud:"+view+":";
+    }catch(_:Dynamic){
+     if(request=="inspect:"+id)return "hud:"+view+":";
+     return "unknown";
+    }
    }
   }else{
    var fight=childOf(layerOf("FIGHT_UI"),game+"battle.view::BattleView");

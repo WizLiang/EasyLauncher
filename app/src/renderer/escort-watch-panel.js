@@ -25,7 +25,7 @@ window.EasyEscortWatch = (() => {
     return true;
   }
 
-  function open({ owner, activeGuestId, invoke, restoreFocus, setFocus }) {
+  function open({ owner, activeGuestId, invoke, restoreFocus, setFocus, notify }) {
     if (current) { current.expand(); return; }
     const id = activeGuestId();
     const host = document.createElement('div');
@@ -33,7 +33,7 @@ window.EasyEscortWatch = (() => {
     host.innerHTML = `
       <section class="daily-page" role="dialog" aria-modal="true" aria-labelledby="escortWatchTitle">
         <header class="daily-header">
-          <div><h2 id="escortWatchTitle">劫掠查找</h2><span class="ew-badge">命中只提醒</span></div>
+          <div><h2 id="escortWatchTitle">劫掠查找</h2><span class="ew-badge">默认只提醒</span></div>
           <button type="button" class="daily-close" aria-label="关闭并清空名单">×</button>
         </header>
         <div class="ew-body">
@@ -47,6 +47,7 @@ window.EasyEscortWatch = (() => {
               <label><input type="radio" name="ewMatch" class="ew-exact">完整匹配</label>
             </div>
             <label><input type="checkbox" class="ew-coupons">只匹配明确标有点券的行</label>
+            <label><input type="checkbox" class="ew-transfer" disabled>仅本次免费传送攻击（需完整匹配，如「12区-木叶」）</label>
             <div class="ew-prefix-options" hidden>
               <label><input type="checkbox" class="ew-ignore">忽略前缀装饰符号</label>
               <span>勾选后填「风、火、雷」，也能找到「【风】甲」「☆火☆乙」「雷丙」。</span>
@@ -67,7 +68,7 @@ window.EasyEscortWatch = (() => {
             <button type="button" class="ew-read">读取当前屏</button>
           </div>
         </div>
-        <footer class="daily-footer">持续查找会翻页和刷新。不会接委托或攻击。关闭面板或切换角色会清空名单。</footer>
+        <footer class="daily-footer">持续查找会翻页和刷新。免费传送可能开战并消耗押镖共用次数。收费或费用不明时只提醒。</footer>
       </section>
       <div class="ew-mini" hidden>
         <button type="button" class="ew-expand">劫掠 · 重读本屏</button>
@@ -98,13 +99,17 @@ window.EasyEscortWatch = (() => {
     };
     const progress = {covered:'列表暂被遮挡，正在重新核对…', settling:'正在核对名单…', up:'正在返回首屏…', down:'正在翻页…', turning:'正在核对翻页位置…',
       probe:'正在确认列表是否到底…', refresh:'已请求刷新，1 秒后重读…', oldList:'正在等待新列表…', cooldown:'正在等待刷新按钮恢复…'};
+    const transfer = get('.ew-transfer');
     const options = () => ({list:list.value, exact:exact.checked, couponsOnly:coupons.checked,
       prefix:prefix.checked, ignoreDecorations:prefix.checked && ignore.checked});
     function updateActions() {
       const reading = read.hasAttribute('aria-disabled');
+      const terms = list.value.split(/[\n,，、]/u).map(s => s.trim()).filter(Boolean);
+      transfer.disabled = !!running || !exact.checked || !terms.length ||
+        !terms.every(term => /^[0-9]{1,6}区-.+$/u.test(term));
       read.disabled = !!running;
       fold.disabled = reading || !!running;
-      search.disabled = !running && (reading || !list.value.split(/[\n,，、]/u).some(t => t.trim()));
+      search.disabled = !running && (reading || !terms.length);
       search.textContent = running ? '停止查找' : '持续查找';
       search.classList.toggle('ew-stop', !!running);
       host.classList.toggle('ew-running', !!running);
@@ -132,7 +137,9 @@ window.EasyEscortWatch = (() => {
       if (running !== job) return;
       if (id !== activeGuestId()) { close(); return; }
       const request = {action:start ? 'start' : 'step', id:job.id};
-      if (start) request.options = options();
+      if (start) {
+        request.options = {...options(), transferOnce:job.transferOnce};
+      }
       let reply;
       try { reply = await invoke('escort-search', id, request); }
       catch {
@@ -151,8 +158,14 @@ window.EasyEscortWatch = (() => {
       }
       stop(true);
       if (reply.state === 'found') {
-        const match = reply.result.rows[reply.row-1].match;
-        status('已找到名单第 ' + match + ' 项，在本屏第 ' + reply.row + ' 行。已停止，请自行核对。', true);
+        const row = reply.result.rows[reply.row-1];
+        const match = row.match;
+        const message = {sent:'已发出一次传送攻击，请核对游戏。', uncertain:'未确认传送结果，已停止，请勿重复点击。',
+          manual:'未满足免费传送条件，仅提醒。'}[reply.transfer] ||
+          (row.cost ? '该行需要消耗，未传送。' : !row.free ? '消耗未知，未传送。' : '已停止，请自行核对。');
+        const summary = '劫掠命中名单第 ' + match + ' 项，本屏第 ' + reply.row + ' 行。' + message;
+        status(summary, true);
+        notify?.(id, summary);
         rows.querySelector('.ew-first')?.scrollIntoView({block:'nearest'});
         fold.focus();
       } else {
@@ -163,7 +176,8 @@ window.EasyEscortWatch = (() => {
     search.addEventListener('click', () => {
       if (running) { stop(); return; }
       if (search.disabled || !id || dialog.hidden) return;
-      running = {id:++sequence, round:1};
+      running = {id:++sequence, round:1, transferOnce:!transfer.disabled && transfer.checked};
+      transfer.checked = false;
       revision++;
       updateActions();
       clear('正在读取本屏…');
@@ -278,6 +292,7 @@ window.EasyEscortWatch = (() => {
       clear('');
       dialog.hidden = true;
       mini.hidden = false;
+      transfer.checked = false;
       host.classList.add('ew-collapsed');
       get('.ew-expand').focus();
     });
@@ -287,6 +302,7 @@ window.EasyEscortWatch = (() => {
       status('');
       updateActions();
       revision++;
+      transfer.checked = false;
       get('.ew-prefix-options').hidden = !prefix.checked;
       if (!prefix.checked) ignore.checked = false;
       clear('名单或筛选已更改，请重新读取。');
