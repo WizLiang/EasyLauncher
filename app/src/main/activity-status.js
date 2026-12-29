@@ -37,8 +37,8 @@ function monitor(b,state,now){
   if(state.windows[key]?.finished||key==='autoEscort'&&state.escort.finished)code='completed';
   if(key==='beast'&&state.captureFinished||/次数已用完/.test(reason))code='exhausted';
   else if(state.windows[key]?.stopped||/手动停止/.test(reason))code='stopped';
-  else if(/待确认|待核对/.test(reason))code='uncertain';
-  else if(/异常|失败/.test(reason))code='skipped';
+  else if(/待确认|待核对|仍在途/.test(reason))code='uncertain';
+  else if(/异常|失败|本轮跳过押镖/.test(reason))code='skipped';
   if(key==='fox')code=b.foxRecord?.(now)||(start<=now?'ready':'waiting');
   if(mode==='off')code='off';
   if(p?.owner?.key===key)code=p.owner.manualStop?'stopped':'running';

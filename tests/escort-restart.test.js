@@ -177,3 +177,37 @@ test('re-enabling a confirmed stop between windows waits until the next opening'
  await run();
  assert.deepEqual(log,['query','scene','dispatch coins']);
 });
+
+for(const answer of ['free:2','coins:1','empty','ongoing','unknown','pending','coins:0','busy']){
+ test('manual reconciliation without new dispatch: '+answer,async t=>{
+  const {b,c,ui,log,saved,run}=setup(t,{stops:{}});
+  b.priority.sleep=async()=>{};
+  ui.checkEscort=async()=>{log.push('check');return answer;};
+  const safe=['free:2','coins:1','empty'].includes(answer);
+  assert.equal(await b.priority.runPass(()=>true),safe);
+  assert.deepEqual(log,safe?['check','check','scene']:['check']);
+  await run();
+  assert.equal(saved().a.escortDay,day);
+  assert.equal(log.some(x=>x.startsWith('dispatch')),false);
+  assert.equal(b.exhaustedDay===day,answer==='empty');
+  if(answer==='ongoing')assert.match(c.dailyQueue.passStopReason,/仍在途/);
+ });
+}
+for(const change of ['quota','role','scene','stop','active','interrupted']){
+ test('manual reconciliation fails closed on '+change,async t=>{
+  const {b,c,ui,store,saved,log}=setup(t,{stops:{}});
+  let valid=true,calls=0;
+  b.priority.sleep=async()=>{};
+  ui.checkEscort=async()=>{
+   if(change==='role')c.dailyQueue.profile={...c.dailyQueue.profile};
+   if(change==='stop')valid=false;
+   if(change==='active')c.escort.active=true;
+   if(change==='interrupted')store.interrupted=new Map([['a',{day,type:'escort'}]]);
+   return ++calls===2&&change==='quota'?'free:1':'free:2';
+  };
+  if(change==='scene')ui.read=async()=>'unknown';
+  assert.equal(await b.priority.runPass(()=>valid),false);
+  assert.equal(saved().a.escortDay,day);
+  assert.deepEqual(log,[]);
+ });
+}

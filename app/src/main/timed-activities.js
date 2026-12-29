@@ -121,13 +121,50 @@ class Activities{
       this.listeners(controller,binding,{...binding.value,[key]:true});
      else this.listeners(controller,binding,binding.value);
     };
-    binding.priority.runPass=async valid=>{
+    binding.priority.runPass=async (valid,skip)=>{
      const current=()=>this.bindings.get(controller)===binding;
      try{
-      return await pass.runPass(controller,binding,()=>valid()&&current());
+      return await pass.runPass(controller,binding,()=>valid()&&current(),skip);
      }finally{
       if(current())this.listeners(controller,binding,binding.value);
      }
+    };
+    // A delayed reward may arrive after the original pass stopped. The next
+    // manual pass may reconcile it, but must never release the dispatch record.
+    binding.recheckEscort=async valid=>{
+     const q=controller.dailyQueue,profile=q.profile,day=q.day(),slot=escortWindow(Date.now());
+     const record=this.roles[key],pass=binding.priority.pass;
+     const idle=()=>{
+      const interrupted=profile?.store.interrupted?.get(key);
+      return valid()&&live()&&pass&&binding.priority.pass===pass&&this.bindings.get(controller)===binding&&
+       profile?.key===key&&q.profile===profile&&day===q.day()&&this.roles[key]===record&&record?.escortDay===day&&
+       slot.active&&escortWindow(Date.now()).start===slot.start&&Date.now()<slot.end&&Date.now()>=slot.start&&
+       !profile.store.historyUnavailable&&!(interrupted?.type==='escort'&&interrupted.day===day)&&
+       ![...this.bindings].some(([c,b])=>b.key===key&&(b.priority?.owner||b.priority?.pending.size||
+        (b!==binding&&b.priority?.pass)||c.escort?.active||c.escort?.stopCount));
+     };
+     if(!idle()||!ui.checkEscort)return false;
+     const first=await ui.checkEscort(idle);
+     if(!idle())return false;
+     const clear=/^(empty|(?:free|coins):[1-3])$/;
+     let result=first;
+     if(clear.test(first)){
+      await binding.priority.sleep();
+      if(!idle())return false;
+      result=await ui.checkEscort(idle);
+      if(!idle())return false;
+      if(first===result){
+       if(result==='empty')binding.exhaustedDay=day;
+       binding.escortDay=day;
+       binding.escortStatus='已核对，无在途任务，本轮跳过押镖';
+       q.add('押镖：'+binding.escortStatus,'skipped');
+       return true;
+      }
+     }
+     binding.escortStatus=result==='ongoing'?'押镖仍在途或待领奖，请处理后再点「开始运行」':
+      '押镖结果待核对，请等结算后再点「开始运行」';
+     q.passStopReason=binding.escortStatus;
+     return false;
     };
     binding.retryStoppedEscort=async valid=>{
      const slot=escortWindow(Date.now());

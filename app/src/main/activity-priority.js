@@ -122,11 +122,19 @@ class ActivityPriority {
  }
  async untilVillage(alive){
   // Never close a battle panel or infer a personal settlement from another field.
-  while(alive()){
+  for(let n=0;n<1800&&alive();n++){
    if(this.live()&&await this.ui.read()==='village')return alive()&&this.live();
    await this.sleep();
   }
+  if(alive())this.returnTimeout();
   return false;
+ }
+ returnTimeout(){
+  const o=this.owner;
+  if(!o)return;
+  this.needsVillage=true;
+  o.stopReason=o.title+'等待回村超时，请结束活动并返回木叶后重新核对';
+  this.q.add(o.stopReason,'stopped');
  }
  observeEntry(label,key,slot){
   // An existing map is not an offer to enter. Reserve the boundary synchronously,
@@ -182,6 +190,7 @@ class ActivityPriority {
   const title=titles[key]||label;
   const owner=this.owner={label,key,slot,title,waiting:!!q.active,outcome:entered?'entered':undefined,
    id:label==='退出托管'?null:randomBytes(12).toString('hex')};
+  this.recovery=null;
   if(key)this.lastTriggered={key,at:Date.now()};
   if(pass)pass.admitted=true;
   const epoch=q.epoch,profile=q.profile;
