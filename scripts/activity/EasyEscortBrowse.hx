@@ -337,10 +337,15 @@ import flash.utils.Timer;
    if(source!=null && (untyped __is__(source,DisplayObject)) &&
       nameOf(source)!="com.tencent.morefun.naruto.plugin.ui.components.scrollers::ScrollBar" &&
       !(new RegExp("^naruto[.]component[.]controls::ScrollBar_[1-3]$")).test(nameOf(source)))return null;
+   // In the native skin position may be a pixel offset. After returning
+   // to the top, zero also happens to be the first slot. Never switch to
+   // writing row indices merely because those values coincide.
+   var nativeBar=source!=null && nameOf(source)=="com.tencent.morefun.naruto.plugin.ui.components.scrollers::ScrollBar" &&
+    !(untyped __is__(source,DisplayObject)) && (untyped __in__("bar",source)) && source.bar!=null;
    var pos:Dynamic=null;
    if(untyped __in__("position",list)){
     pos=untyped list.position;
-    if((untyped __typeof__(pos))=="number" && pos==first)
+    if(!nativeBar && (untyped __typeof__(pos))=="number" && pos==first)
      return {target:list,mode:"index",first:first};
    }
    if(source==null || nameOf(source)!="com.tencent.morefun.naruto.plugin.ui.components.scrollers::ScrollBar")return null;
@@ -352,7 +357,7 @@ import flash.utils.Timer;
       !(Math.abs(value-first*100/(total-3))<0.51))return null;
    // Only use one-based positions when the independent native bar and
    // all three provider slots agree on the same viewport.
-   if((untyped __typeof__(pos))=="number" && pos==first+1)
+   if(!nativeBar && (untyped __typeof__(pos))=="number" && pos==first+1)
     return {target:list,mode:"index",first:first,offset:1};
    return {target:source,mode:"percent",first:first};
   }catch(_:Dynamic){return null;}
@@ -482,6 +487,8 @@ import flash.utils.Timer;
      // The native getter can quantize to whole percentages. Use the
      // same tolerance as pageTarget and require a unique destination.
      var pct=dest*100/max;
+     var whole=Math.round(pct);
+     if(Math.round(whole*max/100)==dest)pct=whole;
      bar.value=pct;
      // A non-display scrollbar can require a change notification after
      // setting its value. Only notify the exact source before rows move.

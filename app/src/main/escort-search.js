@@ -216,7 +216,8 @@ class EscortSearch {
         }
         job.awaiting = null;
       } else if (job.awaiting && plan.state === 'stopped') {
-        controller.log?.('劫掠查找 回读=' + job.awaiting + ' 状态=unconfirmed');
+        const detail = job.method ? ' 发出=' + job.method + ' 当前=' + (f.mode || 'blocked') : '';
+        controller.log?.('劫掠查找 回读=' + job.awaiting + ' 状态=unconfirmed' + detail);
       }
       const reply = {state:plan.state, reason:plan.reason, round:job.round, result:snapshot};
       if (!settled) {
@@ -237,6 +238,7 @@ class EscortSearch {
           controller.log?.('劫掠查找 回读=' + plan.action + ' 状态=rejected');
           return finish(stop('unconfirmed'));
         }
+        job.method = f.flags === nativeBar ? f.mode : null;
         job.awaiting = plan.action;
         job.previous = null;
         job.turn = plan.action === 'refresh' ? null : f.stamps;

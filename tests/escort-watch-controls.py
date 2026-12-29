@@ -51,6 +51,7 @@ pager = pager.replace('(untyped __typeof__(t.slot))!="number"', '!Std.isOfType(t
 pager = pager.replace('(untyped __typeof__(pos))=="number"', 'Std.isOfType(pos,Float)')
 for key in ('value', 'lines'):
     pager = pager.replace(f'(untyped __typeof__({key}))!="number"', f'!Std.isOfType({key},Float)')
+pager = pager.replace('untyped __in__("bar",source)', 'Reflect.hasField(source,"bar")')
 pager = pager.replace('untyped __in__("enabled",source)', 'Reflect.hasField(source,"enabled")')
 
 source = '''
@@ -172,6 +173,11 @@ class Harness {
   owner.origin="layout";data.tags[1].slot=5;expect(null);
   data.tags[1].slot=1;list.scroller=new Item("foreign","",0);expect(null);
   list.scroller={kind:"com.tencent.morefun.naruto.plugin.ui.components.scrollers::ScrollBar",value:0,lineCount:3};
+  list.scroller.bar={};
+  list.position=0;expect("percent");
+  list.position=1;expect("percent");
+  list.scroller.value=25;list.position=0;expect(null);
+  list.scroller.value=0;list.scroller.bar=null;
   list.position=1;expect("index");
   if(pageTarget(list,owner,data,6).offset!=1)throw "lost one-based offset";
   list.scroller.value=50;expect(null);
