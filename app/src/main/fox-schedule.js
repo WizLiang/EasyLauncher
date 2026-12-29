@@ -105,7 +105,7 @@ function watchFox(c,b,current,clock={now:Date.now,setTimeout,clearTimeout}){
 }
 async function awaitVillage(p,valid,leave){
  let sent=false,checks=0;
- while(valid()){
+ for(let n=0;n<1800&&valid();n++){
   const scene=await p.ui.read();
   if(!valid())return false;
   if(scene==='village')return true;
@@ -120,6 +120,7 @@ async function awaitVillage(p,valid,leave){
   }
   await p.sleep();
  }
+ if(valid())p.returnTimeout?.();
  return false;
 }
 module.exports={phase,eligible,checkFox,watchFox,awaitVillage,dailyDay};

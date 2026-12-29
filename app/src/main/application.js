@@ -837,6 +837,7 @@ function start({ app, paths, settings, resource }) {
             if(await priority.ui.read()==='village')return true;
             await priority.sleep();
           }
+          if(alive()&&current())priority.returnTimeout();
           return false;
         },{key:fox?'fox':scheduled||capture&&priority.pass?'beast':undefined,confirm:capture?confirmCapture:undefined});
       }
@@ -1257,6 +1258,26 @@ function start({ app, paths, settings, resource }) {
         if(guest.isDestroyed() || queue.profile!==profile || profile.store.interrupted?.get(profile.key)?.day===queue.day() || queue.revision!==revision || !settings.get('dailyTasks') || !controller.hasAuthenticatedPlayer())
           throw Error('角色或队列已变化，请重试');
         requireMeowIdle(controller);
+      }
+      if(queue.priority?.needsVillage){
+        const p=queue.priority,profile=queue.profile;
+        if(!p.live()||await p.ui.read()!=='village'||p!==queue.priority||queue.profile!==profile||
+           !p.live()||p.owner||!settings.get('dailyTasks'))throw Error('上次活动回村未确认，请返回木叶再运行');
+        p.needsVillage=false;
+      }
+      if(action==='start'&&payload?.skipActivity){
+        const p=queue.priority,skip=p?.recovery,epoch=queue.epoch;
+        const valid=()=>skip&&skip.id===payload.skipActivity&&queue.priority===p&&p.recovery===skip&&
+          !payload.retry&&skip.profile===queue.profile&&skip.day===queue.day()&&queue.epoch===epoch&&
+          !guest.isDestroyed()&&!queue.active&&!queue.stopping&&!p.owner&&!p.pending.size&&
+          p.live()&&p.foreground()&&settings.get('dailyTasks')&&controller.hasAuthenticatedPlayer();
+        if(!valid())throw Error('活动状态已变化，请重新核对');
+        const result=await dialog.showMessageBox(win,{type:'warning',buttons:['取消','已核对，本轮跳过'],defaultId:0,cancelId:0,
+          message:'本轮跳过'+skip.label+'并继续运行？',
+          detail:'请确认已结算、未在匹配或等待自动进场，并返回木叶村。只跳过本轮检查，不清除进场记录，不关闭定时监听。'});
+        if(result.response!==1)return queue.state();
+        if(!valid())throw Error('活动状态已变化，请重新核对');
+        return queue.start(payload.expectedId,payload.expectedRevision,false,skip);
       }
       if(queue.priority&&!queue.active&&!queue.stopping){
         queue.checkSelection(payload?.expectedId,payload?.expectedRevision);

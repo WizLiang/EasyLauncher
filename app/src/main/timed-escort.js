@@ -78,7 +78,9 @@ async function runEscort(c,b,valid,now=Date.now){
   b.escortStatus='记录待核对，暂停自动押镖';return;
  }
  if(b.escortReserved(day)){
-  b.escortStatus='本日已启动，结果待确认，请核对押镖任务';return;
+  if(!/本轮跳过押镖|再点「开始运行」/.test(b.escortStatus))
+   b.escortStatus='押镖结果待核对，结算后点「开始运行」重新核对';
+  return;
  }
  const report=message=>{
   if(b.lastCheck!==message){

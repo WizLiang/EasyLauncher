@@ -45,7 +45,7 @@ window.EasyDailyPanel=(()=>{
      <div class="daily-run-controls"><p class="daily-run-status" role="status">正在读取队列…</p><div class="daily-run-buttons"><button type="button" class="daily-run" disabled>▷ 开始运行</button><button type="button" class="daily-stop" disabled>停止</button></div></div>
      <div class="daily-report" style="padding:10px 16px;font-size:13px;line-height:1.7;border-bottom:1px solid var(--border)">
       <div title="封印忍者按当前角色的今日进度统计，其他任务按相同选项统计。按奖励次数的组队副本不计入今日进度。"></div>
-      <div></div><div class="daily-incomplete" role="status" hidden></div><button type="button" class="daily-retry" hidden>仅重试失败任务</button>
+      <div></div><div class="daily-incomplete" role="status" hidden></div><button type="button" class="daily-skip-activity" hidden>本轮跳过</button><button type="button" class="daily-retry" hidden>仅重试失败任务</button>
      </div>
      <div class="timed-overview"></div>
      <div class="daily-feed-heading"><h3>运行动态</h3><button type="button" class="daily-clear">清空</button></div>
@@ -92,7 +92,11 @@ window.EasyDailyPanel=(()=>{
    const timed=state?.timed;
    if(activitiesOnly)query('.daily-run-controls').hidden=!timed;
    const running=state?.active||state?.queued;
-   query('.daily-run').textContent=running?'正在运行':'▷ 开始运行';
+   const recovery=state?.recovery;
+   const skip=query('.daily-skip-activity');
+   skip.hidden=!recovery||!canEdit||!!timed||running||!state.hasTimed;
+   if(recovery)skip.textContent='本轮跳过'+recovery.label;
+   query('.daily-run').textContent=running?'正在运行':recovery?'重新核对并运行':'▷ 开始运行';
    query('.daily-stop').textContent='停止';
    query('.daily-run').disabled=!canEdit || !guestId || !!timed?.stopping || (!state?.hasTimed&&!items.some(item=>item.enabled));
    query('.daily-stop').disabled=pending || !!state?.stopping || (!running&&(!timed||timed.stopping));
@@ -447,6 +451,9 @@ window.EasyDailyPanel=(()=>{
   query('.daily-config-create').onclick=()=>configure('create');
   query('.daily-config-rename').onclick=()=>editConfiguration('rename',more);
   query('.daily-config-delete').onclick=()=>editConfiguration('delete',more);
+  query('.daily-skip-activity').onclick=()=>{
+   if(!locked()&&state?.recovery)command('start',{skipActivity:state.recovery.id,expectedId:state.configurationId,expectedRevision:state.planRevision});
+  };
   query('.daily-retry').onclick=()=>{
    if(!locked() && state?.report?.retryable)
     command('start',{retry:true,expectedId:state.configurationId,expectedRevision:state.planRevision});

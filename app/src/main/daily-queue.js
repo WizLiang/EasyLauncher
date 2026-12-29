@@ -65,7 +65,9 @@ class DailyQueue {
   return counts;
  }
  controlState(){
-  return {hasTimed:!!this.priority?.hasTimed?.(),timed:this.priority?.status?.()||null,epoch:this.epoch,paused:!!this.paused,
+  const hint=this.priority?.recovery;
+  const recovery=hint&&hint.profile===this.profile&&hint.day===this.day()?{id:hint.id,label:hint.label}:undefined;
+  return {recovery,hasTimed:!!this.priority?.hasTimed?.(),timed:this.priority?.status?.()||null,epoch:this.epoch,paused:!!this.paused,
    queued:!!this.priority?.owner?.queued,active:this.active,stopping:this.stopping};
  }
  state(){
@@ -167,11 +169,12 @@ class DailyQueue {
   return this.state();
  }
  clearActivity(){this.activity=[];this.revision++;return this.state();}
- start(expectedId,expectedRevision,retry=false){
+ start(expectedId,expectedRevision,retry=false,skip){
   const owner=this.priority?.owner;
   if(this.active || this.stopping)throw Error('队列正在运行或停止');
   this.checkSelection(expectedId,expectedRevision);
   const checkTimed=!retry&&this.priority?.hasTimed?.();
+  if(skip&&(!checkTimed||owner||this.priority.recovery!==skip))throw Error('活动状态已变化，请重新核对');
   if(!checkTimed&&!this.items.some(item=>item.enabled))throw Error('请先添加并勾选至少一个任务');
   if(owner){
    if(!owner.id||owner.restoring||owner.manualStop||owner.cancelled)throw Error('活动正在收尾，请稍后再试');
@@ -197,10 +200,11 @@ class DailyQueue {
     const valid=()=>this.active&&epoch===this.epoch&&this.priority===p;
     if(!valid())return;
     let safe=false;
-    try{safe=await p.runPass(valid);}catch{safe=false;}
+    this.passStopReason='';
+    try{safe=await p.runPass(valid,skip);}catch{safe=false;}
     if(!this.active||epoch!==this.epoch)return;
     this.paused=false;
-    if(!safe||!valid())return this.stop('活动场景或角色未确认，请核对后继续日常');
+    if(!safe||!valid())return this.stop(this.passStopReason||'活动场景或角色未确认，请核对后继续日常');
     if(!this.runItems.length){
      this.active=false;
      this.summary='本轮限时活动检查结束';
