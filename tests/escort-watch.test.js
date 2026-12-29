@@ -109,6 +109,16 @@ test('劫掠只读 · 特殊前缀按文字比较，保留汉字、内嵌符号�
   assert.equal(snapshot(a,{...options('乄'),prefix:true,ignoreDecorations:true}).preferred,0);
 });
 
+test('劫掠只读 · 忽略前缀装饰时包围符不能让同名目标绕过重名核对', () => {
+  const panel = [quota,...row(1,'8区-目标'),...row(2,'9区-【目标】'),...row(3,'10区-目标☆甲')];
+  const find = (list, ignoreDecorations = true) => snapshot(panel,{ ...options(list),prefix:true,ignoreDecorations });
+  assert.equal(find('目标').preferred,null);
+  assert.deepEqual(find('目标').rows.map(r => r.ambiguous),[true,true,false]);
+  assert.equal(find('9区-目标').preferred,1);
+  assert.equal(find('目标',false).preferred,0);
+  assert.equal(find('目标☆甲').preferred,2);
+});
+
 test('劫掠只读 · 三个名单前缀可以混用包围装饰和普通字，区服及姓名内部仍要对齐', () => {
   const panel = [quota,...row(1,'8区-【风】甲'),...row(2,'9区-☆火☆乙'),...row(3,'10区-雷丙')];
   const find = (str, ignoreDecorations = true) => snapshot(panel,{ ...options(str),prefix:true,ignoreDecorations });

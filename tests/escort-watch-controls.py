@@ -316,6 +316,19 @@ class Harness {
   ui.list=ui.add();
   Sys.println(inspect(panel));
   ui.list=list;
+  // Repeated snapshots of one empty Vector must keep its identity even
+  // though the scanner allocates a fresh array on every conversion.
+  var empty:Dynamic={kind:"__AS3__.vec::Vector.<Object>",length:0};
+  var wrapper:Dynamic={kind:"test::ArrayCollection",source:empty};
+  for(candidate in [empty,wrapper]){
+   list.dataProvider=candidate;
+   var observed:Dynamic={};
+   if(listData(list,panel,observed).length!=0 || observed.providerSource!=empty)throw "lost empty source";
+   if(listData(list,panel,observed).length!=0 || observed.providerSource!=empty)throw "unstable empty source";
+  }
+  wrapper.source={kind:"__AS3__.vec::Vector.<Object>",length:0};
+  var replacement:Dynamic={};
+  if(listData(list,panel,replacement).length!=0 || replacement.providerSource!=wrapper.source)throw "missed refresh";
   list.dataProvider={kind:"test::ArrayCollection",source:provider};
   Sys.println(inspect(panel));
   list.dataProvider={kind:"test::unknown",length:3,source:provider};

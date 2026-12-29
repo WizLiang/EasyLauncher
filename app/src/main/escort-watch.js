@@ -18,7 +18,7 @@ const normalize = s => s.normalize('NFKC').replace(/\s+/gu, '');
 
 // Compare text supplied by Flash, independent of how each platform draws it.
 // Never match a bare term against a server number or a suffix of that number.
-function nameParts(text, ignoreDecorations, keyword = false) {
+function nameParts(text, ignoreDecorations, unwrap = false) {
   const clean = normalize(text).replace(/[\u200B\uFE0E\uFE0F]/gu, '');
   const match = /^([0-9]{1,6})区[-—](.*)$/u.exec(clean);
   let name = match ? match[2] : clean;
@@ -26,7 +26,7 @@ function nameParts(text, ignoreDecorations, keyword = false) {
     const bare = name.replace(/^(?:[\p{P}\p{S}\p{Co}]\p{M}*\u200D?)+/u, '');
     // A wrapped keyword such as 【风】 can be entered as-is. Do not remove
     // punctuation from the middle of a name, or a delimiter from a plain term.
-    name = keyword && bare !== name ? bare.replace(/(?:[\p{P}\p{S}\p{Co}]\p{M}*\u200D?)+$/u, '') : bare;
+    name = unwrap && bare !== name ? bare.replace(/(?:[\p{P}\p{S}\p{Co}]\p{M}*\u200D?)+$/u, '') : bare;
   }
   return { zone:match ? match[1] : '', name };
 }
@@ -41,7 +41,7 @@ function matches(label, term, prefs) {
 
 function sameName(a, b, prefs) {
   if (prefs.exact) return true; // Both entries already matched the full term.
-  return nameParts(a, prefs.ignoreDecorations).name === nameParts(b, prefs.ignoreDecorations).name;
+  return nameParts(a, prefs.ignoreDecorations, true).name === nameParts(b, prefs.ignoreDecorations, true).name;
 }
 
 function preferences(input) {

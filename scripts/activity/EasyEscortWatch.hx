@@ -203,12 +203,14 @@ import flash.utils.RegExp;
   }catch(_:Dynamic){return null;}
  }
 
- static function entriesOf(source:Dynamic):Array<Dynamic> {
-  var entries=sequence(source,1000);
-  if(entries!=null || source==null)return entries;
+ static function entriesOf(source:Dynamic,?resolved:Dynamic):Array<Dynamic> {
+  if(source==null)return null;
   if(className(source).split("::").pop()=="ArrayCollection")
-   return sequence(prop(source,"source"),1000);
-  return null;
+   source=prop(source,"source");
+  // sequence() copies Vectors. Retain the backing object for this scan
+  // only so an empty copy does not look like a refresh acknowledgement.
+  if(resolved!=null)resolved.providerSource=source;
+  return sequence(source,1000);
  }
 
  // A native provider always wins. On skins without a readable provider,
@@ -219,7 +221,7 @@ import flash.utils.RegExp;
   var source=prop(layout,"dataProvider");
   if(source!=null){
    resolved.origin="layout";
-   return entriesOf(source);
+   return entriesOf(source,resolved);
   }
   var selected:Array<Dynamic>=null;
   var origin="";

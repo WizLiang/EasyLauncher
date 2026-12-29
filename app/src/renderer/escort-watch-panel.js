@@ -52,14 +52,15 @@ window.EasyEscortWatch = (() => {
               <span>勾选后填「风、火、雷」，也能找到「【风】甲」「☆火☆乙」「雷丙」。</span>
             </div>
           </div>
-          <div class="ew-snapshot" role="status" aria-live="polite">
+          <div class="ew-snapshot">
             <div class="ew-title"><strong></strong><span></span></div>
             <div class="ew-rows"></div>
             <p class="ew-detail"></p>
           </div>
         </div>
         <div class="ew-toolbar">
-          <div class="ew-notice" role="status" aria-live="polite"></div>
+          <div class="ew-notice ew-progress"></div>
+          <div class="ew-notice ew-result" role="status" aria-live="polite" aria-atomic="true"></div>
           <div class="ew-actions">
             <button type="button" class="ew-fold">收起，手动翻页</button>
             <button type="button" class="ew-search" disabled>持续查找</button>
@@ -79,7 +80,7 @@ window.EasyEscortWatch = (() => {
     const title = get('.ew-title strong'), remaining = get('.ew-title span');
     const rows = get('.ew-rows'), detail = get('.ew-detail');
     let revision = 0;
-    const search = get('.ew-search'), fold = get('.ew-fold'), notice = get('.ew-notice');
+    const search = get('.ew-search'), fold = get('.ew-fold'), notice = get('.ew-result'), activity = get('.ew-progress');
     let running = null;
     const reasons = {
       options:'名单不能为空，请检查匹配方式和字数。', closed:'原列表已关闭或无法读取。',
@@ -108,7 +109,9 @@ window.EasyEscortWatch = (() => {
       search.classList.toggle('ew-stop', !!running);
       host.classList.toggle('ew-running', !!running);
     }
-    function status(message, found = false) {
+    function status(message, found = false, summaryOnly = false) {
+      activity.textContent = '';
+      notice.classList.toggle('ew-summary', summaryOnly);
       notice.textContent = message;
       notice.classList.toggle('ew-found', found);
     }
@@ -121,7 +124,7 @@ window.EasyEscortWatch = (() => {
       if (!quiet) {
         invoke('escort-search', id, {action:'stop', id:job.id}).catch(() => {});
         clear('已停止查找，请重新读取本屏。');
-        status('');
+        status(title.textContent, false, true);
       }
     }
     function blur() { stop(); }
@@ -141,7 +144,7 @@ window.EasyEscortWatch = (() => {
       if (reply.result) render(reply.result);
       if (reply.state === 'waiting') {
         if (!reply.result) clear('等待新画面');
-        status('第 ' + (reply.round || job.round) + ' 轮 · ' + (progress[reply.reason] || progress.settling));
+        activity.textContent = '第 ' + (reply.round || job.round) + ' 轮 · ' + (progress[reply.reason] || progress.settling);
         job.round = reply.round || job.round;
         job.timer = setTimeout(() => poll(job), Math.max(100, reply.delay));
         return;
@@ -164,7 +167,8 @@ window.EasyEscortWatch = (() => {
       revision++;
       updateActions();
       clear('正在读取本屏…');
-      status('正在查找…');
+      status('');
+      activity.textContent = '正在查找…';
       poll(running, true);
     });
     window.addEventListener('blur', blur);
@@ -255,6 +259,7 @@ window.EasyEscortWatch = (() => {
       if (version !== revision) return;
       if (id !== activeGuestId()) { close(); return; }
       render(result);
+      status(title.textContent, false, true);
     }
     function expand() {
       if (running) { search.focus(); return; }

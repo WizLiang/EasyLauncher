@@ -395,9 +395,12 @@ import flash.utils.Timer;
   }
   var provider:Dynamic=watch.listData(list,box,resolved);
   if(provider==null)return {blocked:"provider"};
-  // A new empty array also acknowledges a refresh. Reuse of the same
-  // empty array is inconclusive, so leave the batch unchanged.
-  var objects=provider.length==0 ? "empty:"+identity(provider) : "";
+  var objects="";
+  if(provider.length==0){
+   var sourceId=identity(resolved.providerSource);
+   if(sourceId==0)return {blocked:"provider"};
+   objects="empty:"+sourceId;
+  }
   for(i in 0...(provider.length:Int)){
    var id=identity(provider[i]);
    if(id==0)return {blocked:"entries"};
