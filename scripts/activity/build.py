@@ -9,7 +9,21 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-name = {'battleStatus':'EasyBattleStatus', 'jigsaw':'EasyJigsaw', 'carnival':'EasyCarnivalOdds', 'street':'EasyStreet','mailFilter':'EasyMailFilter','boss': 'EasyBoss', 'damo': 'EasyDamo', 'treasure':'EasyTreasure', 'sealed':'EasySealed', 'copper':'EasyCopperMarket'}[sys.argv[1] if len(sys.argv)>1 else 'boss']
+adapters = {
+    'battleStatus': 'EasyBattleStatus',
+    'jigsaw': 'EasyJigsaw',
+    'carnival': 'EasyCarnivalOdds',
+    'street': 'EasyStreet',
+    'mailFilter': 'EasyMailFilter',
+    'boss': 'EasyBoss',
+    'damo': 'EasyDamo',
+    'treasure': 'EasyTreasure',
+    'sealed': 'EasySealed',
+    'copper': 'EasyCopperMarket',
+    'escortBrowse': 'EasyEscortBrowse',
+    'escortWatch': 'EasyEscortWatch',
+}
+name = adapters[sys.argv[1] if len(sys.argv)>1 else 'boss']
 output = ROOT.parents[1] / 'app/src/main' / (name[4:].lower()+'-adapter.json')
 with tempfile.TemporaryDirectory() as work:
     movie = Path(work) / 'boss.swf'
