@@ -13,7 +13,11 @@ const browser = process.env.CHROME_BIN || ['/usr/bin/google-chrome', '/usr/bin/c
 
 function launcherFixture() {
   const wine = location.hash === '#wine';
-  const settings = { followSystem: true, speedMode: 'global', speedToggleRate: 3.5, dailyTasks: !wine,
+  const a = 'a'.repeat(64), b = 'b'.repeat(64);
+  let startupAccounts = [{value:a, label:'12区 · 主号 · 尾号5678'}, {value:b, label:'15区 · 别名 · 尾号5678'}];
+  const launches = [];
+  let rejectDefault = false;
+  const settings = { startupAccount:a, followSystem: true, speedMode: 'global', speedToggleRate: 3.5, dailyTasks: !wine,
     renderWidth: 'auto', gameRenderDensity: 'auto', recordPotionGains: false, carnivalOdds: false, carnivalThreshold: 3.2, shortcuts: {} };
   let finishReport, finishSetting, finishStatusImport;
   const listeners = {};
@@ -21,6 +25,7 @@ function launcherFixture() {
   let rejectDailyChange = false;
   window.easyIPC = {
     on(key, fn) { listeners[key] = fn; },
+    send(channel, key) { if (channel === 'launch-game') launches.push(key); },
     async invoke(channel, key, value) {
       if (channel === 'import-battle-status' && arguments.length === 1) {
         return new Promise(resolve => { finishStatusImport = resolve; });
@@ -29,11 +34,12 @@ function launcherFixture() {
         return new Promise(resolve => { finishReport = resolve; });
       }
       if (channel === 'launcher-state') return {
-        version: '1.4.2', runningInWine: wine, themes: {light: '浅色', dark: '暗色'},
+        startupAccounts, version: '1.4.2', runningInWine: wine, themes: {light: '浅色', dark: '暗色'},
         appearance: {mode: 'light', followSystem: true}, usageNotice: [], gamePagesOpen: false,
         reloadSettings: window.testReloadSettings, settings: {...settings, autoEightGates:false, flashRenderMode:'auto'}
       };
       if (channel === 'set-setting') {
+        if (key === 'startupAccount' && rejectDefault) throw Error('账号卡已变更');
         if (key === 'dailyTasks' && rejectDailyChange) {
           if (rejectDailyChange === 'after-save') settings[key] = value;
           throw new Error('Simulated daily setting failure');
@@ -109,6 +115,30 @@ function launcherFixture() {
         sendKey(picker(), 'Escape');
         result.cancelled = rate.value === '3.5' && !picker();
       }
+      const startup = byId('startupAccount'), launch = byId('launchGame');
+      const hint = () => byId('launchHint').textContent;
+      result.restoredAccount = startup.value === a && hint().includes('12区');
+      launch.click();
+      await choose(startup, b);
+      result.switchedAccount = startup.value === b && settings.startupAccount === b && hint().includes('15区');
+      launch.click();
+      rejectDefault = true;
+      await choose(startup, a);
+      result.failedAccount = startup.value === b && hint().includes('15区') && !launch.disabled;
+      rejectDefault = false;
+      await choose(startup, '');
+      launch.click();
+      result.manualLaunch = hint().includes('支持多账号') && settings.startupAccount === '';
+      await choose(startup, a);
+      startupAccounts = [{value:a, label:'12区 · 新备注'}];
+      await listeners['accounts-changed']();
+      result.renamedAccount = hint().includes('新备注');
+      startupAccounts = [];
+      settings.startupAccount = '';
+      await listeners['accounts-changed']();
+      launch.click();
+      result.removedAccount = startup.disabled && startup.value === '' && hint().includes('支持多账号');
+      result.launches = launches;
       const panel = byId('assistantPanel');
       const search = byId('assistantSearch');
       const visible = id => byId(id).getClientRects().length > 0;
@@ -284,6 +314,13 @@ test('launcher filters, locks and Wine menus preserve the original setting contr
     assert.equal(result.importCancelled, true);
     assert.equal(result.version, 'v1.4.2');
     assert.equal(result.collapsed, true);
+    assert.equal(result.restoredAccount, true);
+    assert.equal(result.switchedAccount, true);
+    assert.equal(result.failedAccount, true);
+    assert.equal(result.manualLaunch, true);
+    assert.equal(result.renamedAccount, true);
+    assert.equal(result.removedAccount, true);
+    assert.deepEqual(result.launches, ['a'.repeat(64), 'b'.repeat(64), '', '']);
     assert.equal(result.enhanced, wine ? result.total : 0);
     assert.ok(result.total >= 11);
     assert.equal(result.rate, '3.5');

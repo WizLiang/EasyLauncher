@@ -2030,6 +2030,14 @@
       if (guestIdFor(tab) !== guestId || window.EasyAccountCards.findTab(tabs,account) !== tab)
         throw Error('标签状态已变更，请重试');
     }
+    ipcRenderer.on('focus-account-tab', (_event, target) => {
+      const tab = tabs.find(item => target.tabId ? item.id === target.tabId : guestIdFor(item) === target.guestId);
+      if (tab && !tab._revoked) {
+        switchTab(tab.id);
+        setSidebar(null);
+      }
+    });
+
     ipcRenderer.on('launch-account', async (event, account) => {
       if (account.pending) { accountGroupFailure(Error('该角色正在重新登录，请确认角色后重试')); return; }
       const existing = window.EasyAccountCards.findTab(tabs,account);

@@ -5,7 +5,7 @@ const shortcutKeys = require('../renderer/shortcut-keys');
 const { widths: renderWidths } = require('../renderer/viewport-layout');
 const { validRate } = require('./speed');
 const defaults = Object.freeze({ theme: 'light', followSystem: true, flashChoice: 'bundled', flashRenderMode: 'auto', flashQuality: 'low', renderWidth:'auto',
-  batchInterval:'3', batchLimit:'2',
+  batchInterval:'3', batchLimit:'2', startupAccount: '',
   foregroundAudioOnly: true, diskCacheMiB:'1024',
   recordWeeklyPower: false, recordCurrencyChanges: false, rememberOfficialLogin: false,
   gameRenderDensity: 'auto', gameFrameRate: 0, reduceStreetEffects: false, isolateMapPlayers: true, mapPlayersHidden: false, speedMode: 'tab', speedToggleRate: 10, shortcuts: shortcutKeys.defaults, autoEightGates: true, autoDamo: false, carnivalOdds: false, carnivalThreshold: '',
@@ -16,6 +16,10 @@ const renderDensityDefaultsVersion = 3;
 const speedModeDefaultsVersion = 1;
 function normalize(key, value) {
   if (!Object.prototype.hasOwnProperty.call(defaults, key)) throw new Error('未知设置');
+  if (key === 'startupAccount') {
+    if (typeof value !== 'string' || (value !== '' && !/^[a-f0-9]{64}$/.test(value))) throw new Error('请重新选择默认启动账号');
+    return value;
+  }
   if (key === 'carnivalThreshold') {
     if (value === '') return value;
     if (!Number.isFinite(value) || value < 2 || value > 4 || Math.round(value * 100) / 100 !== value) {

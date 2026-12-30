@@ -4,7 +4,7 @@
 <title>EasyLauncher</title><link rel="stylesheet" href="launcher.css"><link rel="stylesheet" href="scrollbars.css"><link rel="stylesheet" href="ui-common.css"></head><body>
 <header><span class="brand"><img src="app-icon.png" width="28" height="28" alt=""> EasyLauncher Community</span><div class="window-controls"><button id="minimize" aria-label="最小化">−</button><button id="close" aria-label="关闭窗口">×</button></div></header>
 <main>
-<button class="game-card primary" id="launchGame"><span><strong>火影忍者 Online</strong><small>启动游戏 · 支持多账号</small></span><span class="arrow">↗</span></button>
+<button class="game-card primary" id="launchGame"><span><strong>火影忍者 Online</strong><small id="launchHint">启动游戏 · 支持多账号</small></span><span class="arrow">↗</span></button>
 <section id="previewBanner" class="preview-banner" aria-label="周三更新前瞻提醒" hidden>
   <div class="preview-banner-text">
     <strong id="previewBannerTitle">发现下周更新前瞻</strong>
@@ -20,6 +20,8 @@
 <label>主题跟随系统<input id="followSystem" type="checkbox"></label>
 <label>外观模式<select id="theme"></select></label>
 <label>游戏入口<select id="gameEntry"><option value="qqgame">QQ 游戏</option><option value="official">游戏官网</option></select></label>
+<label>默认启动账号<select id="startupAccount" aria-describedby="startupAccountNote"><option value="">每次手动选择</option></select></label>
+<p class="hint" id="startupAccountNote" hidden>先在游戏里登录一次，等账号卡显示区服后就能在这里选择。</p>
 <label>默认记住官方登录<input id="rememberOfficialLogin" type="checkbox"></label>
 <label>标签栏位置<select id="tabDisplayMode"><option value="taskbar">顶栏</option><option value="sidebar">侧栏</option></select></label>
 <label>Flash 内核<select id="flashChoice"><option value="system">内置 34</option><option value="bundled">内置 32</option></select></label>
