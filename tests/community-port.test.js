@@ -79,6 +79,28 @@ test('native controls confirm HP, retreat, reward and reduced quota before next 
   assert.equal(actions.length,stale?5:10);
  }
 });
+test('a late native beast reward has time to settle even near the fight deadline',async()=>{
+ let t=0,phase='map1',closedAt;
+ const commands=[];
+ const result=await capture({scene:7,check(){},notify(){},now:()=>t,sleep:async ms=>{t+=ms;},
+  read:async()=>({scene:7,contextId:1,battling:phase==='fight'||phase==='confirm',fighting:phase==='fight'||phase==='confirm',type:1}),
+  call:async action=>{
+   if(action==='inspect:7'){
+    if(phase==='fight')return t<88000?'native:fight:20/20':'native:fight:18/20';
+    if(phase==='settling')return t-closedAt<15000?'native:map1:':'map0';
+    return 'native:'+phase+':';
+   }
+   commands.push(action);
+   if(action==='auto:7')return 'sent';
+   assert.equal(action,'activate:7:'+phase);
+   if(phase==='reward')closedAt=t;
+   phase={map1:'fight',fight:'confirm',confirm:'reward',reward:'settling'}[phase];
+   return 'sent';
+  }});
+ assert.match(result,/剩余攻击次数为 0/);
+ assert.ok(closedAt<90000&&t>90000);
+ assert.deepEqual(commands,['activate:7:map1','auto:7','activate:7:fight','activate:7:confirm','activate:7:reward']);
+});
 test('treasure quota exhaustion schedules the next daily task',()=>{
  const {DailyQueue}=require('../app/src/main/daily-queue');
  const q=new DailyQueue({treasure:{state:()=>({summary:'奖励次数已用完'})}});

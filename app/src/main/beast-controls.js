@@ -1,5 +1,8 @@
 'use strict';
 
+// Start the settlement allowance when the one close request is sent.
+const settlementWaitMs=30000;
+
 const confirmReasons=new Map([
  ['confirm-dialog','撤退确认框上有其他弹窗，请手动核对'],
  ['confirm-covered','撤退确认按钮被遮挡，点击会由其他控件接收'],
@@ -63,7 +66,7 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
    throw Error('头像或次数已变化，未开战');
   notify('通灵兽剩余 '+left+' 次，直接点击头像');
   await send('activate:'+scene+':map'+left);
-  const end=now()+90000;
+  let end=now()+90000;
   let type,asked=false,confirmed=false,claimed=false,done=false,blocked;
   while(now()<end){
    await sleep(300);
@@ -104,6 +107,9 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
     if(view==='native:reward:'&&!claimed){
      await send('activate:'+scene+':reward');
      claimed=true;
+     // A slow fight must not use up the time reserved for the counter.
+     // The enclosing activity deadline and cancellation still take priority.
+     end=Math.max(end,now()+settlementWaitMs);
      notify('已请求关闭通灵兽奖励弹窗，核对剩余攻击次数');
     }else if(claimed&&view===(left===1?'map0':'native:map1:')){
      done=true;break;
@@ -115,4 +121,4 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
  }
  return finish('已确认通灵兽奖励，剩余攻击次数为 0');
 }
-module.exports={capture,damaged,confirmReasons};
+module.exports={capture,damaged,confirmReasons,settlementWaitMs};
