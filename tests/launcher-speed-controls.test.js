@@ -117,7 +117,9 @@ function launcherFixture() {
       }
       const startup = byId('startupAccount'), launch = byId('launchGame');
       const hint = () => byId('launchHint').textContent;
-      result.restoredAccount = startup.value === a && hint().includes('12区');
+      result.restoredAccount = startup.value === a && hint().includes('12区') &&
+        !startup.hasAttribute('aria-describedby') && byId('startupAccountNote').hidden;
+      result.hintColor = getComputedStyle(byId('launchHint')).color;
       launch.click();
       await choose(startup, b);
       result.switchedAccount = startup.value === b && settings.startupAccount === b && hint().includes('15区');
@@ -130,14 +132,19 @@ function launcherFixture() {
       launch.click();
       result.manualLaunch = hint().includes('支持多账号') && settings.startupAccount === '';
       await choose(startup, a);
+      if (wine) startup.click();
       startupAccounts = [{value:a, label:'12区 · 新备注'}];
       await listeners['accounts-changed']();
-      result.renamedAccount = hint().includes('新备注');
+      result.renamedAccount = hint().includes('新备注') &&
+        (!wine || (!picker() && document.activeElement === startup));
+      if (wine) startup.click();
       startupAccounts = [];
       settings.startupAccount = '';
       await listeners['accounts-changed']();
+      result.removedAccount = startup.disabled && startup.value === '' && hint().includes('支持多账号') &&
+        startup.getAttribute('aria-describedby') === 'startupAccountNote' && !byId('startupAccountNote').hidden &&
+        (!wine || (!picker() && document.activeElement === launch));
       launch.click();
-      result.removedAccount = startup.disabled && startup.value === '' && hint().includes('支持多账号');
       result.launches = launches;
       const panel = byId('assistantPanel');
       const search = byId('assistantSearch');
@@ -315,6 +322,7 @@ test('launcher filters, locks and Wine menus preserve the original setting contr
     assert.equal(result.version, 'v1.4.2');
     assert.equal(result.collapsed, true);
     assert.equal(result.restoredAccount, true);
+    assert.equal(result.hintColor, 'rgb(102, 107, 115)');
     assert.equal(result.switchedAccount, true);
     assert.equal(result.failedAccount, true);
     assert.equal(result.manualLaunch, true);

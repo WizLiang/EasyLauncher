@@ -78,7 +78,7 @@ test('only the saved choice starts a role, double click reuses the opening windo
   const settings = {get:key => key === 'startupAccount' ? b.value : ''};
   const guests = new Map(), loginContexts = new Map(), calls = [], focused = [];
   const officialSessions = {plans:new Map(), choices:new Map()};
-  const launch = createLaunch({settings, accounts, guests, loginContexts, officialSessions, createGame(key) {
+  const {launch, release} = createLaunch({settings, accounts, guests, loginContexts, officialSessions, createGame(key) {
     const win = Object.assign(new EventEmitter(), {
       webContents:new EventEmitter(), isDestroyed:() => false, isMinimized:() => true,
       restore:() => focused.push('restore'), show:() => focused.push('show'), focus:() => focused.push('focus')
@@ -100,17 +100,39 @@ test('only the saved choice starts a role, double click reuses the opening windo
   launch(b.value);
   assert.equal(calls.length, 2);
   current.webContents.emit('did-finish-load');
+  // game-info was sent, but the renderer has not yet requested its account.
+  launch(b.value);
+  assert.equal(calls.length, 2);
+  release(current, first.id);
+  launch(b.value);
+  assert.equal(calls.length, 2);
+  officialSessions.choices.set(current, new Map([['tab-3-1', {id:second.id, qq:second.qq, zone:second.zoneId}]]));
+  release(current, second.id);
+  launch(b.value);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(focused.at(-1), ['focus-account-tab',{tabId:'tab-3-1'}]);
+  officialSessions.choices.delete(current);
   const guest = {id:27, isDestroyed:() => false};
   guests.get(current).add(guest);
   loginContexts.set(guest, {qq:second.qq, zone:second.zoneId});
   launch(b.value);
   assert.equal(calls.length, 2);
   assert.deepEqual(focused.at(-1), ['focus-account-tab',{guestId:27}]);
+  guests.get(current).delete(guest);
+  launch(b.value);
+  assert.equal(calls.length, 3);
+  // Failed preparation must not leave an empty window permanently reserved.
+  release(calls[2].win, second.id);
+  launch(b.value);
+  assert.equal(calls.length, 4);
+  calls[3].win.webContents.emit('render-process-gone');
+  launch(b.value);
+  assert.equal(calls.length, 5);
   launch(a.value);
   launch('');
   accounts.items = [first];
   launch(b.value);
-  assert.deepEqual(calls.slice(2).map(row => row.key), [undefined,undefined,undefined]);
+  assert.deepEqual(calls.slice(5).map(row => row.key), [undefined,undefined,undefined]);
 });
 
 test('only a live tab in the exact zone or an in-flight plan can receive focus', () => {

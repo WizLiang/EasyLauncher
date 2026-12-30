@@ -179,7 +179,7 @@ function start({ app, paths, settings, resource }) {
     controller.mapPlayersWork = work;
     work.catch(error => log('屏蔽其他玩家：' + error.message));
   }
-  let officialSessions;
+  let officialSessions, homeLaunch;
   let upgradeState, partitionLayout;
   const forwardedEscape = new Set();
   const escortWatchFocus = new WeakSet();
@@ -702,6 +702,7 @@ function start({ app, paths, settings, resource }) {
       // Resolve again in case the chosen card was deleted or replaced during startup.
       const initial = startupKey === settings.get('startupAccount') && startupAccount.selected(accounts.items, startupKey);
       const account = initial ? officialSessions.cardForWindow(accounts.pick(initial.id), guests.get(win)) : null;
+      if (startupKey && (!account || account.pending)) homeLaunch.release(win);
       win.webContents.send('game-info', { game: { name: 'EasyLauncher', url }, development, accounts: accounts.all(), groups: accounts.groups, account:account && !account.pending ? account : null,
         flashQuality: settings.display('flashQuality'), renderWidth:settings.get('renderWidth'), easyPlusPlusMode:easyplusplus.usesLayout(win), tabDisplayMode: settings.get('tabDisplayMode'), shortcuts: settings.get('shortcuts'), operationRecording: settings.get('operationRecording'), dailyTasks: settings.get('dailyTasks'), meowQuizAssist: settings.get('meowQuizAssist'), shopAutoPurchase: settings.get('shopAutoPurchase'), runningInWine, isolateMapPlayers: settings.get('isolateMapPlayers') });
       win.webContents.send('theme-update', colors());
@@ -1547,9 +1548,9 @@ function start({ app, paths, settings, resource }) {
     });
     on('launcher-minimize', () => launcher && launcher.minimize());
     on('launcher-close', () => launcher && launcher.close());
-    const launchFromHome = startupAccount.createLaunch({ settings, accounts, guests, loginContexts, officialSessions, createGame });
+    homeLaunch = startupAccount.createLaunch({ settings, accounts, guests, loginContexts, officialSessions, createGame });
     on('launch-game', (event, key) => {
-      if (event.sender === launcher?.webContents) launchFromHome(key);
+      if (event.sender === launcher?.webContents) homeLaunch.launch(key);
     });
     on('min-window', event => BrowserWindow.fromWebContents(event.sender).minimize());
     on('max-window', event => toggleGameMaximize(BrowserWindow.fromWebContents(event.sender), screen));
@@ -1687,6 +1688,13 @@ function start({ app, paths, settings, resource }) {
     handle('prepare-account', async (event, tabId, accountId, target, mode) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       if (!games.has(win)) throw new Error('请在游戏窗口操作');
+      try {
+        return await prepareAccount(win, event, tabId, accountId, target, mode);
+      } finally {
+        if (accountId && !target) homeLaunch.release(win, accountId);
+      }
+    });
+    async function prepareAccount(win, event, tabId, accountId, target, mode) {
       const generation = hostGeneration.get(win);
       const requestSerial = officialSessions.serial;
       const destination = target ? await resolveAccountZone(target) : null;
@@ -1727,7 +1735,7 @@ function start({ app, paths, settings, resource }) {
         }
       }
       return plan;
-    });
+    }
     on('cancel-account-tab', (event, tabId) => officialSessions.cancel(BrowserWindow.fromWebContents(event.sender), tabId));
     handle('refresh-game', require('./session-refresh').createRefreshHandler({
       log,

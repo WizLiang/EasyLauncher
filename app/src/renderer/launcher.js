@@ -126,7 +126,7 @@ async function initialize() {
   });
   const launchHint = document.getElementById('launchHint');
   const startupNote = document.getElementById('startupAccountNote');
-  let revision = 0, refreshPending = false, previousChoices;
+  let state, revision = 0, refreshPending = false, previousChoices;
   function updateLaunchHint() {
     const label = startup.value ? startup.selectedOptions[0]?.label : '';
     launchHint.textContent = label ? '启动游戏 · ' + label : '启动游戏 · 支持多账号';
@@ -137,19 +137,24 @@ async function initialize() {
     const items = snapshot.startupAccounts || [];
     const signature = JSON.stringify(items);
     if (previousChoices !== signature) {
-      if (startup.getAttribute('aria-expanded') === 'true') closeChoices?.();
+      if (startup.getAttribute('aria-expanded') === 'true') {
+        closeChoices?.(!!items.length);
+        if (!items.length) launchGame.focus({ preventScroll: true });
+      }
       previousChoices = signature;
       startup.replaceChildren(new Option('每次手动选择', ''), ...items.map(row => new Option(row.label, row.value)));
     }
     startup.disabled = !items.length;
     startupNote.hidden = !!items.length;
+    if (startupNote.hidden) startup.removeAttribute('aria-describedby');
+    else startup.setAttribute('aria-describedby', startupNote.id);
     startup.value = snapshot.settings.startupAccount || '';
     if (startup.selectedIndex < 0) startup.value = '';
     snapshot.settings.startupAccount = startup.value;
     updateLaunchHint();
   }
   async function refreshAccounts() {
-    if (saving.has(startup)) { refreshPending = true; return; }
+    if (!state || saving.has(startup)) { refreshPending = true; return; }
     const current = ++revision;
     try {
       const snapshot = await api.invoke('launcher-state');
@@ -158,9 +163,10 @@ async function initialize() {
       state.settings.startupAccount = startup.value;
     } catch (error) { if (current === revision) showError(error); }
   }
-  const state = await api.invoke('launcher-state');
-  updateAccounts(state);
   api.on('accounts-changed', refreshAccounts);
+  state = await api.invoke('launcher-state');
+  updateAccounts(state);
+  if (refreshPending) { refreshPending = false; refreshAccounts(); }
   if (pagesOpen === undefined) pagesOpen = !!state.gamePagesOpen;
   for (const key of state.reloadSettings || []) {
     const input = document.getElementById(key);

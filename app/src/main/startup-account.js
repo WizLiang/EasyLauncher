@@ -57,11 +57,18 @@ function findOpen(card, guests, contexts, sessions) {
 
 function createLaunch({settings, accounts, guests, loginContexts, officialSessions, createGame}) {
   const opening = new Map();
-  return key => {
+  // did-finish-load only sends game-info. Keep the window until prepare-account
+  // has registered the tab (or failed) so a second click cannot open another.
+  function release(win, accountId) {
+    for (const [key, entry] of opening) {
+      if (entry.win === win && (accountId === undefined || entry.id === accountId)) opening.delete(key);
+    }
+  }
+  function launch(key) {
     const card = key === settings.get('startupAccount') && selected(accounts.items, key);
     if (!card) return createGame();
     const existing = findOpen(card, guests, loginContexts, officialSessions);
-    const win = existing?.win || opening.get(key);
+    const win = existing?.win || opening.get(key)?.win;
     if (win && !win.isDestroyed()) {
       if (win.isMinimized()) win.restore();
       win.show();
@@ -70,14 +77,13 @@ function createLaunch({settings, accounts, guests, loginContexts, officialSessio
       return;
     }
     const next = createGame(key);
-    opening.set(key, next);
-    const clear = () => {
-      if (opening.get(key) === next) opening.delete(key);
-    };
+    opening.set(key, { win:next, id:card.id });
+    const clear = () => release(next);
     next.once('closed', clear);
+    next.webContents.once('render-process-gone', clear);
     next.webContents.once('did-fail-load', clear);
-    next.webContents.once('did-finish-load', clear);
-  };
+  }
+  return { launch, release };
 }
 
 module.exports = { choices, selected, findOpen, createLaunch };

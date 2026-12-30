@@ -80,6 +80,8 @@ label.page-locked select:disabled { color:var(--sub); cursor:not-allowed; }
 .activity-guide p { margin:2px 0 0; color:var(--text); }
 
 /* Keep the compact filter bar within the existing main scroll area. */
+[data-theme=light] #launchHint,
+[data-theme=light] #startupAccountNote,
 [data-theme=light] #assistantPanel { --sub:#666b73; }
 #assistantPanel[open] { overflow:visible; }
 #assistantPanel[open]>summary { border-radius:15px 15px 0 0; }
