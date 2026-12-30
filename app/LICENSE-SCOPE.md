@@ -72,6 +72,7 @@ app/src/main/runtime-install.js
 app/src/main/runtime-source.js
 app/src/main/runtime-versions.js
 app/src/main/session-refresh.js
+app/src/main/startup-account.js
 app/src/main/tab-resources.js
 app/src/main/team-rounds-bridge.js
 app/src/main/timed-activities.js

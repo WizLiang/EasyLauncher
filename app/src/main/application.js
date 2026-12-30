@@ -13,6 +13,7 @@ const { gameLocation, normalizeUin } = require('./credentials');
 const { isReturnPage } = require('./session-refresh');
 const { OfficialSessions } = require('./official-sessions');
 const { Accounts, confirmLegacyUpgrade } = require('./accounts');
+const startupAccount = require('./startup-account');
 const { resolveAccountZone } = require('./account-zones');
 const { inspectAccountPartitions, clearRestoredGameSessions, clearPartitionCaches, clearSessionCache } = require('./game-partitions');
 const { SpeedControl } = require('./speed');
@@ -178,7 +179,7 @@ function start({ app, paths, settings, resource }) {
     controller.mapPlayersWork = work;
     work.catch(error => log('屏蔽其他玩家：' + error.message));
   }
-  let officialSessions;
+  let officialSessions, homeLaunch;
   let upgradeState, partitionLayout;
   const forwardedEscape = new Set();
   const escortWatchFocus = new WeakSet();
@@ -216,10 +217,13 @@ function start({ app, paths, settings, resource }) {
   app.once('will-quit', () => clearTimeout(officialSessions?.retry));
   const publishCards = () => easyplusplusControl.publish(paths.root, easyplusplusControl.catalog(accounts));
   const changed = () => {
+    const key = settings.get('startupAccount');
+    if (key && !startupAccount.selected(accounts.items, key)) {
+      try { settings.set('startupAccount', ''); } catch { log('清除已失效的默认启动账号失败'); }
+    }
     try { publishCards(); } catch (_) { log('刷新账号目录失败'); }
     broadcast('accounts-changed');
   };
-  const cardView = a => a || null;
   function trusted(event) { return hosts.has(BrowserWindow.fromWebContents(event.sender)); }
   function failure(event, error) {
     diagnostic.record('ui');
@@ -306,7 +310,7 @@ function start({ app, paths, settings, resource }) {
     return copperMarket.configure(controller, selected, options => dialog.showMessageBox(win, options), contextId);
   }
 
-  function createGame(account = null, dedicatedLayout = false) {
+  function createGame(startupKey = '', dedicatedLayout = false) {
     if(clearing)throw Error('正在清理缓存，请稍后启动游戏');
     audioVolume.start();
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize;
@@ -695,7 +699,11 @@ function start({ app, paths, settings, resource }) {
       });
     });
     win.webContents.once('did-finish-load', () => {
-      win.webContents.send('game-info', { game: { name: 'EasyLauncher', url }, development, accounts: accounts.all(), groups: accounts.groups, account:cardView(account),
+      // Resolve again in case the chosen card was deleted or replaced during startup.
+      const initial = startupKey === settings.get('startupAccount') && startupAccount.selected(accounts.items, startupKey);
+      const account = initial ? officialSessions.cardForWindow(accounts.pick(initial.id), guests.get(win)) : null;
+      if (startupKey && (!account || account.pending)) homeLaunch.release(win);
+      win.webContents.send('game-info', { game: { name: 'EasyLauncher', url }, development, accounts: accounts.all(), groups: accounts.groups, account:account && !account.pending ? account : null,
         flashQuality: settings.display('flashQuality'), renderWidth:settings.get('renderWidth'), easyPlusPlusMode:easyplusplus.usesLayout(win), tabDisplayMode: settings.get('tabDisplayMode'), shortcuts: settings.get('shortcuts'), operationRecording: settings.get('operationRecording'), dailyTasks: settings.get('dailyTasks'), meowQuizAssist: settings.get('meowQuizAssist'), shopAutoPurchase: settings.get('shopAutoPurchase'), runningInWine, isolateMapPlayers: settings.get('isolateMapPlayers') });
       win.webContents.send('theme-update', colors());
       sendSpeeds();
@@ -912,7 +920,9 @@ function start({ app, paths, settings, resource }) {
       if (result.error) pending.reject(new Error(result.error));
       else pending.resolve(result);
     });
-    handle('launcher-state', () => ({ version, runningInWine, reloadSettings, gamePagesOpen:hasGameTabs(guests), settings: settings.all(), appearance: colors(), development, bossError, dataPath: paths.root, themes: Object.fromEntries(Object.entries(THEMES).map(([id, t]) => [id, t.name])), speedAvailable: speed.available(), usageNoticeTitle, usageNotice }));
+    handle('launcher-state', event => ({
+      startupAccounts: event.sender === launcher?.webContents ? startupAccount.choices(accounts.items) : [],
+      version, runningInWine, reloadSettings, gamePagesOpen:hasGameTabs(guests), settings: settings.all(), appearance: colors(), development, bossError, dataPath: paths.root, themes: Object.fromEntries(Object.entries(THEMES).map(([id, t]) => [id, t.name])), speedAvailable: speed.available(), usageNoticeTitle, usageNotice }));
     handle('account-backups', async (event, action, name) => {
       if (!launcher || event.sender !== launcher.webContents) throw Error('请从首页打开数据管理');
       const center = require('./backup-center');
@@ -1000,6 +1010,10 @@ function start({ app, paths, settings, resource }) {
     handle('quit', () => app.quit());
     handle('set-setting', async (_event, key, value) => {
       checkSettingChange(guests, key);
+      if (key === 'startupAccount') {
+        if (_event.sender !== launcher?.webContents) throw Error('请从启动器选择默认启动账号');
+        if (value !== '' && !startupAccount.selected(accounts.items, value)) throw Error('账号卡已变更，请重新选择');
+      }
       if(key==='diskCacheMiB' && (!launcher||launcher.isDestroyed()||_event.sender!==launcher.webContents))
         throw Error('请从启动器调整缓存上限');
       if(key==='speedMode') {
@@ -1534,7 +1548,10 @@ function start({ app, paths, settings, resource }) {
     });
     on('launcher-minimize', () => launcher && launcher.minimize());
     on('launcher-close', () => launcher && launcher.close());
-    on('launch-game', () => createGame());
+    homeLaunch = startupAccount.createLaunch({ settings, accounts, guests, loginContexts, officialSessions, createGame });
+    on('launch-game', (event, key) => {
+      if (event.sender === launcher?.webContents) homeLaunch.launch(key);
+    });
     on('min-window', event => BrowserWindow.fromWebContents(event.sender).minimize());
     on('max-window', event => toggleGameMaximize(BrowserWindow.fromWebContents(event.sender), screen));
     on('close-window', event => BrowserWindow.fromWebContents(event.sender).close());
@@ -1671,6 +1688,13 @@ function start({ app, paths, settings, resource }) {
     handle('prepare-account', async (event, tabId, accountId, target, mode) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       if (!games.has(win)) throw new Error('请在游戏窗口操作');
+      try {
+        return await prepareAccount(win, event, tabId, accountId, target, mode);
+      } finally {
+        if (accountId && !target) homeLaunch.release(win, accountId);
+      }
+    });
+    async function prepareAccount(win, event, tabId, accountId, target, mode) {
       const generation = hostGeneration.get(win);
       const requestSerial = officialSessions.serial;
       const destination = target ? await resolveAccountZone(target) : null;
@@ -1711,7 +1735,7 @@ function start({ app, paths, settings, resource }) {
         }
       }
       return plan;
-    });
+    }
     on('cancel-account-tab', (event, tabId) => officialSessions.cancel(BrowserWindow.fromWebContents(event.sender), tabId));
     handle('refresh-game', require('./session-refresh').createRefreshHandler({
       log,

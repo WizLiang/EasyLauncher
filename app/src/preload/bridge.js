@@ -15,6 +15,7 @@ invoke.add('ninja-awakening');
 receive.add('ninja-awakening-progress');
 invoke.add('operation-recording');
 receive.add('guest-crash');
+receive.add('focus-account-tab');
 receive.add('role-load-notice');
 receive.add('reentry-offer');
 receive.add('reentry-complete');
