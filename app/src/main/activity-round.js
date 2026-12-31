@@ -93,7 +93,7 @@ class ActivityRounds {
   const key=createHash('sha256').update(binding.key).digest('hex')+'-'+kind;
   const pair=action==='auto'?{}:this.library()[key]||{};
   const start=now();
-  const limit=action==='auto'?(kind==='fox'?720000:240000):action==='enter'||action==='leave'?20000:48000;
+  const limit=action==='auto'?(kind==='fox'?720000:480000):action==='enter'||action==='leave'?20000:48000;
   let abort;
   const cancelled=new Promise((_,reject)=>{abort=reject;});
   let stopped=false;
@@ -165,6 +165,7 @@ class ActivityRounds {
     return autoBattle({kind,flashOnly:scheduledFox,stay:scheduledFox&&!retreat,read:readBoss,check:stable,sleep,now,notify,layoutRevision,
      untilStart:()=>foxDelay(Date.now()),
      enableBattle:()=>call('auto:'+entry.scene),
+     beastCall:kind==='beast'?call:null,enteredHere,
      beastConfirm:kind==='beast'?(press=>call(press?'activate:'+entry.scene+':confirm':'inspect:'+entry.scene)):null,
      beastReward:kind==='beast'?(press=>call(press?'activate:'+entry.scene+':reward':'inspect:'+entry.scene)):null,
      frame:()=>call('controls'),

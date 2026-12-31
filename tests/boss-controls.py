@@ -18,6 +18,8 @@ s=s.replace('new flash.events.MouseEvent("click",true,false)','"click"')
 s=re.sub(r'flash.display.Stage|flash.display.InteractiveObject|DisplayObjectContainer|DisplayObject|TextField','Item',s)
 s=re.sub(r'new flash.events.MouseEvent\(eventType,[^)]*\)','eventType',s)
 s=s.replace('flash.display.Sprite','Item')
+s=s.replace('untyped rewardTargets[','rewardTargets[')
+s=s.replace('new flash.utils.Dictionary(true)','new Map<Item,String>()').replace('flash.utils.Dictionary','Map<Item,String>')
 source=('''
 class Item {
  public var parent:Item;
@@ -208,6 +210,18 @@ class Smoke {
   stage.top=reward.add(new Item("okBtn"));
   verify("reward:120:115:1200:800");
   if(controls(stage,true,false,"press-reward-click")!="sent" || stage.top.clicks!=1) throw "reward event";
+  var original=stage.top;
+  if(controls(stage,true,false,"retry-reward")!="sent" || original.clicks!=2)throw "same reward retry";
+  var copy=new Item();
+  var replacement=copy.add(new Item("","guildBeast::RewardPanel"));
+  copy.top=replacement.add(new Item("okBtn"));
+  if(controls(copy,true,false,"retry-reward")!="reward-changed" || copy.top.clicks!=0)throw "replacement reward";
+  original.visible=false;
+  stage.top=reward.add(new Item("okBtn"));
+  if(controls(stage,true,false,"retry-reward")!="reward-changed" || stage.top.clicks!=0)throw "replacement button";
+  if(!sameReward(reward,null,"native",false) || !sameReward(reward,null,"native",true) ||
+     sameReward(replacement,null,"native",true) || sameReward(reward,original,"click",true))throw "wrong native panel";
+  if(controls(stage,true,false,"press-reward-click")!="sent" || stage.top.clicks!=1)throw "next reward";
   // The actual reward is a second dialog after retreat, with the 0/2 HUD behind it.
   stage.add(new Item("","","剩余攻击次数：0/2"));
   reward.add(new Item("","","你们完成了与通灵兽的切磋，这些奖励是对你们实力的认可。"));

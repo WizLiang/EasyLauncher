@@ -290,4 +290,5 @@ function runHaxe(t,file){
  execFileSync(python,[require.resolve(file)],{stdio:'pipe'});
 }
 test('Haxe controls handles display trees, split counts, overlays and retreat',t=>runHaxe(t,'./boss-controls.py'));
+test('Haxe post-beast travel requires a verified exit, idle landing and one home command',t=>runHaxe(t,'./boss-return.py'));
 test('Haxe booking cache expires on the game clock and rejects late callbacks',t=>runHaxe(t,'./boss-booking.py'));

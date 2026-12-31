@@ -251,8 +251,58 @@ test('beast settlement times out with a specific reason and respects stop and sc
    }}),reason);
   const elapsed=time-closedAt;
   if(['stop','scene','role','battle'].includes(fault))assert.ok(elapsed>=13000&&elapsed<14000);
-  else assert.ok(elapsed>=30000&&elapsed<32000);
+  else assert.ok(elapsed>=60000&&elapsed<62000);
   assert.deepEqual(sent,['map2','fight','confirm','reward']);
+ }
+});
+test('only the same visible Flash reward receives spaced retries before the next fight and village return',async()=>{
+ for(const native of [true,false]){
+  let time=0,closedAt,retriedAt,tries=0;
+  const calls=[];
+  const f=simulation({modify:p=>({view:p.view==='map1'&&time-closedAt<40000?'map2':p.view,flash:'click'})});
+  const result=await f.run({now:()=>time,sleep:async ms=>{time+=ms;},click:assert.fail,
+   pressControl:async view=>{
+    if(view==='map1')assert.ok(time-closedAt>=40000);
+    calls.push(view);
+    if(view==='reward')retriedAt=time;
+    else f.advance();
+    return 'sent';
+   },
+   beastReward:native?async press=>{
+    if(press){calls.push('reward');retriedAt=time;return 'sent';}
+    if(tries>0&&tries%2===0&&calls.at(-1)==='retry-reward:3')return tries===2?'hud:map1:':'map0';
+    return 'native:reward:';
+   }:null,
+   beastCall:async action=>{
+    calls.push(action);
+    if(action==='retry-reward:3'){
+     assert.ok(time-retriedAt>=2000);
+     retriedAt=time;
+     if(++tries%2===0){closedAt=time;f.advance();}
+    }else if(action==='return-state:3')return 'village';
+    else assert.equal(action,'leave:3');
+    return 'sent';
+   }});
+  assert.match(result,/已返回木叶村/);
+  assert.deepEqual(calls,[2,1].flatMap(i=>['map'+i,'fight','confirm','reward','retry-reward:3','retry-reward:3'])
+   .concat('leave:3','return-state:3'));
+ }
+});
+test('an uncertain retry, an intervening dialog or a coordinate-only result disarms further reward clicks',async()=>{
+ for(const issue of ['unknown','covered','coordinates','stopped']){
+  let time=0,first,attempts=0;
+  const f=simulation({left:1,freeze:'reward',modify:p=>issue==='coordinates'?p:{view:p.view,flash:'click'}});
+  const run=f.run({now:()=>time,sleep:async ms=>{time+=ms;},
+   check(){if(issue==='stopped'&&time-first>=1900)throw Error('已停止');},
+   pressControl:async view=>{assert.notEqual(view,'reward');f.advance();return 'sent';},
+   beastReward:issue==='coordinates'?null:async press=>{
+    if(press){assert.equal(first,undefined);first=time;return 'sent';}
+    return issue==='covered'&&time-first<1000?'reward-dialog':'native:reward:';
+   },
+   beastCall:async action=>{assert.equal(action,'retry-reward:3');attempts++;return 'unknown';}});
+  await assert.rejects(run,/超时|已停止/);
+  assert.equal(attempts,issue==='unknown'?1:0);
+  if(issue==='coordinates')assert.equal(f.clicks.length,4);
  }
 });
 test('legacy reward blockers identify the reward, never a second retreat, and are never clicked',async()=>{

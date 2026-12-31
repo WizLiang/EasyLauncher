@@ -1,6 +1,6 @@
 'use strict';
 
-const {confirmReasons,settlementWaitMs}=require('./beast-controls');
+const {confirmReasons,rewardWaitMs,settlementWaitMs,rewardRetry,finishBeast}=require('./beast-controls');
 // Only explicit counts can contradict the separate control frame. Older
 // adapters can report a missing timer without providing a count.
 const rewardCounts=new Map([
@@ -30,7 +30,7 @@ for(const [mode,label] of [['named','名称'],['layout','布局']]){
  }
 }
 
-async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,frame,check,click,pressControl,beastConfirm,beastReward,notify,sleep,now,untilStart=()=>0,layoutRevision=()=>0}){
+async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,frame,check,click,pressControl,beastConfirm,beastReward,beastCall,enteredHere=false,notify,sleep,now,untilStart=()=>0,layoutRevision=()=>0}){
  if(!['beast','fox'].includes(kind))throw Error('活动无效');
  let revision=layoutRevision();
  const initial=await read();
@@ -148,8 +148,12 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
    if(expected.includes('fight')&&view==='fight')started=true;
    if(view!==previous){previous=view;since=now();}
    if(expected.includes(view)&&now()-(battleSince??since)>=hold)return view;
-   // Closing a reward is a one-shot action. Give the dialog and the map
-   // counter time to catch up independently, polling less on slow responses.
+   if(panel?.retry){
+    const visible=panel.pinned?target?.reason==='reward-open':
+     view==='reward'&&target.flash===panel.event;
+    await panel.retry(visible);
+   }
+   // A delayed counter alone never authorizes another close.
    if(panel?.closing&&!slow&&now()-start>=9000){
     slow=true;
     notify('通灵兽结算较慢，'+settlementReason()+'，继续核对');
@@ -226,6 +230,10 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
     notify('已请求关闭通灵兽奖励弹窗，核对剩余攻击次数');
     if(!panel.pinned)panel.probe=null;
     panel.closing=true;
+    if(beastCall&&(panel.pinned||target.flash)){
+     panel.event=target.flash;
+     panel.retry=rewardRetry({now,check,notify,send:()=>beastCall('retry-reward:'+initial.scene)});
+    }
     await waitFor(['map'+remaining],settlementWaitMs);
    }
   }finally{panel=null;}
@@ -314,16 +322,20 @@ async function autoBattle({kind,stay=false,flashOnly=false,enableBattle,read,fra
  }
  const map=await waitFor(['map0','map1','map2'],5000);
  let left=Number(map.slice(-1));
- if(!left)return '通灵兽剩余攻击次数为 0，未开战';
+ const finish=message=>beastCall?finishBeast({call:beastCall,scene:initial.scene,check,now,sleep,notify},message):message;
+ if(!left){
+  const message='通灵兽剩余攻击次数为 0，未开战';
+  return enteredHere?finish(message):message;
+ }
  while(left>0){
   notify('通灵兽剩余 '+left+' 次，准备点击头像');
   await press('map'+left);
   notify('已点击通灵兽头像，等待开战');
   await retreat();
   notify('已发送撤退确认，等待通灵兽奖励弹窗');
-  await handlePanel('reward',beastReward,16000,left-1);
+  await handlePanel('reward',beastReward,rewardWaitMs,left-1);
   left--;
  }
- return '已确认通灵兽奖励，剩余攻击次数为 0';
+ return finish('已确认通灵兽奖励，剩余攻击次数为 0');
 }
 module.exports={autoBattle};
