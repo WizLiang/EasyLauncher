@@ -1,6 +1,6 @@
 {
   "name": "easylauncher",
-  "version": "1.6.2-rc.33",
+  "version": "1.7.0",
   "communityLayout": 1,
   "description": "EasyLauncher desktop game launcher",
   "main": "main.js",
