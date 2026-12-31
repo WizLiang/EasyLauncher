@@ -84,11 +84,14 @@ class MissionMerchantTest {
   rows.push(card(1000,1));
   ack(m,cmd,rows,1);
   if (m.mode != "" || m.taken != 1 || m.next(rows) != null) throw "single claim";
-  for (notice in ["每日领取次数已达上限","今日任务卡已满","游戏繁忙","任务卡已满"]) {
+  var capacity = ["任务卡已满","最多只能领取 10 张任务卡","最多只能领取　十个任务","任务卡位置不足"];
+  var rejected = ["每日领取次数已达上限","今日任务卡已满","今天最多只能领取 10 张任务卡",
+                  "好友任务列表已满","最多只能领取10个任务奖励","游戏繁忙"];
+  for (notice in rejected.concat(capacity)) {
    m.start("cycle",rows);
    cmd = request(m,rows,"claim");
    m.accept({clientData:cmd,error:8,errorStr:notice},rows);
-   if (notice == "任务卡已满") {
+   if (capacity.indexOf(notice) >= 0) {
     cmd = request(m,rows,"delete",0);
     ack(m,cmd,rows);
     if (m.removed != 0) throw "unchanged list";

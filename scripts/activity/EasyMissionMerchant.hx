@@ -21,6 +21,7 @@ import flash.utils.Timer;
  static inline var PRICE = 5000;
  static inline var MAX_REMOVALS = 50;
  static inline var PAGE = 7;
+ static inline var FRIEND_FOOTER = 37 + PAGE*26;
  static inline var ROOT = "com.tencent.morefun.naruto.plugin.operatingActivity.activitys.christmas.";
 
  var catalog:Array<Dynamic> = [];
@@ -227,9 +228,14 @@ import flash.utils.Timer;
  static function fullNotice(value:Dynamic):Bool {
   if (!text(value)) return false;
   var s:String = value;
-  for (word in ["今日","每天","每日","次数"]) if (s.indexOf(word) >= 0) return false;
+  // Only a capacity error on our own claim may trigger filtering. Daily
+  // limits and recipient limits must never authorize deleting a card.
+  s = s.split(" ").join("").split("　").join("");
+  for (word in ["今日","今天","每天","每日","次数","好友","赠送","奖励"])
+   if (s.indexOf(word) >= 0) return false;
   for (word in ["任务卡已满","任务列表已满","卡槽已满","任务栏已满","任务卡数量已达上限",
-                "最多只能领取10张任务卡","最多只能领取10个任务","最多只能领取十张任务卡"])
+                "任务卡空间不足","任务卡位置不足","任务卡栏位不足","任务卡卡槽不足",
+                "最多只能领取10张任务卡","最多只能领取10个任务","最多只能领取十张任务卡","最多只能领取十个任务"])
    if (s.indexOf(word) >= 0) return true;
   return false;
  }
@@ -785,25 +791,33 @@ import flash.utils.Timer;
   search.background = true;
   search.backgroundColor = 0xffedcb;
   search.addEventListener(Event.CHANGE,function(_:Event){page = 0;renderFriends();});
+  popup(239,302,FRIEND_FOOTER+31);
+  menu.addChild(search);
   renderFriends();
   status.text = "输入好友名筛选，选好后再点「全部赠送」";
   bar.stage.focus = search;
  }
 
  function renderFriends() {
+  if (!mounted(this) || search == null || menu == null) return;
+  if (!ready() || model.friArr == null) {
+   hideMenu();
+   status.text = "好友列表已变化，请重新打开";
+   return;
+  }
+  // Keep the input at index 0 on stage, including its IME composition,
+  // caret and selection. Rebuild only the results and paging controls.
+  while (menu.numChildren > 1) menu.removeChildAt(1);
   var query = search.text.toLowerCase();
   var matches = [];
   var list:Array<Dynamic> = model.friArr;
   for (person in list) if (friendKey(person) != null &&
       (query == "" || friendLabel(person).toLowerCase().indexOf(query) >= 0)) matches.push(person);
   var count = bounds(matches.length);
-  var footer = 37+(count == 0 ? 1 : count)*26;
-  popup(239,302,footer+31);
-  menu.addChild(search);
   if (count == 0) label(menu,9,34,284,"没有匹配的好友");
   for (i in 0...count) friendRow(matches[page*PAGE+i],33+i*26);
-  pages(matches.length,footer,renderFriends);
-  button(menu,226,footer,67,"取消",hideMenu);
+  pages(matches.length,FRIEND_FOOTER,renderFriends);
+  button(menu,226,FRIEND_FOOTER,67,"取消",hideMenu);
  }
 
  function friendRow(person:Dynamic,y:Int) {
