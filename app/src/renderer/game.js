@@ -959,7 +959,7 @@
         };
         tab._confirmingClose = true;
         try {
-          const confirmed = await ipcRenderer.invoke('confirm-close-tab', index, warning, name);
+          const confirmed = await ipcRenderer.invoke('confirm-close-tab', index, warning, name, guest);
           if (confirmed === false) return;
           if (confirmed !== true) return kept('无法显示关闭确认，已保留当前页面。请重试。');
           if (tab._webview !== page || guestIdFor(tab) !== guest || tab.index !== index ||

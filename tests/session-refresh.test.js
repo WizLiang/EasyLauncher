@@ -61,7 +61,7 @@ test('declining to close a pending tab keeps the webview and recovery handler in
     ipcRenderer:{invoke:async(...args)=>{prompts.push(args);return false;}}
   });
   await close(1);
-  assert.deepEqual(prompts,[['confirm-close-tab',1,'pending','窗口1']]);
+  assert.deepEqual(prompts,[['confirm-close-tab',1,'pending','窗口1',1]]);
   assert.doesNotMatch(text,/tab\._webview\.src = 'about:blank'/);
 });
 

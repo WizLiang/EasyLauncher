@@ -132,6 +132,54 @@ test('quit waits for all open prompts and counts the remaining pages only after 
   f.dialogs[2].answer(0);await flush();
   assert.ok(!b.closed&&!f.stops());
 });
+test('queued quit and restart wait for webview removal after the renderer receives its IPC reply',async()=>{
+  for(const restart of [false,true]){
+    const f=setup(),win=f.open();
+    const guest=Object.assign(new EventEmitter(),{id:42,isDestroyed:()=>false});
+    f.guests.get(win).add(guest);
+    const tab=f.guard.confirmTab(win,2,'game','副号',guest.id);
+    const quit=restart?f.guard.restart():f.app.quit();
+    f.dialogs[0].answer(1);
+    assert.equal(await tab,true);
+    await flush();
+    assert.equal(f.dialogs.length,1,'renderer has not detached the webview yet');
+    f.guests.get(win).delete(guest);
+    guest.emit('destroyed');
+    await flush();
+    assert.equal(guest.listenerCount('destroyed'),0);
+    assert.equal(f.dialogs.length,2);
+    assert.match(f.dialogs[1].options.detail,/全部 1 个游戏标签/);
+    f.dialogs[1].answer(1);await quit;await flush();
+    assert.equal(f.stops(),1);
+    assert.equal(f.relaunches(),Number(restart));
+  }
+});
+test('a late detach cannot discard quit, but a newly attached guest still invalidates it',async()=>{
+  for(const replace of [false,true]){
+    const f=setup(),win=f.open(2);
+    f.app.quit();
+    const tabs=f.guests.get(win);
+    tabs.delete([...tabs][0]);
+    if(replace)tabs.add({isDestroyed:()=>false});
+    f.dialogs[0].answer(1);await flush();
+    assert.equal(f.stops(),replace?0:1);
+  }
+});
+test('a retained tab is counted after a bounded wait and the destruction listener is released',async()=>{
+  const f=setup(),win=f.open(0);
+  const guest=Object.assign(new EventEmitter(),{id:7,isDestroyed:()=>false});
+  f.guests.get(win).add(guest);
+  const tab=f.guard.confirmTab(win,1,'game','保留',guest.id);
+  f.app.quit();
+  f.dialogs[0].answer(1);await tab;
+  assert.equal(guest.listenerCount('destroyed'),1);
+  await new Promise(resolve=>setTimeout(resolve,1600));
+  assert.equal(guest.listenerCount('destroyed'),0);
+  assert.equal(f.dialogs.length,2);
+  assert.match(f.dialogs[1].options.detail,/全部 1 个游戏标签/);
+  f.dialogs[1].answer(0);await flush();
+  assert.ok(!f.stops()&&!win.closed);
+});
 test('restart during a tab prompt asks separately, including after a dialog failure',async()=>{
   const f=setup(), win=f.open();
   const tab=f.guard.confirmTab(win,1,'game');
@@ -215,7 +263,7 @@ function renderer(){
 test('the renderer only disposes the confirmed tab, with no cleanup on cancel, IPC failure or double click',async()=>{
   const f=renderer(), a=f.add(), b=f.add();
   const pending=f.close(b.id);await f.close(b.id);
-  assert.deepEqual(f.dialogs.map(d=>d.args),[['confirm-close-tab',2,'game','窗口2']]);
+  assert.deepEqual(f.dialogs.map(d=>d.args),[['confirm-close-tab',2,'game','窗口2',2]]);
   f.dialogs[0].resolve(false);await pending;
   assert.deepEqual(f.notices,[]);
   const failed=f.close(b.id);f.dialogs[1].reject(Error('lost host'));await failed;

@@ -1014,10 +1014,10 @@ function start({ app, paths, settings, resource }) {
       throw new Error('不支持的前瞻操作');
     });
     handle('quit', () => app.quit());
-    handle('confirm-close-tab', (event, index, state, name) => {
+    handle('confirm-close-tab', (event, index, state, name, guestId) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       if (!games.has(win) || win.webContents !== event.sender) return false;
-      return closeGuard.confirmTab(win, index, state, name);
+      return closeGuard.confirmTab(win, index, state, name, guestId);
     });
     handle('set-setting', async (_event, key, value) => {
       checkSettingChange(guests, key);

@@ -7,7 +7,7 @@ const warnings = {
 };
 
 function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
-  const prompting = new Map(), exits = new Map();
+  const prompting = new Map(), exits = new Map(), closingTabs = new Map();
   let approvedQuit = false;
 
   // Snapshot object identities, not just the count. A replacement guest
@@ -21,9 +21,10 @@ function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
     }
     return result;
   }
-  function unchanged(snapshot, owner) {
-    const current = pages(owner);
-    return current.size === snapshot.size && [...current].every(page => snapshot.has(page));
+  function covers(snapshot, owner) {
+    // A late detach can only reduce the impact. New guests still need consent.
+    for (const page of pages(owner)) if (!snapshot.has(page)) return false;
+    return true;
   }
   async function ask(win, message, detail, action, cancel = '取消') {
     if (quitting()) return false;
@@ -42,14 +43,35 @@ function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
     prompting.set(win, pending);
     return pending;
   }
-  function confirmTab(win, index, state, name) {
+  // The renderer cannot detach its webview until confirmTab has returned.
+  // Only queued exits wait for destruction. If the renderer kept a changed
+  // tab or stopped responding, recount all live pages after a bounded wait.
+  function trackRemoval(guest) {
+    if (!guest || guest.isDestroyed() || closingTabs.has(guest)) return;
+    const removed = new Promise(resolve => {
+      function done() {
+        clearTimeout(timer);
+        guest.removeListener('destroyed', done);
+        closingTabs.delete(guest);
+        resolve();
+      }
+      const timer = setTimeout(done, 1500);
+      guest.once('destroyed', done);
+    });
+    closingTabs.set(guest, removed);
+  }
+  async function confirmTab(win, index, state, name, guestId) {
     if (!guests.has(win) || win.isDestroyed() || !Number.isSafeInteger(index) || index < 1 ||
         typeof state !== 'string' || !Object.prototype.hasOwnProperty.call(warnings, state)) return false;
     const label = typeof name === 'string' ? Array.from(name.slice(0,128)
       .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069「」]/gu, '')
       .replace(/(\d{4})\d+/g, '$1…').trim()).slice(0,32).join('') : '';
     const target = '第 ' + index + ' 个游戏标签' + (label ? '「' + label + '」' : '');
-    return askWindow(win, '关闭' + target + '？', warnings[state], '关闭标签');
+    const guest = Number.isSafeInteger(guestId) ?
+      [...guests.get(win)].find(item => !item.isDestroyed() && item.id === guestId) : null;
+    const ok = await askWindow(win, '关闭' + target + '？', warnings[state], '关闭标签');
+    if (ok) trackRemoval(guest);
+    return ok;
   }
   function protect(win) {
     let approved = null;
@@ -57,13 +79,13 @@ function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
       if (quitting()) return;
       const accepted = approved;
       approved = null;
-      if (accepted && unchanged(accepted, win)) return;
+      if (accepted && covers(accepted, win)) return;
       const snapshot = pages(win);
       if (!snapshot.size) return;
       event.preventDefault();
       askWindow(win, '关闭游戏窗口？', '这个窗口中的 ' + snapshot.size + ' 个游戏标签会断开，相关自动任务也会停止。',
         '关闭窗口').then(ok => {
-        if (!ok || win.isDestroyed() || !unchanged(snapshot, win)) return;
+        if (!ok || win.isDestroyed() || !covers(snapshot, win)) return;
         approved = snapshot;
         win.close();
       });
@@ -80,12 +102,13 @@ function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
   async function confirmExit(restart, previous) {
     if (previous) await previous;
     if (prompting.size) await Promise.all(prompting.values());
+    if (closingTabs.size) await Promise.all(closingTabs.values());
     if (quitting()) return;
     const snapshot = pages();
     const detail = snapshot.size ? '全部 ' + snapshot.size + ' 个游戏标签会断开，相关自动任务也会停止。' : '';
     const ok = await ask(null, restart ? '设置已保存，重启后生效。' : '退出 EasyLauncher？',
       detail, restart ? '立即重启' : '退出启动器', restart ? '稍后' : '取消');
-    if (!ok || !unchanged(snapshot)) return;
+    if (!ok || !covers(snapshot)) return;
     if (restart) app.relaunch();
     approvedQuit = true;
     try { app.quit(); }
