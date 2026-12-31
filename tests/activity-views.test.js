@@ -230,3 +230,61 @@ test('legacy bases compose with missing views and report exactly what applied', 
   assert.equal(run('jw'),'training');
   assert.deepEqual(reports,['dmw','wd','w']);
 });
+
+function missionFixture(bad=false) {
+  const pkg='com.tencent.morefun.naruto.plugin.operatingActivity.activitys.christmas.item';
+  const names=[pkg,'ChristmasTaskView','ChrisTaskItem','m_layout','EasyLayout','updateData',
+    'dispose','data','_click','conFirm','void','uint','Array','Object','MouseEvent','int','Boolean'];
+  const b=(...v)=>Buffer.from(v);
+  return Buffer.concat([
+    b(0,0,0,0,0,16,0,46,0,1,1,1,names.length+1),
+    ...names.map(s=>Buffer.concat([b(s.length),Buffer.from(s)])),
+    b(3,22,1,22,0,1,names.length),
+    ...names.slice(1).map((_,i)=>b(7,i<2?1:2,i+2)),
+    b(5,2,10,11,bad?13:12,0,0, 0,10,0,0, 1,10,13,0,0, 1,10,14,0,0, 3,10,15,13,16,0,0),
+    b(0,2, 1,0,0,0,0,3, 3,0,1,4,0, 5,1,0,0, 6,1,0,1,
+      2,0,0,0,0,3, 7,3,0,2, 8,1,0,3, 9,1,0,4, 0,0,0,0, 0,5),
+    ...[0,1,2,3,4].map(id=>b(id,1,4,0,1,3,0xd0,0x30,0x47,0,0))
+  ]);
+}
+
+test('mission cards bind the sorted list and clean up before disposal, once', () => {
+  const {missionHelper,missionOwner}=require('../app/src/main/mission-cards-view');
+  const input=movie(missionFixture());
+  const result=patchActivityViews(input,'m');
+  assert.equal(result.applied,'m');
+  const blocks=readActivityCode(result.bytes).code;
+  assert.equal(blocks.length,2);
+  assert.deepEqual(blocks[0].data,missionHelper());
+  const abc=activityClasses(blocks[1].data,new Set([missionOwner]));
+  assert.ok(abc.methods.get(0).code.includes(0xd2));
+  assert.equal(abc.methods.get(0).stack,3);
+  assert.ok(abc.methods.get(1).code.length>3);
+  assert.equal(patchActivityViews(result.bytes,'m'),null);
+  assert.equal(patchActivityViews(input,'d'),null);
+  assert.equal(patchActivityViews(movie(missionFixture(true)),'m'),null);
+});
+
+test('mission card incompatibility stays isolated from other activity views', () => {
+  for(const bad of [false,true]){
+    const source=movie(fixture(),missionFixture(bad),training());
+    const result=patchViews(readActivityCode(source),'djmw',Buffer.from('training'),()=>Buffer.from('damo'));
+    assert.equal(result.applied,bad?'dw':'dmw');
+  }
+});
+
+test('mission helper matches its source and delegates deletion to the game UI', () => {
+  const source=require('node:fs').readFileSync(require.resolve('../scripts/activity/EasyMissionCards.hx'),'utf8').replace(/\r\n/g,'\n');
+  const compiled=require('../app/src/main/missioncards-adapter.json');
+  assert.equal(require('node:crypto').createHash('sha256').update(source).digest('hex'),compiled.source);
+  const abc=Buffer.from(compiled.abc,'base64');
+  assert.equal(abc.readUInt32LE(0),0x002e0010);
+  for (const name of ['筛选逻辑','deleteBtn','dispatchEvent','5000']) assert.ok(abc.includes(name));
+  for (const name of ['DelteTaskCommand','sendMessage','ExternalInterface','__string_rec']) assert.ok(!abc.includes(name));
+});
+
+test('mission selection protects gifts, finished tasks and ambiguous indices', t => {
+  const {spawnSync,execFileSync}=require('node:child_process');
+  if (spawnSync('haxe',['--version']).error?.code==='ENOENT') return t.skip('requires Haxe');
+  execFileSync('haxe',['-cp','scripts/activity','-main','MissionCardsTest','--interp']);
+});

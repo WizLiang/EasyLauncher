@@ -2,11 +2,14 @@
 const { createHash } = require('crypto');
 const { activityClasses } = require('./activity-classes');
 const { jigsawBindings, jigsawOwner, jigsawItem, jigsawHelper } = require('./jigsaw-view');
+const { missionBindings, missionOwner, missionItem, missionHelper } = require('./mission-cards-view');
 const { tag, MAX_MOVIE } = require('./visibility-swf');
 const zlib = require('zlib');
 
 const prefix = 'com.tencent.morefun.naruto.plugin.operatingActivity.activitys.';
 const targets = new Map();
+targets.set(missionOwner, 'm');
+targets.set(missionItem, null);
 targets.set(jigsawOwner, 'j');
 targets.set(jigsawItem, null);
 targets.set(prefix + 'carnival_2017.Carnival_2017Page3View', 'c');
@@ -20,6 +23,7 @@ for (const variant of ['daMoTiaoZhan', 'yuanDanJi']) {
 
 // Complete contracts only. An incompatible view must not disable unrelated views.
 function bindings(abc, owner, feature) {
+  if (feature === 'm') return missionBindings(abc);
   if (feature === 'j') return jigsawBindings(abc);
   const members = abc.classes.get(owner);
   const calls = [];
@@ -96,7 +100,7 @@ function trainingHelper(profiles) {
 }
 
 function patchViews(movie, features, training, damo, extendBase = false) {
-  if (!movie || !/[cdjw]/.test(features) || movie.code.length > 128) return null;
+  if (!movie || !/[cdjmw]/.test(features) || movie.code.length > 128) return null;
   const append = extendBase && features === 'c';
   if (movie.code.some(({data}) =>
     (!append && data.toString('ascii',4,17) === 'EasyLauncher.') ||
@@ -114,6 +118,7 @@ function patchViews(movie, features, training, damo, extendBase = false) {
     for (const owner of abc.classes.keys()) {
       const key = targets.get(owner);
       if (!key || !features.includes(key) || (key === 'w' && !training)) continue;
+      if (key === 'm' && block.data.includes('EasyMissionCards')) continue;
       if (key === 'j' && (block.data.includes('EasyJigsaw') || block.data.includes('easyJigsaw'))) continue;
       const group = bindings(abc, owner, key);
       if (!group) continue;
@@ -128,7 +133,7 @@ function patchViews(movie, features, training, damo, extendBase = false) {
       if (!used.has(key)) {
         const data = key === 'c' ? Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.carnivalOdds\0'),
           Buffer.from(require('./carnivalodds-adapter.json').abc,'base64')]) :
-          key === 'j' ? jigsawHelper() : key === 'w' ? training : damo();
+          key === 'm' ? missionHelper() : key === 'j' ? jigsawHelper() : key === 'w' ? training : damo();
         output.push(tag(82, data));
       }
       used.add(key);

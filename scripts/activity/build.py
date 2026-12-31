@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent
 adapters = {
     'battleStatus': 'EasyBattleStatus',
     'jigsaw': 'EasyJigsaw',
+    'missionCards': 'EasyMissionCards',
     'carnival': 'EasyCarnivalOdds',
     'street': 'EasyStreet',
     'mailFilter': 'EasyMailFilter',
