@@ -7,8 +7,8 @@ const warnings = {
 };
 
 function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
-  const prompting = new Set();
-  let exiting = false, approvedQuit = false;
+  const prompting = new Map(), exits = new Map();
+  let approvedQuit = false;
 
   // Snapshot object identities, not just the count. A replacement guest
   // created while a dialog is open never inherits the old confirmation.
@@ -26,25 +26,30 @@ function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
     return current.size === snapshot.size && [...current].every(page => snapshot.has(page));
   }
   async function ask(win, message, detail, action, cancel = '取消') {
-    if (quitting() || exiting || (win ? prompting.has(win) : prompting.size)) return false;
-    if (win) prompting.add(win);
-    else exiting = true;
+    if (quitting()) return false;
     try {
       const options = { type:'question', title:'EasyLauncher', message, detail,
         buttons:[cancel, action], defaultId:0, cancelId:0, noLink:true };
       const answer = await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
       return answer.response === 1 && !quitting() && (!win || !win.isDestroyed());
     } catch {
-      return false;
-    } finally {
-      if (win) prompting.delete(win);
-      else exiting = false;
+      return null;
     }
   }
-  function confirmTab(win, index, state) {
+  function askWindow(win, ...args) {
+    if (prompting.has(win) || exits.size) return Promise.resolve(false);
+    const pending = ask(win, ...args).finally(() => prompting.delete(win));
+    prompting.set(win, pending);
+    return pending;
+  }
+  function confirmTab(win, index, state, name) {
     if (!guests.has(win) || win.isDestroyed() || !Number.isSafeInteger(index) || index < 1 ||
         typeof state !== 'string' || !Object.prototype.hasOwnProperty.call(warnings, state)) return false;
-    return ask(win, '关闭第 ' + index + ' 个游戏标签？', warnings[state], '关闭标签');
+    const label = typeof name === 'string' ? Array.from(name.slice(0,128)
+      .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069「」]/gu, '')
+      .replace(/(\d{4})\d+/g, '$1…').trim()).slice(0,32).join('') : '';
+    const target = '第 ' + index + ' 个游戏标签' + (label ? '「' + label + '」' : '');
+    return askWindow(win, '关闭' + target + '？', warnings[state], '关闭标签');
   }
   function protect(win) {
     let approved = null;
@@ -56,7 +61,7 @@ function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
       const snapshot = pages(win);
       if (!snapshot.size) return;
       event.preventDefault();
-      ask(win, '关闭游戏窗口？', '这个窗口中的 ' + snapshot.size + ' 个游戏标签会断开，相关自动任务也会停止。',
+      askWindow(win, '关闭游戏窗口？', '这个窗口中的 ' + snapshot.size + ' 个游戏标签会断开，相关自动任务也会停止。',
         '关闭窗口').then(ok => {
         if (!ok || win.isDestroyed() || !unchanged(snapshot, win)) return;
         approved = snapshot;
@@ -64,7 +69,18 @@ function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
       });
     });
   }
-  async function requestExit(restart) {
+  // Coalesce repeated requests of the same kind, but keep a saved Flash
+  // restart distinct from a tray quit. Never inherit a window's consent.
+  function requestExit(restart) {
+    if (exits.has(restart)) return exits.get(restart);
+    const pending = confirmExit(restart, exits.get(!restart)).finally(() => exits.delete(restart));
+    exits.set(restart, pending);
+    return pending;
+  }
+  async function confirmExit(restart, previous) {
+    if (previous) await previous;
+    if (prompting.size) await Promise.all(prompting.values());
+    if (quitting()) return;
     const snapshot = pages();
     const detail = snapshot.size ? '全部 ' + snapshot.size + ' 个游戏标签会断开，相关自动任务也会停止。' : '';
     const ok = await ask(null, restart ? '设置已保存，重启后生效。' : '退出 EasyLauncher？',
@@ -78,7 +94,7 @@ function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
   // Intercept quit before the launcher disarms login state or stops services.
   // Once accepted, the individual window close events must not prompt again.
   function allowQuit(event) {
-    if (quitting() || approvedQuit || !pages().size) return true;
+    if (quitting() || approvedQuit || (!exits.size && !prompting.size && !pages().size)) return true;
     event.preventDefault();
     void requestExit(false);
     return false;

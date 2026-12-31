@@ -57,11 +57,11 @@ test('declining to close a pending tab keeps the webview and recovery handler in
   const fn=text.slice(text.indexOf('async function removeTab('),text.indexOf('tab.recovery?.dispose();'));
   const prompts=[];
   const close=require('vm').runInNewContext('('+fn+'throw Error("unexpected teardown");})',{
-    tabs:[{id:1,index:1,_pendingConfirmation:true}],guestIdFor:()=>1,
+    tabs:[{id:1,index:1,name:'窗口1',_pendingConfirmation:true}],guestIdFor:()=>1,
     ipcRenderer:{invoke:async(...args)=>{prompts.push(args);return false;}}
   });
   await close(1);
-  assert.deepEqual(prompts,[['confirm-close-tab',1,'pending']]);
+  assert.deepEqual(prompts,[['confirm-close-tab',1,'pending','窗口1']]);
   assert.doesNotMatch(text,/tab\._webview\.src = 'about:blank'/);
 });
 

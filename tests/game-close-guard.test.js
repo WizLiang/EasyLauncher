@@ -48,7 +48,7 @@ function setup() {
 
 test('window close protects all open guests once and declining does not touch them',async()=>{
   const f=setup(), win=f.open(2), other=f.open();
-  win.close();win.close();f.app.quit();
+  win.close();win.close();
   assert.equal(f.dialogs.length,1);
   const {options,answer}=f.dialogs[0];
   assert.equal(f.dialogs[0].win,win);
@@ -111,6 +111,61 @@ test('immediate Flash restart includes the warning and arms relaunch only after 
   assert.equal(f.dialogs.length,2);
   assert.ok(win.closed);
 });
+test('quit waits for all open prompts and counts the remaining pages only after those decisions',async()=>{
+  const f=setup(), a=f.open(2), b=f.open();
+  a.close();
+  const tab=f.guard.confirmTab(b,1,'game');
+  f.app.quit();f.app.quit();
+  f.open();
+  assert.equal(f.dialogs.length,2);
+  assert.equal(await f.guard.confirmTab(a,1,'game'),false);
+  f.dialogs[0].answer(1);await flush();
+  assert.ok(a.closed&&!b.closed);
+  assert.equal(f.dialogs.length,2);
+  f.dialogs[1].answer(0);
+  assert.equal(await tab,false);
+  await flush();
+  assert.equal(f.dialogs.length,3);
+  assert.match(f.dialogs[2].options.message,/退出 EasyLauncher/);
+  assert.match(f.dialogs[2].options.detail,/2 个游戏标签/);
+  assert.equal(f.stops(),0);
+  f.dialogs[2].answer(0);await flush();
+  assert.ok(!b.closed&&!f.stops());
+});
+test('restart during a tab prompt asks separately, including after a dialog failure',async()=>{
+  const f=setup(), win=f.open();
+  const tab=f.guard.confirmTab(win,1,'game');
+  const restart=f.guard.restart();
+  assert.equal(f.guard.restart(),restart);
+  assert.equal(f.dialogs.length,1);
+  f.dialogs[0].fail(Error('dialog unavailable'));
+  assert.equal(await tab,null);
+  await flush();
+  assert.equal(f.relaunches(),0);
+  assert.equal(f.dialogs.length,2);
+  assert.match(f.dialogs[1].options.message,/重启/);
+  assert.equal(f.dialogs[1].options.buttons[0],'稍后');
+  f.dialogs[1].answer(1);await restart;
+  assert.equal(f.relaunches(),1);
+  assert.equal(f.stops(),1);
+});
+test('a declined quit does not discard a saved Flash restart and an accepted quit never relaunches',async()=>{
+  for(const response of [0,1]){
+    const f=setup();f.open();f.app.quit();
+    const restart=f.guard.restart();
+    assert.equal(f.dialogs.length,1);
+    f.dialogs[0].answer(response);await flush();
+    if(!response){
+      assert.equal(f.dialogs.length,2);
+      assert.match(f.dialogs[1].options.message,/重启/);
+      f.dialogs[1].answer(0);
+    }
+    await restart;
+    assert.equal(f.stops(),response);
+    assert.equal(f.relaunches(),0);
+    assert.equal(f.dialogs.length,response?1:2);
+  }
+});
 test('tab dialogs accept only known game windows, numbers and warning types',async()=>{
   const f=setup(), win=f.open();
   for(const args of [[{},1,'game'],[win,0,'game'],[win,1,'toString'],[win,1,['game']],[win,1,'custom']]){
@@ -131,11 +186,18 @@ test('tab dialogs accept only known game windows, numbers and warning types',asy
   assert.equal(f.dialogs.length,3);
 });
 
+test('tab labels use the displayed name with a bound and no control characters or full account numbers',async()=>{
+  const f=setup(), win=f.open();
+  const action=f.guard.confirmTab(win,1,'game','小号\n\u202e「123456789」'+'甲'.repeat(100));
+  assert.equal(f.dialogs[0].options.message,'关闭第 1 个游戏标签「小号1234…'+'甲'.repeat(25)+'」？');
+  f.dialogs[0].answer(0);assert.equal(await action,false);
+});
+
 function renderer(){
   const text=fs.readFileSync(require.resolve('../app/src/renderer/game.js'),'utf8');
   const body=text.slice(text.indexOf('async function removeTab('),text.indexOf('function switchTab(tabId)'));
-  const tabs=[], cleaned=[], dialogs=[];
-  const context={ tabs,openSidebar:null,activeTabId:null,clearTimeout,clearInterval,renderTabs(){},
+  const tabs=[], cleaned=[], dialogs=[], notices=[];
+  const context={ tabs,showReminder:(id,text)=>notices.push({id,text}),openSidebar:null,activeTabId:null,clearTimeout,clearInterval,renderTabs(){},
     window:{gameAPI:{debugLog(){}}},refreshMapPlayers(){},syncSpeedDisplay(){},
     guestIdFor:tab=>tab._webview?.guest,clearActivityReminders(){cleaned.push('reminders');},
     shopPanel:{refresh(){},forget(){cleaned.push('shop');}},
@@ -144,29 +206,36 @@ function renderer(){
   const close=vm.runInNewContext('('+body+')',context);
   function add(fields={}){
     const index=tabs.length+1;
-    const tab={id:'tab-'+index,index,_webview:{guest:index,stop(){cleaned.push('stop');},removeAllListeners(){}},
+    const tab={id:'tab-'+index,name:'窗口'+index,index,_webview:{guest:index,stop(){cleaned.push('stop');},removeAllListeners(){}},
       recovery:{dispose(){cleaned.push('dispose');}},...fields};
     tabs.push(tab);return tab;
   }
-  return {add,tabs,close,cleaned,dialogs};
+  return {add,tabs,close,cleaned,dialogs,notices};
 }
 test('the renderer only disposes the confirmed tab, with no cleanup on cancel, IPC failure or double click',async()=>{
   const f=renderer(), a=f.add(), b=f.add();
   const pending=f.close(b.id);await f.close(b.id);
-  assert.deepEqual(f.dialogs.map(d=>d.args),[['confirm-close-tab',2,'game']]);
+  assert.deepEqual(f.dialogs.map(d=>d.args),[['confirm-close-tab',2,'game','窗口2']]);
   f.dialogs[0].resolve(false);await pending;
+  assert.deepEqual(f.notices,[]);
   const failed=f.close(b.id);f.dialogs[1].reject(Error('lost host'));await failed;
   assert.deepEqual(f.tabs,[a,b]);assert.deepEqual(f.cleaned,[]);
-  const yes=f.close(b.id);f.dialogs[2].resolve(true);await yes;
+  assert.match(f.notices[0].text,/关闭确认失败/);
+  const unavailable=f.close(b.id);f.dialogs[2].resolve(null);await unavailable;
+  assert.match(f.notices[1].text,/无法显示/);
+  assert.deepEqual(f.tabs,[a,b]);assert.deepEqual(f.cleaned,[]);
+  const yes=f.close(b.id);f.dialogs[3].resolve(true);await yes;
   assert.deepEqual(f.tabs,[a]);
   assert.deepEqual(f.cleaned,['reminders','dispose',['cancel-account-tab',b.id],'shop','stop']);
 });
 test('changed tab identity, warning or order invalidates confirmation, even when its index is reused',async()=>{
   for(const change of [t=>{t._webview={guest:1};},t=>{t._webview.guest=3;},t=>{t.index=2;},
-    t=>{t._pendingConfirmation=true;},(t,tabs)=>{tabs[0]={...t};}]){
+    t=>{t.name='新页面';},t=>{t._pendingConfirmation=true;},(t,tabs)=>{tabs[0]={...t};}]){
     const f=renderer(), tab=f.add(), action=f.close(tab.id);
     change(tab,f.tabs);f.dialogs[0].resolve(true);await action;
     assert.equal(f.tabs.length,1);assert.deepEqual(f.cleaned,[]);
+    if(f.tabs[0]===tab)assert.match(f.notices[0].text,/已变化，已保留/);
+    else assert.deepEqual(f.notices,[]);
   }
 });
 test('empty login pickers and verified reentry retire without prompting, live tabs still require consent',async()=>{

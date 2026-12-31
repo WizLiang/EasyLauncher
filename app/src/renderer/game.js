@@ -952,13 +952,23 @@
         if (tab._confirmingClose) return;
         const page = tab._webview, index = tab.index, guest = guestIdFor(tab);
         const state = () => tab._pendingConfirmation ? (tab._officialOnly ? 'official' : 'pending') : 'game';
-        const warning = state();
+        const warning = state(), name = tab.name;
+        const kept = text => {
+          const id = guestIdFor(tab);
+          if (id != null && tabs.includes(tab)) showReminder(id, text);
+        };
         tab._confirmingClose = true;
         try {
-          if (await ipcRenderer.invoke('confirm-close-tab', index, warning) !== true) return;
-          if (tab._webview !== page || guestIdFor(tab) !== guest || tab.index !== index || state() !== warning) return;
-        } catch { return; }
-        finally { tab._confirmingClose = false; }
+          const confirmed = await ipcRenderer.invoke('confirm-close-tab', index, warning, name);
+          if (confirmed === false) return;
+          if (confirmed !== true) return kept('无法显示关闭确认，已保留当前页面。请重试。');
+          if (tab._webview !== page || guestIdFor(tab) !== guest || tab.index !== index ||
+              state() !== warning || tab.name !== name || !tabs.includes(tab)) {
+            return kept('标签或页面已变化，已保留当前页面。请重试。');
+          }
+        } catch {
+          return kept('关闭确认失败，已保留当前页面。请重试。');
+        } finally { tab._confirmingClose = false; }
       }
       const idx = tabs.indexOf(tab);
       if (idx === -1) return;
