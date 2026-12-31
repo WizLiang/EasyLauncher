@@ -92,6 +92,9 @@ test('mission merchant bytecode is traceable to its Haxe source and has no netwo
   for (const key of ['领取任务','一键领取筛选','停止领取筛选','全部赠送','5000','ShowTextBoxCommand','clientData']) {
     assert.ok(bytes.includes(key),key);
   }
+  for (const key of ['tabEnabled','focusRect','KEY_DOWN','KEY_UP','FOCUS_OUT']) {
+    assert.ok(bytes.includes(key),key);
+  }
   for (const key of ['sendMessage','ExternalInterface','URLLoader','__string_rec','HIDE_CONFIRM_ALERT']) {
     assert.ok(!bytes.includes(key),key);
   }

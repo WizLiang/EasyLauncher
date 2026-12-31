@@ -2,6 +2,8 @@
 import flash.display.DisplayObject;
 import flash.display.Sprite;
 import flash.events.Event;
+import flash.events.FocusEvent;
+import flash.events.KeyboardEvent;
 import flash.events.MouseEvent;
 import flash.events.TimerEvent;
 import flash.net.SharedObject;
@@ -571,7 +573,7 @@ import flash.utils.Timer;
  static function label(parent:Sprite,x:Int,y:Int,w:Int,value:String):TextField {
   var field = new TextField();
   field.defaultTextFormat = new TextFormat("Microsoft YaHei",13,0xffebba,true);
-  field.selectable = field.mouseEnabled = false;
+  field.selectable = field.mouseEnabled = field.tabEnabled = false;
   field.x = x;
   field.y = y;
   field.height = 22;
@@ -585,8 +587,9 @@ import flash.utils.Timer;
   var control = new Sprite();
   control.x = x;
   control.y = y;
-  control.mouseChildren = false;
-  control.buttonMode = click != null;
+  control.mouseChildren = control.tabChildren = false;
+  control.buttonMode = control.tabEnabled = click != null;
+  control.focusRect = true;
   var g = control.graphics;
   g.lineStyle(1,main ? 0xe6bd78 : 0x84603a);
   g.beginFill(main ? 0x884019 : 0x513720);
@@ -598,14 +601,35 @@ import flash.utils.Timer;
    caption.text = value;
   }
   if (main && caption.textWidth+4 < caption.width) caption.x = (w-caption.textWidth)/2-2;
-  if (click != null) control.addEventListener(MouseEvent.CLICK,function(e:MouseEvent) {
+  var pressed:UInt = 0;
+  function activate(e:Event) {
    e.stopPropagation();
+   // Flash synthesizes a CLICK for every Enter key-down on buttonMode sprites.
+   if (pressed != 0) return;
    try {
-    if (!mounted(this) || !bar.contains(control)) return;
+    if (ask != null || !mounted(this) || !bar.contains(control)) return;
     if (mode == "" && !ready()) { status.text = "角色或活动状态已变化，请重开任务卡页"; return; }
     click();
    } catch (_:Dynamic) { fail("无法确认任务卡状态，请重新打开"); }
-  });
+  }
+  if (click != null) {
+   control.addEventListener(MouseEvent.CLICK,activate);
+   // Activate on release. Holding Enter must not start a batch and
+   // immediately submit its native confirmation or repeat a request.
+   function key(e:KeyboardEvent) {
+    if (e.keyCode != 13 && e.keyCode != 32) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.type == KeyboardEvent.KEY_DOWN) pressed = e.keyCode;
+    else if (pressed == e.keyCode) {
+     pressed = 0;
+     if (control.stage != null && control.stage.focus == control) activate(e);
+    }
+   }
+   control.addEventListener(KeyboardEvent.KEY_DOWN,key);
+   control.addEventListener(KeyboardEvent.KEY_UP,key);
+   control.addEventListener(FocusEvent.FOCUS_OUT,function(_:FocusEvent) { pressed = 0; });
+  }
   parent.addChild(control);
   return control;
  }
