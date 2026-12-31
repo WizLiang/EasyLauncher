@@ -43,7 +43,7 @@ function combineActivityFallbacks(bytes, features, movie, report, adapters = {
   const remaining = () => [...features].filter(key => !applied.includes(key)).join('');
   function addViews() {
     const keys = remaining();
-    if (!/[djw]/.test(keys)) return;
+    if (!/[djmw]/.test(keys)) return;
     const views = adapters.patchActivityViews(output, keys, output === bytes ? movie : undefined);
     if (!views) return;
     output = views.bytes;
