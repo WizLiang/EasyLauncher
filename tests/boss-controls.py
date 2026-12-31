@@ -7,6 +7,7 @@ import subprocess
 import re
 s=Path(__file__).resolve().parents[1].joinpath('scripts/activity/EasyBoss.hx').read_text(encoding='utf-8')
 s=(s[s.index(' static function controls'):s.index(' static function run')]+
+   s[s.index(' static function layerOf'):s.index(' static function battleComponent')]+
    s[s.index(' static function confirmConflict'):s.index(' static function beastPrompt')])
 s=re.sub(r'untyped __global__\["flash.utils.getQualifiedClassName"\]\((\w+)\)',r'\1.cls',s)
 s=re.sub(r'untyped __as__\((\w+),[\w.]+\)',r'\1',s)
@@ -61,8 +62,19 @@ class Item {
   (centerOnly && p.x!=top.box.x+top.box.width/2) || (edgeOnly && p.x==top.box.x+top.box.width/2) ? [top] : [top,overlay];
 }
 class Smoke {
+ static var defs:Dynamic={MAIN_UI:"main",FIGHT_UI:"fight"};
+ static function lookup(name:String):Dynamic {
+  if(name=="com.tencent.morefun.naruto.plugin.ui.layer.def.LayerDef")return defs;
+  if(name=="com.tencent.morefun.naruto.plugin.ui.layer.LayerManager")
+   return {singleton:{findLayerByName:function(key:String)return "layer:"+key}};
+  throw name;
+ }
 '''+s+'''
  static function main(){
+  if(layerOf("MAIN_UI")!="layer:main" || layerOf("FIGHT_UI")!="layer:fight" ||
+     layerOf("UNKNOWN")!=null)throw "incorrect scene or combat layer";
+  defs=null;
+  if(layerOf("MAIN_UI")!=null)throw "missing layer definitions";
   if(captureWindow(0,200,600,1)!="closed" ||
      captureWindow(300,200,600,1)!="planned" ||
      captureWindow(200,200,600,2)!="planned" ||

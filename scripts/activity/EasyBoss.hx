@@ -758,7 +758,11 @@ import flash.system.ApplicationDomain;
   var prefix="com.tencent.morefun.naruto.plugin.ui.layer.";
   var layers=lookup(prefix+"LayerManager");
   var defs=lookup(prefix+"def.LayerDef");
-  return layers.singleton.findLayerByName(untyped defs[key]);
+  // Dynamic indexing on a Flash class can throw even when its static
+  // fields are present. Read only the two layers this adapter uses.
+  if(layers==null || layers.singleton==null || defs==null)return null;
+  var name:Dynamic=key=="MAIN_UI" ? defs.MAIN_UI : (key=="FIGHT_UI" ? defs.FIGHT_UI : null);
+  return name==null ? null : layers.singleton.findLayerByName(name);
  }
  static function battleComponent(app:Dynamic,key:String):Dynamic {
   var name="com.tencent.morefun.naruto.plugin.battle."+key;
