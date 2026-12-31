@@ -180,6 +180,9 @@ function start({ app, paths, settings, resource }) {
     work.catch(error => log('屏蔽其他玩家：' + error.message));
   }
   let officialSessions, homeLaunch;
+  const closeGuard = require('./game-close-guard').createGameCloseGuard({
+    app, dialog, guests, plans:win => officialSessions?.plans.get(win), quitting:() => quitting
+  });
   let upgradeState, partitionLayout;
   const forwardedEscape = new Set();
   const escortWatchFocus = new WeakSet();
@@ -320,6 +323,7 @@ function start({ app, paths, settings, resource }) {
     const width=Math.min(1440,Math.floor(area.width*.95),Math.floor((area.height*.95-extraHeight)*16/9)+extraWidth);
     const win = makeWindow({ width, height:Math.round((width-extraWidth)*9/16)+extraHeight, minWidth:640, minHeight:dedicatedLayout?404:360+extraHeight, game:true });
     games.add(win); guests.set(win, new Set());
+    closeGuard.protect(win);
     shortcuts(win.webContents, win);
     win.once('closed', () => officialSessions.cancel(win));
     win.webContents.on('will-attach-webview', (event, preferences, params) => {
@@ -1008,6 +1012,11 @@ function start({ app, paths, settings, resource }) {
       throw new Error('不支持的前瞻操作');
     });
     handle('quit', () => app.quit());
+    handle('confirm-close-tab', (event, index, state) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!games.has(win) || win.webContents !== event.sender) return false;
+      return closeGuard.confirmTab(win, index, state);
+    });
     handle('set-setting', async (_event, key, value) => {
       checkSettingChange(guests, key);
       if (key === 'startupAccount') {
@@ -1095,10 +1104,7 @@ function start({ app, paths, settings, resource }) {
         videoCache.enabled = value;
         if (value) await videoCache.start();
       }
-      if (key === 'flashChoice') {
-        const result = await dialog.showMessageBox({ title: 'EasyLauncher', message: '设置已保存，重启后生效。', buttons: ['稍后', '立即重启'], defaultId: 0, cancelId: 0 });
-        if (result.response === 1) { app.relaunch(); app.quit(); }
-      }
+      if (key === 'flashChoice') await closeGuard.restart();
       return settings.all();
     });
     handle('battle-replays', async (event, action, id) => {
@@ -1893,7 +1899,8 @@ function start({ app, paths, settings, resource }) {
   app.on('window-all-closed', () => {});
   app.on('activate', showLauncherWhenReady);
   let quitting = false;
-  app.on('before-quit', () => {
+  app.on('before-quit', event => {
+    if (!closeGuard.allowQuit(event)) return;
     quitting = true;
     officialSessions?.disarmForQuit();
     cdnPreview.stop();
@@ -1973,10 +1980,10 @@ function start({ app, paths, settings, resource }) {
         type:'warning', title:'EasyLauncher',
         message:'无法采集或写入内存记录，已停止采样。请检查磁盘空间和日志目录权限后重启。'
       }));
-      app.once('before-quit',stopMemoryLog);
+      app.once('will-quit',stopMemoryLog);
     }else if(development&&process.argv.includes('--perf')){
       const stopPerformanceLog=require('./performance-log')(app,paths.logs,()=>({windows:games.size,guests:[...guests.values()].reduce((sum,set)=>sum+set.size,0)}));
-      app.once('before-quit',stopPerformanceLog);
+      app.once('will-quit',stopPerformanceLog);
     }
     try { boss.bind(settings.get('shortcuts')['boss-key']); } catch(error) { bossError=error.message;log(bossError); }
     await systemIcons.ready;

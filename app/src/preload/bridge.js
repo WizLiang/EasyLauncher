@@ -11,6 +11,7 @@ invoke.add('export-diagnostics');
 invoke.add('share-diagnostics');
 invoke.add('account-backups');
 invoke.add('refresh-game');
+invoke.add('confirm-close-tab');
 invoke.add('ninja-awakening');
 receive.add('ninja-awakening-progress');
 invoke.add('operation-recording');

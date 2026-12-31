@@ -1,0 +1,89 @@
+'use strict';
+
+const warnings = {
+  game: '关闭会断开这个标签里的游戏，并停止该标签的自动任务。',
+  pending: '角色尚未确认，关闭后可能需要重新登录。若加载卡住，建议先在原标签重试。',
+  official: '官方尚未确认角色，关闭后可从账号卡重新尝试。'
+};
+
+function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
+  const prompting = new Set();
+  let exiting = false, approvedQuit = false;
+
+  // Snapshot object identities, not just the count. A replacement guest
+  // created while a dialog is open never inherits the old confirmation.
+  function pages(owner) {
+    const result = new Set();
+    for (const [win, tabs] of guests) {
+      if ((owner && owner !== win) || win.isDestroyed()) continue;
+      for (const guest of tabs) if (!guest.isDestroyed()) result.add(guest);
+      for (const plan of plans(win)?.values() || []) if (plan.started) result.add(plan);
+    }
+    return result;
+  }
+  function unchanged(snapshot, owner) {
+    const current = pages(owner);
+    return current.size === snapshot.size && [...current].every(page => snapshot.has(page));
+  }
+  async function ask(win, message, detail, action, cancel = '取消') {
+    if (quitting() || exiting || (win ? prompting.has(win) : prompting.size)) return false;
+    if (win) prompting.add(win);
+    else exiting = true;
+    try {
+      const options = { type:'question', title:'EasyLauncher', message, detail,
+        buttons:[cancel, action], defaultId:0, cancelId:0, noLink:true };
+      const answer = await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+      return answer.response === 1 && !quitting() && (!win || !win.isDestroyed());
+    } catch {
+      return false;
+    } finally {
+      if (win) prompting.delete(win);
+      else exiting = false;
+    }
+  }
+  function confirmTab(win, index, state) {
+    if (!guests.has(win) || win.isDestroyed() || !Number.isSafeInteger(index) || index < 1 ||
+        typeof state !== 'string' || !Object.prototype.hasOwnProperty.call(warnings, state)) return false;
+    return ask(win, '关闭第 ' + index + ' 个游戏标签？', warnings[state], '关闭标签');
+  }
+  function protect(win) {
+    let approved = null;
+    win.on('close', event => {
+      if (quitting()) return;
+      const accepted = approved;
+      approved = null;
+      if (accepted && unchanged(accepted, win)) return;
+      const snapshot = pages(win);
+      if (!snapshot.size) return;
+      event.preventDefault();
+      ask(win, '关闭游戏窗口？', '这个窗口中的 ' + snapshot.size + ' 个游戏标签会断开，相关自动任务也会停止。',
+        '关闭窗口').then(ok => {
+        if (!ok || win.isDestroyed() || !unchanged(snapshot, win)) return;
+        approved = snapshot;
+        win.close();
+      });
+    });
+  }
+  async function requestExit(restart) {
+    const snapshot = pages();
+    const detail = snapshot.size ? '全部 ' + snapshot.size + ' 个游戏标签会断开，相关自动任务也会停止。' : '';
+    const ok = await ask(null, restart ? '设置已保存，重启后生效。' : '退出 EasyLauncher？',
+      detail, restart ? '立即重启' : '退出启动器', restart ? '稍后' : '取消');
+    if (!ok || !unchanged(snapshot)) return;
+    if (restart) app.relaunch();
+    approvedQuit = true;
+    try { app.quit(); }
+    finally { approvedQuit = false; }
+  }
+  // Intercept quit before the launcher disarms login state or stops services.
+  // Once accepted, the individual window close events must not prompt again.
+  function allowQuit(event) {
+    if (quitting() || approvedQuit || !pages().size) return true;
+    event.preventDefault();
+    void requestExit(false);
+    return false;
+  }
+  return { confirmTab, protect, allowQuit, restart:() => requestExit(true) };
+}
+
+module.exports = { createGameCloseGuard };
