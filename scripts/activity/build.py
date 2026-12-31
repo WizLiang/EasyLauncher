@@ -13,6 +13,7 @@ adapters = {
     'battleStatus': 'EasyBattleStatus',
     'jigsaw': 'EasyJigsaw',
     'missionCards': 'EasyMissionCards',
+    'missionMerchant': 'EasyMissionMerchant',
     'carnival': 'EasyCarnivalOdds',
     'street': 'EasyStreet',
     'mailFilter': 'EasyMailFilter',

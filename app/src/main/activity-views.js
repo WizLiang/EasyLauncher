@@ -2,14 +2,14 @@
 const { createHash } = require('crypto');
 const { activityClasses } = require('./activity-classes');
 const { jigsawBindings, jigsawOwner, jigsawItem, jigsawHelper } = require('./jigsaw-view');
-const { missionBindings, missionOwner, missionItem, missionHelper } = require('./mission-cards-view');
+const { missionBindings, missionOwner, missionDependencies, merchant, missionHelper } = require('./mission-cards-view');
 const { tag, MAX_MOVIE } = require('./visibility-swf');
 const zlib = require('zlib');
 
 const prefix = 'com.tencent.morefun.naruto.plugin.operatingActivity.activitys.';
 const targets = new Map();
 targets.set(missionOwner, 'm');
-targets.set(missionItem, null);
+for (const dependency of missionDependencies) targets.set(dependency, null);
 targets.set(jigsawOwner, 'j');
 targets.set(jigsawItem, null);
 targets.set(prefix + 'carnival_2017.Carnival_2017Page3View', 'c');
@@ -118,7 +118,7 @@ function patchViews(movie, features, training, damo, extendBase = false) {
     for (const owner of abc.classes.keys()) {
       const key = targets.get(owner);
       if (!key || !features.includes(key) || (key === 'w' && !training)) continue;
-      if (key === 'm' && block.data.includes('EasyMissionCards')) continue;
+      if (key === 'm' && (used.has('m') || block.data.includes('EasyMissionCards') || block.data.includes(merchant))) continue;
       if (key === 'j' && (block.data.includes('EasyJigsaw') || block.data.includes('easyJigsaw'))) continue;
       const group = bindings(abc, owner, key);
       if (!group) continue;
@@ -133,7 +133,8 @@ function patchViews(movie, features, training, damo, extendBase = false) {
       if (!used.has(key)) {
         const data = key === 'c' ? Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.carnivalOdds\0'),
           Buffer.from(require('./carnivalodds-adapter.json').abc,'base64')]) :
-          key === 'm' ? missionHelper() : key === 'j' ? jigsawHelper() : key === 'w' ? training : damo();
+          key === 'm' ? missionHelper(calls.some(c => c.helper === merchant)) :
+          key === 'j' ? jigsawHelper() : key === 'w' ? training : damo();
         output.push(tag(82, data));
       }
       used.add(key);
