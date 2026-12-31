@@ -1,8 +1,14 @@
 'use strict';
 
-const pkg = 'com.tencent.morefun.naruto.plugin.operatingActivity.activitys.christmas.item.';
-const missionOwner = pkg + 'ChristmasTaskView';
-const missionItem = pkg + 'ChrisTaskItem';
+const base = 'com.tencent.morefun.naruto.plugin.operatingActivity.activitys.christmas.';
+const missionOwner = base + 'item.ChristmasTaskView';
+const missionItem = base + 'item.ChrisTaskItem';
+const executor = base + 'ChristmasProtoExecuter';
+const model = base + 'ChristmasModel';
+const remove = base + 'command.DelteTaskCommand';
+const give = base + 'command.ZengSongTaskCommand';
+const missionDependencies = [missionItem, executor, model, remove, give];
+const merchant = 'EasyMissionMerchant';
 
 function missionBindings(abc) {
   const view = abc.classes.get(missionOwner), item = abc.classes.get(missionItem);
@@ -19,6 +25,27 @@ function missionBindings(abc) {
   if (!refresh || refresh.locals < 3 || refresh.code.indexOf(0x47) !== refresh.code.length - 1 ||
       !close || !close.locals || !body(item, 'data', 'void,Object', 3) ||
       !body(item, '_click', 'void,MouseEvent') || !body(item, 'conFirm', 'void,int,Object,Boolean')) return null;
+  // Only offer batches when the model, both actions and all three native
+  // responses are present together. A view update alone is not a receipt.
+  const replies = ['onGetTaskRet', 'deleteTaskRet', 'onSendTaskRet'].map(name =>
+    body(abc.classes.get(executor), name, 'void,SocketProtocol'));
+  const field = (owner, name, type) => {
+    const slot = abc.classes.get(owner)?.get(name);
+    return slot?.kind === 0 && slot.type === type;
+  };
+  const ctor = owner => abc.signatures[abc.classes.get(owner)?.get('$init')?.value]?.slice(1).join(',');
+  if (replies.every(b => b && b.locals >= 2 && b.code.indexOf(0x47) === b.code.length - 1) &&
+      new Set(replies).size === replies.length &&
+      field(model, 'taskInfo', 'Array') && field(model, 'friArr', 'Array') && field(model, 'endTime', 'uint') &&
+      field(remove, 'index', 'int') && ctor(remove) === 'int' &&
+      field(give, 'index', 'int') && field(give, 'name', 'ProtoPlayerKey') && ctor(give) === 'ProtoPlayerKey,int') {
+    return [
+      {body:refresh, helper:merchant, action:'refresh', fields:[layout.id,0,0], registers:[0,2,1]},
+      {body:close, helper:merchant, action:'close', fields:[layout.id], before:true},
+      ...replies.map(b => ({body:b, helper:merchant, action:'reply', fields:[0], registers:[1]}))
+    ];
+  }
+  // Older resources with only a compatible view retain single-card mode.
   const helper = 'EasyMissionCards';
   return [
     {body:refresh, helper, action:'refresh', fields:[layout.id,0], registers:[0,2]},
@@ -26,9 +53,10 @@ function missionBindings(abc) {
   ];
 }
 
-function missionHelper() {
+function missionHelper(batch = false) {
+  const adapter = batch ? require('./missionmerchant-adapter.json') : require('./missioncards-adapter.json');
   return Buffer.concat([Buffer.alloc(4),Buffer.from('EasyLauncher.missionCards\0'),
-    Buffer.from(require('./missioncards-adapter.json').abc,'base64')]);
+    Buffer.from(adapter.abc,'base64')]);
 }
 
-module.exports = {missionOwner, missionItem, missionBindings, missionHelper};
+module.exports = {missionOwner, missionItem, missionDependencies, merchant, missionBindings, missionHelper};

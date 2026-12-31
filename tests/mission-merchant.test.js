@@ -1,0 +1,106 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { execFileSync, spawnSync } = require('node:child_process');
+const { readFileSync } = require('node:fs');
+const { createHash } = require('node:crypto');
+const { activityClasses } = require('../app/src/main/activity-classes');
+const { patchActivityViews, readActivityCode } = require('../app/src/main/activity-code-swf');
+const { missionOwner, missionDependencies, missionHelper } = require('../app/src/main/mission-cards-view');
+const { tag } = require('../app/src/main/visibility-swf');
+
+// Empty synthetic methods and typed slots, no third-party code or resources.
+function merchantMovie({missing='', recipient='ProtoPlayerKey', ambiguous=false} = {}) {
+  const root = 'com.tencent.morefun.naruto.plugin.operatingActivity.activitys.christmas';
+  const strings = [root, root+'.item', root+'.command'], names = [], methods = [], classes = [];
+  const b = (...values) => Buffer.from(values);
+  function name(value,ns=4) {
+    const id = strings.push(value);
+    return names.push(b(7,ns,id));
+  }
+  function method(types) {
+    const [result,...args] = types;
+    return methods.push(b(args.length, result ? name(result) : 0, ...args.map(t=>name(t)),0,0))-1;
+  }
+  function owner(ns,key,fields,functions={},args=[]) {
+    const traits = Object.entries(fields).map(([property,type],i)=>b(name(property),0,i+1,name(type),0));
+    for (const [key,signature] of Object.entries(functions)) {
+      traits.push(b(name(key === missing ? 'renamed' : key),key === 'data' ? 3 : 1,0,method(['void',...signature])));
+    }
+    classes.push(Buffer.concat([b(name(key,ns),0,0,0,method([null,...args]),traits.length),...traits]));
+  }
+  owner(2,'ChristmasTaskView',{m_layout:'EasyLayout'},{updateData:['uint','Array'],dispose:[]});
+  owner(2,'ChrisTaskItem',{}, {data:['Object'],_click:['MouseEvent'],conFirm:['int','Object','Boolean']});
+  const firstReply = methods.length;
+  owner(1,'ChristmasProtoExecuter',{}, {onGetTaskRet:['SocketProtocol'],deleteTaskRet:['SocketProtocol'],onSendTaskRet:['SocketProtocol']});
+  owner(1,'ChristmasModel',{taskInfo:'Array',friArr:'Array',endTime:'uint'});
+  owner(3,'DelteTaskCommand',{index:'int'}, {}, ['int']);
+  owner(3,'ZengSongTaskCommand',{index:'int',name:'ProtoPlayerKey'}, {}, [recipient,'int']);
+  const data = Buffer.concat([
+    b(0,0,0,0,0,16,0,46,0,1,1,1,strings.length+1),
+    ...strings.map(s=>Buffer.concat([b(s.length),Buffer.from(s)])),
+    b(5,22,1,22,2,22,3,22,0,1,names.length+1),...names,
+    b(methods.length),...methods,b(0,classes.length),...classes,
+    ...classes.map(()=>b(0,0)),b(0,methods.length),
+    ...methods.map((_,i)=>ambiguous && i === firstReply ?
+      b(i,1,4,0,1,4,0xd0,0x30,0x47,0x47,0,0) :
+      b(i,1,4,0,1,3,0xd0,0x30,0x47,0,0))
+  ]);
+  const movie = Buffer.concat([Buffer.from('FWS\x0b','binary'),Buffer.alloc(9),tag(82,data),Buffer.alloc(2)]);
+  movie.writeUInt32LE(movie.length,4);
+  return movie;
+}
+
+test('mission merchant binds three distinct receipts after native processing and mounts once', () => {
+  const original = merchantMovie();
+  const result = patchActivityViews(original,'m');
+  assert.equal(result.applied,'m');
+  const [helper,host] = readActivityCode(result.bytes).code;
+  assert.deepEqual(helper.data,missionHelper(true));
+  const abc = activityClasses(host.data,new Set([missionOwner,...missionDependencies]));
+  const executor = [...abc.classes.keys()].find(n=>n.endsWith('.ChristmasProtoExecuter'));
+  for (const name of ['onGetTaskRet','deleteTaskRet','onSendTaskRet']) {
+    const body = abc.methods.get(abc.classes.get(executor).get(name).value);
+    assert.deepEqual([...body.code.slice(0,3)],[0xd0,0x30,0x60]);
+    assert.deepEqual([...body.code.slice(-5,-3)],[0xd1,0x4f]);
+    assert.deepEqual([...body.code.slice(-2)],[1,0x47]);
+    assert.ok(body.stack >= 2);
+  }
+  const update = abc.methods.get(abc.classes.get(missionOwner).get('updateData').value);
+  assert.ok(update.code.includes(Buffer.from([0xd2,0xd1,0x4f])));
+  assert.equal(update.stack,4);
+  assert.equal(patchActivityViews(result.bytes,'m'),null);
+  assert.equal(patchActivityViews(original,'d'),null);
+});
+
+test('incomplete contracts never expose paid batches or gifts', () => {
+  for (const variant of [{missing:'onGetTaskRet'},{missing:'deleteTaskRet'},
+    {missing:'onSendTaskRet'},{recipient:'String'},{ambiguous:true}]) {
+    const output = patchActivityViews(merchantMovie(variant),'m');
+    const [helper,host] = readActivityCode(output.bytes).code;
+    assert.deepEqual(helper.data,missionHelper(false));
+    assert.ok(!host.data.includes('EasyMissionMerchant'));
+  }
+});
+
+test('mission merchant bytecode is traceable to its Haxe source and has no network or IPC bridge', () => {
+  const source = readFileSync(require.resolve('../scripts/activity/EasyMissionMerchant.hx'),'utf8').replace(/\r\n/g,'\n');
+  const {source:digest,abc} = require('../app/src/main/missionmerchant-adapter.json');
+  assert.equal(createHash('sha256').update(source).digest('hex'),digest);
+  const bytes = Buffer.from(abc,'base64');
+  assert.equal(bytes.readUInt32LE(0),0x002e0010);
+  for (const key of ['领取任务','一键领取筛选','停止领取筛选','全部赠送','5000','ShowTextBoxCommand','clientData']) {
+    assert.ok(bytes.includes(key),key);
+  }
+  for (const key of ['tabEnabled','focusRect','KEY_DOWN','KEY_UP','FOCUS_OUT']) {
+    assert.ok(bytes.includes(key),key);
+  }
+  for (const key of ['sendMessage','ExternalInterface','URLLoader','__string_rec','HIDE_CONFIRM_ALERT']) {
+    assert.ok(!bytes.includes(key),key);
+  }
+});
+
+test('merchant verifies each receipt, stops on stale cards and protects gifted or completed cards', t => {
+  if (spawnSync('haxe',['--version']).error?.code === 'ENOENT') return t.skip('requires Haxe');
+  execFileSync('haxe',['-cp','scripts/activity','-main','MissionMerchantTest','--interp']);
+});
