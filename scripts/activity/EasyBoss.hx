@@ -412,9 +412,11 @@ import flash.system.ApplicationDomain;
   // when the game routes hit testing to the panel instead of that button.
   var panelAction=(view=="confirm" && prompt!=null) || (view=="reward" && (reward!=null || clearPanelCenter));
   if(actionPanel!=null && competing && !clearPanelCenter)return beastPanel ? view+"-covered" : "covered";
+  var retry=request=="retry-reward" && beastPanel && view=="reward" && !battle;
   if(eventType!="" && (points!="" || direct || panelAction) &&
-     (request=="controls" || request=="press-"+view+"-"+eventType)) {
+     (request=="controls" || request=="press-"+view+"-"+eventType || retry)) {
    if(request=="controls")return "flash-"+eventType+"-"+view;
+   if(beastPanel && view=="reward" && !sameReward(actionPanel,target,eventType,retry))return "reward-changed";
    target.dispatchEvent(new flash.events.MouseEvent(eventType,true,false,box.width/2,box.height/2,null,false,false,false,eventType=="mouseDown"));
    return "sent";
   }
@@ -424,6 +426,19 @@ import flash.system.ApplicationDomain;
   if(isPortrait && points=="") return blocked ? "portrait21-"+(matchedHeader?"layout":"named")+"-"+obstacle : "portrait-empty";
   if(points=="") return beastPanel ? view+"-covered" : "covered";
   return view+":"+stage.stageWidth+":"+stage.stageHeight+";"+points;
+ }
+ // Weak keys do not keep a dismissed panel (or the stage) alive between fights.
+ static var rewardTargets:flash.utils.Dictionary;
+ static var nativeReward:Bool;
+ static function sameReward(panel:DisplayObject,button:DisplayObject,event:String,retry:Bool):Bool {
+  if(panel==null)return false;
+  if(retry)return rewardTargets!=null && untyped rewardTargets[panel]=="panel" &&
+   (button==null ? nativeReward : !nativeReward && untyped rewardTargets[button]==event);
+  rewardTargets=new flash.utils.Dictionary(true);
+  untyped rewardTargets[panel]="panel";
+  nativeReward=button==null;
+  if(button!=null)untyped rewardTargets[button]=event;
+  return true;
  }
  static function checked(button:DisplayObject):Int {
   var found=-1;
@@ -507,6 +522,8 @@ import flash.system.ApplicationDomain;
    var name:String=scenes.getSceneInfo(id).name;
    var beast=kind=="beast";
    var inside=beast ? beastScene(name) || (name!=null && name.indexOf("抓捕")>=0 && verifiedBeastPanel(id,self.isBattling)) : foxScene(name);
+   if(beast && (action.indexOf("return-state:")==0 || action.indexOf("home:")==0))
+    return returnFromBeast(app,action,id,name,inside);
    // The official map can already be loaded during preparation while WBModel is stale.
    // Entry from outside still requires an open event. Actions inside verify the HUD.
    if(inside) {
@@ -524,11 +541,31 @@ import flash.system.ApplicationDomain;
         hud!="flash-click-foxOn1" && hud!="flash-mouseDown-foxOn1")))return "waiting";
     return leaveFox(stage,layerOf("MAIN_UI"));
    }
-   if(beast && action=="leave:"+id && !self.isBattling && !app.isFightLock){
-    if(beastControl(app,id,"inspect:"+id)!="map0")return "unknown";
+   if(beast && action=="retry-reward:"+id){
+    if(self.isBattling || app.isFightLock || rewardTargets==null)return "unknown";
+    if(nativeReward)return beastControl(app,id,action);
+    var manager=lookup("com.tencent.morefun.naruto.plugin.ui.layer.LayerManager");
+    if(manager==null)return "missing";
+    return controls(manager.singleton.stage,true,false,"retry-reward");
+   }
+   if(beast && action=="leave:"+id){
+    if(self.isBattling)return "unknown";
+    if(app.isFightLock)return "busy";
+    var quota=beastControl(app,id,"inspect:"+id);
+    if(quota=="missing" || quota=="no-count"){
+     // The box scan succeeded but this skin only exposes the counter on stage.
+     var manager=lookup("com.tencent.morefun.naruto.plugin.ui.layer.LayerManager");
+     if(manager==null)return "missing";
+     quota=controls(manager.singleton.stage,true,false,"controls");
+    }
+    if(quota!="map0")return "unknown";
     var exit=lookup("guildBeast.command.RequestLeaveGuildBeastDungeonCommand");
     if(exit==null)return "missing";
     untyped __new__(exit).call();
+    leftBeast=id;
+    leftAt=flash.Lib.getTimer();
+    landing=0;
+    goingHome=false;
     return "sent";
    }
    if(beast && (action.indexOf("inspect:")==0 || action.indexOf("activate:")==0 || action.indexOf("auto:")==0))
@@ -590,6 +627,39 @@ import flash.system.ApplicationDomain;
    cmd.call();
    return "sent";
   } catch(e:Dynamic) { return action=="controls" ? "control-error" : "unknown"; }
+ }
+ // Only follow a confirmed dungeon exit to its first stable landing map.
+ static var leftBeast:Int=0;
+ static var leftAt:Int=0;
+ static var landing:Int=0;
+ static var goingHome:Bool=false;
+ static function returnFromBeast(app:Dynamic,action:String,id:Int,name:String,inside:Bool):String {
+  var elapsed=flash.Lib.getTimer()-leftAt;
+  var travel=action=="home:"+leftBeast+":"+id;
+  if(leftBeast<=0 || elapsed<0 || elapsed>45000 || (!travel && action!="return-state:"+leftBeast))
+   return "unknown";
+  var self=app.selfInfo;
+  if(self.isBattling || self.isEscort || self.teamId>0)return "unknown";
+  if(id==leftBeast || self.isInDungeon || app.isFightLock)return "waiting";
+  if(inside || name==null || name=="" || name.indexOf("抓捕")>=0)return "unknown";
+  if(!self.state.getFlagByName("ACTION_CAN_WALK") || !self.state.getFlagByName("ACTION_CAN_CHANGE_SCENE") ||
+     !self.state.getFlagByName("ACTION_CAN_TRANSPORT"))return "waiting";
+  if(name.indexOf("木叶村")==0){leftBeast=0;return "village";}
+  if(landing!=0 && landing!=id)return "unknown";
+  var boxes=lookup("com.tencent.morefun.naruto.plugin.ui.box.BoxManager").showingList;
+  if(boxes==null)return "unknown";
+  var k=0;
+  while(untyped __has_next__(boxes,k)){
+   var box:Dynamic=untyped __foreach__(boxes,k);
+   if(box!=null && box.isShow && box.stage!=null && box.visible)return "waiting";
+  }
+  if(!travel){landing=id;return "outside:"+id;}
+  if(goingHome || landing!=id)return "unknown";
+  var home=lookup("player.commands.RequestGohomeCommand");
+  if(home==null)return "missing";
+  goingHome=true;
+  untyped __new__(home).call();
+  return "sent";
  }
  // guildBeastOpenFlag enables the feature, not a particular guild's event.
  // Only "booking" may start the guild activity list's read-only query. A state
@@ -688,7 +758,11 @@ import flash.system.ApplicationDomain;
   var prefix="com.tencent.morefun.naruto.plugin.ui.layer.";
   var layers=lookup(prefix+"LayerManager");
   var defs=lookup(prefix+"def.LayerDef");
-  return layers.singleton.findLayerByName(untyped defs[key]);
+  // Dynamic indexing on a Flash class can throw even when its static
+  // fields are present. Read only the two layers this adapter uses.
+  if(layers==null || layers.singleton==null || defs==null)return null;
+  var name:Dynamic=key=="MAIN_UI" ? defs.MAIN_UI : (key=="FIGHT_UI" ? defs.FIGHT_UI : null);
+  return name==null ? null : layers.singleton.findLayerByName(name);
  }
  static function battleComponent(app:Dynamic,key:String):Dynamic {
   var name="com.tencent.morefun.naruto.plugin.battle."+key;
@@ -882,8 +956,12 @@ import flash.system.ApplicationDomain;
    }
    return "sent";
   }
-  if(request!="activate:"+id+":"+view)return "unknown";
-  if(reward!=null)reward.close();
+  var retry=request=="retry-reward:"+id && reward!=null;
+  if(!retry && request!="activate:"+id+":"+view)return "unknown";
+  if(reward!=null){
+   if(!sameReward(reward,null,"native",retry))return "reward-changed";
+   reward.close();
+  }
   else button.dispatchEvent(new flash.events.MouseEvent("click",true));
   return "sent";
  }

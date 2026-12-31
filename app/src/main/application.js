@@ -857,8 +857,10 @@ function start({ app, paths, settings, resource }) {
             }
             return await priority.ui.read()==='village'&&alive();
           }
-          // Entry and retreat acknowledgements are not proof that the map was left.
-          for(let n=0;n<1800&&alive()&&current();n++){
+          // After a beast exit the adapter has already waited for the landing.
+          // Independently confirm the village before resuming daily work.
+          const polls=capture?30:1800;
+          for(let n=0;n<polls&&alive()&&current();n++){
             if(await priority.ui.read()==='village')return true;
             await priority.sleep();
           }

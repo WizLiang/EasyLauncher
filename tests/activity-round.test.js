@@ -86,7 +86,9 @@ test('beast can use a legacy map and retreat, then the native reward, from a bac
    if(view==='reward')return 'covered';
    return view==='map0'?'map0':'flash-click-'+view;
   }
+  if(action==='return-state:42')return 'village';
   commands.push(action);
+  if(action==='leave:42'){assert.equal(view,'map0');return 'sent';}
   if(view==='reward'){
    assert.equal(action,'activate:42:reward');
    view='map0';
@@ -99,7 +101,8 @@ test('beast can use a legacy map and retreat, then the native reward, from a bac
  };
  const result=await runner.run({...args,action:'auto',backgroundFlash:true,focused:()=>false,notify:m=>messages.push(m)});
  assert.match(result,/剩余攻击次数为 0/);
- assert.deepEqual(commands,['press-map1-click:42','press-fight-click:42','press-confirm-click:42','activate:42:reward']);
+ assert.deepEqual(commands,['press-map1-click:42','press-fight-click:42','press-confirm-click:42','activate:42:reward','leave:42']);
+ assert.match(result,/已返回木叶村/);
  assert.deepEqual(sent,[]);
  assert.equal(messages.filter(m=>m.includes('核对剩余攻击次数')).length,1);
  assert.equal(runner.jobs.size,0);

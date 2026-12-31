@@ -1,5 +1,62 @@
 'use strict';
 
+// The reward and its counter are updated independently by the game.
+const rewardWaitMs=45000,settlementWaitMs=60000;
+const retryIntervalMs=2000;
+
+// Armed only after a verified close. The adapter also checks the original
+// panel and button by object identity at dispatch, never screen coordinates.
+function rewardRetry({now,check,notify,send}){
+ const end=now()+settlementWaitMs;
+ let next=now()+retryIntervalMs,armed=true,reported=false;
+ return async visible=>{
+  if(!visible||now()>=end)armed=false;
+  if(!armed||now()<next)return;
+  check();
+  const result=await send();
+  check();
+  if(result!=='sent'){armed=false;return;}
+  next=now()+retryIntervalMs;
+  if(!reported)notify('同一通灵兽奖励弹窗仍在，正在重试关闭');
+  reported=true;
+ };
+}
+
+// Leave and go home are separate commands. Acknowledging either command
+// does not confirm arrival. Never replay a command with an uncertain result.
+async function finishBeast({call,scene,check,now,sleep,notify},message){
+ check();
+ let result=await call('leave:'+scene);
+ if(result==='busy'){
+  const until=now()+8000;
+  while(result==='busy'&&now()<until){
+   await sleep(400);
+   check();
+   result=await call('leave:'+scene);
+  }
+ }
+ if(result!=='sent')return message+'，未确认退图，请手动返回木叶村';
+ notify('已请求退出通灵兽副本，等待返回木叶村');
+ const end=now()+45000;
+ let landing,requested=false;
+ while(now()<end){
+  await sleep(500);
+  check();
+  const state=await call('return-state:'+scene);
+  check();
+  if(state==='village')return message+'，已返回木叶村';
+  if(state==='moving'||state==='waiting'){landing=null;continue;}
+  if(!/^outside:[1-9]\d*$/.test(state))break;
+  if(requested)continue;
+  if(state!==landing){landing=state;continue;}
+  // The adapter checks the same landing scene again immediately before travel.
+  if(await call('home:'+scene+':'+state.slice(8))!=='sent')break;
+  requested=true;
+  notify('已退出通灵兽副本，正在返回木叶村');
+ }
+ return message+'，回村未确认，请手动返回木叶村';
+}
+
 const confirmReasons=new Map([
  ['confirm-dialog','撤退确认框上有其他弹窗，请手动核对'],
  ['confirm-covered','撤退确认按钮被遮挡，点击会由其他控件接收'],
@@ -31,12 +88,11 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
  for(let i=0;i<12&&['unknown','missing','no-timer','no-timer:map2','no-count'].includes(sample);i++){
   await sleep(350);sample=await call(inspect);
  }
- const finish=async message=>{
-  if(!enteredHere)return message;
-  check();
-  return message+(await call('leave:'+scene)==='sent'?'，已请求退图':'，请手动退图');
- };
- if(sample==='map0')return finish('通灵兽剩余攻击次数为 0，未开战');
+ const finish=message=>finishBeast({call,scene,check,now,sleep,notify},message);
+ if(sample==='map0'){
+  const message='通灵兽剩余攻击次数为 0，未开战';
+  return enteredHere?finish(message):message;
+ }
  if(sample==='native:reward:'||confirmReasons.has(sample)&&sample.startsWith('reward-'))
   throw Error('上一次通灵兽奖励弹窗尚未处理，请手动确认后再检查');
  if(!/^native:map[12]:$/.test(sample)){
@@ -63,15 +119,16 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
    throw Error('头像或次数已变化，未开战');
   notify('通灵兽剩余 '+left+' 次，直接点击头像');
   await send('activate:'+scene+':map'+left);
-  const end=now()+90000;
-  let type,asked=false,confirmed=false,claimed=false,done=false,blocked;
+  let end=now()+90000;
+  let type,asked=false,confirmed=false,settling=false,claimed=false,done=false,blocked,retry;
   while(now()<end){
    await sleep(300);
    const s=await state();
    const view=await call(inspect);
+   if(retry)await retry(!s.battling&&!s.fighting&&view==='native:reward:');
    if(s.battling!==s.fighting)continue;
    if(s.battling){
-    if(claimed||!Number.isInteger(s.type)||s.type<=0||type!==undefined&&type!==s.type)
+    if(settling||!Number.isInteger(s.type)||s.type<=0||type!==undefined&&type!==s.type)
      throw Error('通灵战斗类型已变化，已停止');
     if(asked&&!confirmed&&confirmReasons.has(view)&&blocked!==view){
      blocked=view;
@@ -97,6 +154,7 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
      notify('已点击撤退，等待确认框');
     }
    }else if(type!==undefined){
+    if(!settling){settling=true;end=now()+rewardWaitMs;}
     if(!claimed && view.startsWith('reward-') && confirmReasons.has(view) && blocked!==view){
      blocked=view;
      notify(confirmReasons.get(view));
@@ -104,6 +162,10 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
     if(view==='native:reward:'&&!claimed){
      await send('activate:'+scene+':reward');
      claimed=true;
+     // A slow fight must not use up the time reserved for the counter.
+     // The enclosing activity deadline and cancellation still take priority.
+     end=now()+settlementWaitMs;
+     retry=rewardRetry({now,check,notify,send:()=>call('retry-reward:'+scene)});
      notify('已请求关闭通灵兽奖励弹窗，核对剩余攻击次数');
     }else if(claimed&&view===(left===1?'map0':'native:map1:')){
      done=true;break;
@@ -115,4 +177,4 @@ async function capture({scene,call,read,notify,now,sleep,check,enteredHere=false
  }
  return finish('已确认通灵兽奖励，剩余攻击次数为 0');
 }
-module.exports={capture,damaged,confirmReasons};
+module.exports={capture,damaged,confirmReasons,rewardWaitMs,settlementWaitMs,rewardRetry,finishBeast};

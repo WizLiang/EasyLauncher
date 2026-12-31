@@ -7,6 +7,7 @@ import subprocess
 import re
 s=Path(__file__).resolve().parents[1].joinpath('scripts/activity/EasyBoss.hx').read_text(encoding='utf-8')
 s=(s[s.index(' static function controls'):s.index(' static function run')]+
+   s[s.index(' static function layerOf'):s.index(' static function battleComponent')]+
    s[s.index(' static function confirmConflict'):s.index(' static function beastPrompt')])
 s=re.sub(r'untyped __global__\["flash.utils.getQualifiedClassName"\]\((\w+)\)',r'\1.cls',s)
 s=re.sub(r'untyped __as__\((\w+),[\w.]+\)',r'\1',s)
@@ -18,6 +19,8 @@ s=s.replace('new flash.events.MouseEvent("click",true,false)','"click"')
 s=re.sub(r'flash.display.Stage|flash.display.InteractiveObject|DisplayObjectContainer|DisplayObject|TextField','Item',s)
 s=re.sub(r'new flash.events.MouseEvent\(eventType,[^)]*\)','eventType',s)
 s=s.replace('flash.display.Sprite','Item')
+s=s.replace('untyped rewardTargets[','rewardTargets[')
+s=s.replace('new flash.utils.Dictionary(true)','new Map<Item,String>()').replace('flash.utils.Dictionary','Map<Item,String>')
 source=('''
 class Item {
  public var parent:Item;
@@ -59,8 +62,19 @@ class Item {
   (centerOnly && p.x!=top.box.x+top.box.width/2) || (edgeOnly && p.x==top.box.x+top.box.width/2) ? [top] : [top,overlay];
 }
 class Smoke {
+ static var defs:Dynamic={MAIN_UI:"main",FIGHT_UI:"fight"};
+ static function lookup(name:String):Dynamic {
+  if(name=="com.tencent.morefun.naruto.plugin.ui.layer.def.LayerDef")return defs;
+  if(name=="com.tencent.morefun.naruto.plugin.ui.layer.LayerManager")
+   return {singleton:{findLayerByName:function(key:String)return "layer:"+key}};
+  throw name;
+ }
 '''+s+'''
  static function main(){
+  if(layerOf("MAIN_UI")!="layer:main" || layerOf("FIGHT_UI")!="layer:fight" ||
+     layerOf("UNKNOWN")!=null)throw "incorrect scene or combat layer";
+  defs=null;
+  if(layerOf("MAIN_UI")!=null)throw "missing layer definitions";
   if(captureWindow(0,200,600,1)!="closed" ||
      captureWindow(300,200,600,1)!="planned" ||
      captureWindow(200,200,600,2)!="planned" ||
@@ -208,6 +222,18 @@ class Smoke {
   stage.top=reward.add(new Item("okBtn"));
   verify("reward:120:115:1200:800");
   if(controls(stage,true,false,"press-reward-click")!="sent" || stage.top.clicks!=1) throw "reward event";
+  var original=stage.top;
+  if(controls(stage,true,false,"retry-reward")!="sent" || original.clicks!=2)throw "same reward retry";
+  var copy=new Item();
+  var replacement=copy.add(new Item("","guildBeast::RewardPanel"));
+  copy.top=replacement.add(new Item("okBtn"));
+  if(controls(copy,true,false,"retry-reward")!="reward-changed" || copy.top.clicks!=0)throw "replacement reward";
+  original.visible=false;
+  stage.top=reward.add(new Item("okBtn"));
+  if(controls(stage,true,false,"retry-reward")!="reward-changed" || stage.top.clicks!=0)throw "replacement button";
+  if(!sameReward(reward,null,"native",false) || !sameReward(reward,null,"native",true) ||
+     sameReward(replacement,null,"native",true) || sameReward(reward,original,"click",true))throw "wrong native panel";
+  if(controls(stage,true,false,"press-reward-click")!="sent" || stage.top.clicks!=1)throw "next reward";
   // The actual reward is a second dialog after retreat, with the 0/2 HUD behind it.
   stage.add(new Item("","","剩余攻击次数：0/2"));
   reward.add(new Item("","","你们完成了与通灵兽的切磋，这些奖励是对你们实力的认可。"));

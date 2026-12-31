@@ -189,6 +189,122 @@ test('a reduced counter alone cannot authorize the next fight if the native pane
   assert.deepEqual(sent,['map2','fight','confirm','reward']);
  }
 });
+test('slow beast settlement waits for the dialog and the updated quota without replaying any input',async()=>{
+ for(const delay of ['panel','quota','unknown','frame']){
+  let time=0,closedAt;
+  const sent=[],messages=[];
+  const waiting=()=>closedAt!==undefined&&time-closedAt<15000;
+  const f=simulation({modify:({view})=>({view:delay==='frame'&&waiting()?'map2':view,flash:'click'})});
+  const result=await f.run({now:()=>time,sleep:async ms=>{time+=ms;},notify:m=>messages.push(m),
+   click:assert.fail,pressControl:async view=>{
+    if(view==='map1')assert.ok(time-closedAt>=15000,'the second attack must wait for the reduced count');
+    sent.push(view);f.advance();return 'sent';
+   },beastReward:async press=>{
+    if(press){
+     if(closedAt===undefined)closedAt=time;
+     sent.push('reward');f.advance();return 'sent';
+    }
+    if(sent.at(-1)!=='reward')return 'native:reward:';
+    if(waiting())return {panel:'native:reward:',quota:'hud:map2:',unknown:'unknown',frame:'hud:map1:'}[delay];
+    return sent.includes('map1')?'map0':'hud:map1:';
+   }});
+  assert.match(result,/剩余攻击次数为 0/);
+  assert.deepEqual(sent,['map2','fight','confirm','reward','map1','fight','confirm','reward']);
+  assert.equal(messages.filter(m=>m.includes('继续核对')).length,1);
+ }
+});
+test('a late final map is accepted without closing a legacy reward twice',async()=>{
+ let time=0,closedAt;
+ const sent=[];
+ const f=simulation({left:1,modify:({view})=>({
+  view:view==='map0'&&time-closedAt<27000?'map1':view,flash:'click'
+ })});
+ const result=await f.run({now:()=>time,sleep:async ms=>{time+=ms;},click:assert.fail,
+  pressControl:async view=>{
+   if(view==='reward')closedAt=time;
+   sent.push(view);f.advance();return 'sent';
+  }});
+ assert.match(result,/剩余攻击次数为 0/);
+ assert.deepEqual(sent,['map1','fight','confirm','reward']);
+});
+test('beast settlement times out with a specific reason and respects stop and scene changes during the extra wait',async()=>{
+ for(const [fault,reason] of [['panel',/弹窗仍未关闭/],['quota',/剩余攻击次数仍为 2/],
+  ['unknown',/未能确认奖励弹窗/],['stop',/已手动停止/],['scene',/地图已变化/],
+  ['role',/已变化/],['battle',/其他战斗/]]){
+  let time=0,closedAt;
+  const sent=[];
+  const late=()=>closedAt!==undefined&&time-closedAt>=13000;
+  const f=simulation({modify:({view})=>({view,flash:'click'}),mutate(s){
+   if(!late())return s;
+   if(fault==='scene')return {...s,scene:7};
+   if(fault==='role')return {...s,contextId:10};
+   if(fault==='battle')return {...s,battling:true,fighting:true};
+   return s;
+  }});
+  await assert.rejects(f.run({now:()=>time,sleep:async ms=>{time+=ms;},click:assert.fail,
+   check(){if(fault==='stop'&&late())throw Error('已手动停止');},
+   pressControl:async view=>{sent.push(view);f.advance();return 'sent';},
+   beastReward:async press=>{
+    if(press){closedAt=time;sent.push('reward');f.advance();return 'sent';}
+    if(closedAt===undefined||fault==='panel')return 'native:reward:';
+    return fault==='quota'?'native:map2:':'unknown';
+   }}),reason);
+  const elapsed=time-closedAt;
+  if(['stop','scene','role','battle'].includes(fault))assert.ok(elapsed>=13000&&elapsed<14000);
+  else assert.ok(elapsed>=60000&&elapsed<62000);
+  assert.deepEqual(sent,['map2','fight','confirm','reward']);
+ }
+});
+test('only the same visible Flash reward receives spaced retries before the next fight and village return',async()=>{
+ for(const native of [true,false]){
+  let time=0,closedAt,retriedAt,tries=0;
+  const calls=[];
+  const f=simulation({modify:p=>({view:p.view==='map1'&&time-closedAt<40000?'map2':p.view,flash:'click'})});
+  const result=await f.run({now:()=>time,sleep:async ms=>{time+=ms;},click:assert.fail,
+   pressControl:async view=>{
+    if(view==='map1')assert.ok(time-closedAt>=40000);
+    calls.push(view);
+    if(view==='reward')retriedAt=time;
+    else f.advance();
+    return 'sent';
+   },
+   beastReward:native?async press=>{
+    if(press){calls.push('reward');retriedAt=time;return 'sent';}
+    if(tries>0&&tries%2===0&&calls.at(-1)==='retry-reward:3')return tries===2?'hud:map1:':'map0';
+    return 'native:reward:';
+   }:null,
+   beastCall:async action=>{
+    calls.push(action);
+    if(action==='retry-reward:3'){
+     assert.ok(time-retriedAt>=2000);
+     retriedAt=time;
+     if(++tries%2===0){closedAt=time;f.advance();}
+    }else if(action==='return-state:3')return 'village';
+    else assert.equal(action,'leave:3');
+    return 'sent';
+   }});
+  assert.match(result,/已返回木叶村/);
+  assert.deepEqual(calls,[2,1].flatMap(i=>['map'+i,'fight','confirm','reward','retry-reward:3','retry-reward:3'])
+   .concat('leave:3','return-state:3'));
+ }
+});
+test('an uncertain retry, an intervening dialog or a coordinate-only result disarms further reward clicks',async()=>{
+ for(const issue of ['unknown','covered','coordinates','stopped']){
+  let time=0,first,attempts=0;
+  const f=simulation({left:1,freeze:'reward',modify:p=>issue==='coordinates'?p:{view:p.view,flash:'click'}});
+  const run=f.run({now:()=>time,sleep:async ms=>{time+=ms;},
+   check(){if(issue==='stopped'&&time-first>=1900)throw Error('已停止');},
+   pressControl:async view=>{assert.notEqual(view,'reward');f.advance();return 'sent';},
+   beastReward:issue==='coordinates'?null:async press=>{
+    if(press){assert.equal(first,undefined);first=time;return 'sent';}
+    return issue==='covered'&&time-first<1000?'reward-dialog':'native:reward:';
+   },
+   beastCall:async action=>{assert.equal(action,'retry-reward:3');attempts++;return 'unknown';}});
+  await assert.rejects(run,/超时|已停止/);
+  assert.equal(attempts,issue==='unknown'?1:0);
+  if(issue==='coordinates')assert.equal(f.clicks.length,4);
+ }
+});
 test('legacy reward blockers identify the reward, never a second retreat, and are never clicked',async()=>{
  for(const reason of ['covered','reward-covered','reward-child','reward-dialog','reward-disabled']){
   const sent=[];
