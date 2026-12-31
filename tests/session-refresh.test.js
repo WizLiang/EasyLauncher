@@ -52,13 +52,16 @@ test('revocation interrupts refresh and plain entry uses normal reload',async()=
   assert.deepEqual(direct.actions,['outer']);
 });
 
-test('declining to close a pending tab keeps the webview and recovery handler intact',()=>{
+test('declining to close a pending tab keeps the webview and recovery handler intact',async()=>{
   const text=require('fs').readFileSync(require.resolve('../app/src/renderer/game.js'),'utf8');
-  const fn=text.slice(text.indexOf('function removeTab(tabId)'),text.indexOf('tab.recovery?.dispose();'));
+  const fn=text.slice(text.indexOf('async function removeTab('),text.indexOf('tab.recovery?.dispose();'));
+  const prompts=[];
   const close=require('vm').runInNewContext('('+fn+'throw Error("unexpected teardown");})',{
-    tabs:[{id:1,_pendingConfirmation:true}],window:{confirm:()=>false}
+    tabs:[{id:1,index:1,name:'窗口1',_pendingConfirmation:true}],guestIdFor:()=>1,
+    ipcRenderer:{invoke:async(...args)=>{prompts.push(args);return false;}}
   });
-  close(1);
+  await close(1);
+  assert.deepEqual(prompts,[['confirm-close-tab',1,'pending','窗口1',1]]);
   assert.doesNotMatch(text,/tab\._webview\.src = 'about:blank'/);
 });
 

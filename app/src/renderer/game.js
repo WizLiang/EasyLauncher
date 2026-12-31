@@ -687,7 +687,7 @@
       if (!old?._revoked || old._authenticated || old._pendingConfirmation ||
           !next?._authenticated || next._revoked || next._reentrySource !== old.id) return;
       if (activeTab() === old) switchTab(next.id);
-      removeTab(old.id);
+      removeTab(old.id, true);
     });
     function renderRecovery(){
       renderLoginBars();
@@ -942,14 +942,36 @@
     }
 
     // 移除标签
-    function removeTab(tabId) {
-      const idx = tabs.findIndex(t => t.id === tabId);
+    async function removeTab(tabId, replaced = false) {
+      const tab = tabs.find(t => t.id === tabId);
+      if (!tab) return;
+      // A verified replacement can retire its revoked predecessor. Empty
+      // login pickers likewise have no game that could be disconnected.
+      const retired = replaced && tab._revoked && !tab._authenticated && !tab._pendingConfirmation;
+      if (tab._pendingConfirmation || (tab._webview && !retired)) {
+        if (tab._confirmingClose) return;
+        const page = tab._webview, index = tab.index, guest = guestIdFor(tab);
+        const state = () => tab._pendingConfirmation ? (tab._officialOnly ? 'official' : 'pending') : 'game';
+        const warning = state(), name = tab.name;
+        const kept = text => {
+          const id = guestIdFor(tab);
+          if (id != null && tabs.includes(tab)) showReminder(id, text);
+        };
+        tab._confirmingClose = true;
+        try {
+          const confirmed = await ipcRenderer.invoke('confirm-close-tab', index, warning, name, guest);
+          if (confirmed === false) return;
+          if (confirmed !== true) return kept('无法显示关闭确认，已保留当前页面。请重试。');
+          if (tab._webview !== page || guestIdFor(tab) !== guest || tab.index !== index ||
+              state() !== warning || tab.name !== name || !tabs.includes(tab)) {
+            return kept('标签或页面已变化，已保留当前页面。请重试。');
+          }
+        } catch {
+          return kept('关闭确认失败，已保留当前页面。请重试。');
+        } finally { tab._confirmingClose = false; }
+      }
+      const idx = tabs.indexOf(tab);
       if (idx === -1) return;
-
-      if (tabs[idx]._pendingConfirmation && !window.confirm(tabs[idx]._officialOnly ?
-        '官方尚未确认角色，关闭后可从账号卡重新尝试。仍要关闭吗？' :
-        '角色尚未确认。关闭后可能需要重新登录。若加载卡住，建议先在原标签重试。仍要关闭吗？')) return;
-      const tab = tabs[idx];
       tab._closeEscortWatch?.();
       clearActivityReminders(guestIdFor(tab));
       tab.recovery?.dispose();
