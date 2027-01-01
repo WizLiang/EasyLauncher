@@ -12,12 +12,22 @@ const merchant = 'EasyMissionMerchant';
 
 // Use the original local component only. Never accept helper code from the movie.
 function originalMerchant(profiles) {
+  // This ABC defines EasyMissionCards itself. Loading the single-card
+  // adapter alongside it would introduce a second class of the same name.
   for (const profile of Object.values(profiles || {})) {
     const encoded = profile?.variants?.m?.[2]?.[0];
     if (typeof encoded !== 'string' || encoded.length !== 18732) continue;
     const bytes = Buffer.from(encoded,'base64');
     if (require('crypto').createHash('sha256').update(bytes).digest('hex') ===
-        '3e670c509c1abe012d021af4725d6828b3805be7388c95178c70cb6b40503864') return bytes;
+        '3e670c509c1abe012d021af4725d6828b3805be7388c95178c70cb6b40503864') {
+      const abc = require('./activity-classes').activityClasses(bytes,new Set(['.EasyMissionCards']));
+      const methods = {attach:'void,Sprite,Object', reply:'void,Object', consumeFull:'Boolean,Object'};
+      if (Object.entries(methods).every(([name,signature]) => {
+        const member = abc?.merchantStatics.get(name);
+        return member?.kind === 1 && abc.names[member.id].ns?.kind === 22 &&
+          abc.signatures[member.value]?.join() === signature;
+      })) return bytes;
+    }
   }
   return null;
 }
@@ -55,7 +65,7 @@ function missionBindings(abc, original = false) {
       const init = body(view,'initUI','void');
       const content = abc.names.findIndex(n => n?.kind === 7 && n.ns?.kind === 22 &&
         n.ns.name === '' && n.name === 'content');
-      if (!init || !init.locals || content <= 0 || replies.includes(init)) return null;
+      if (!init || !init.locals || content <= 0 || replies.includes(init)) return missionBindings(abc);
       const helper = 'EasyMissionCards';
       return [
         {body:init, helper, action:'attach', fields:[0,content]},

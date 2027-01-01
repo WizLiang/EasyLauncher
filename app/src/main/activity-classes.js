@@ -147,7 +147,8 @@ function activityClasses(data, owners, mailFilter=false) {
   }
   const classes = new Map();
   const panelStatics = new Map();
-  let panelIndex = -1;
+  let panelIndex = -1, merchantIndex = -1;
+  const merchantStatics = new Map();
   const total = count();
   for (let i = 0; i < total; i++) {
     const name = names.values[number()];
@@ -158,13 +159,14 @@ function activityClasses(data, owners, mailFilter=false) {
     const path = name?.ns?.name + '.' + name?.name;
     if (name?.kind === 7 && name.ns?.kind === 22 && owners.has(path)) {
       ensure(!classes.has(path));
+      if (path === '.EasyMissionCards') merchantIndex = i;
       if (path === '.EasyBattleUnitDetails') panelIndex = i;
       classes.set(path, new Map([['$init', {kind:1, value:initializer}]]));
     }
     traits(classes.get(path));
   }
   if (!classes.size) return null;
-  for (let i = 0; i < total; i++) { number(); traits(i === panelIndex ? panelStatics : null); }
+  for (let i = 0; i < total; i++) { number(); traits(i === panelIndex ? panelStatics : i === merchantIndex ? merchantStatics : null); }
   const conditions = panelStatics.get('conditions');
   const panelMethod = conditions?.kind === 1 ? conditions.value : -1;
   for (let i = count(); i; i--) { number(); traits(); }
@@ -294,7 +296,7 @@ function activityClasses(data, owners, mailFilter=false) {
     }
     return Buffer.concat([...parts,data.subarray(cursor)]);
   }
-  return {classes,methods,guardedMethods,signatures,assemble,conditions:methods.get(panelMethod),names:names.values,strings:strings.values};
+  return {classes,methods,guardedMethods,signatures,merchantStatics,assemble,conditions:methods.get(panelMethod),names:names.values,strings:strings.values};
 }
 
 module.exports = { activityClasses, guardBranch, u30:index };
