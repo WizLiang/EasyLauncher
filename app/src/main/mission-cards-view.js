@@ -10,7 +10,29 @@ const give = base + 'command.ZengSongTaskCommand';
 const missionDependencies = [missionItem, executor, model, remove, give];
 const merchant = 'EasyMissionMerchant';
 
-function missionBindings(abc) {
+// Use the original local component only. Never accept helper code from the movie.
+function originalMerchant(profiles) {
+  // This ABC defines EasyMissionCards itself. Loading the single-card
+  // adapter alongside it would introduce a second class of the same name.
+  for (const profile of Object.values(profiles || {})) {
+    const encoded = profile?.variants?.m?.[2]?.[0];
+    if (typeof encoded !== 'string' || encoded.length !== 18732) continue;
+    const bytes = Buffer.from(encoded,'base64');
+    if (require('crypto').createHash('sha256').update(bytes).digest('hex') ===
+        '3e670c509c1abe012d021af4725d6828b3805be7388c95178c70cb6b40503864') {
+      const abc = require('./activity-classes').activityClasses(bytes,new Set(['.EasyMissionCards']));
+      const methods = {attach:'void,Sprite,Object', reply:'void,Object', consumeFull:'Boolean,Object'};
+      if (Object.entries(methods).every(([name,signature]) => {
+        const member = abc?.merchantStatics.get(name);
+        return member?.kind === 1 && abc.names[member.id].ns?.kind === 22 &&
+          abc.signatures[member.value]?.join() === signature;
+      })) return bytes;
+    }
+  }
+  return null;
+}
+
+function missionBindings(abc, original = false) {
   const view = abc.classes.get(missionOwner), item = abc.classes.get(missionItem);
   const layout = view?.get('m_layout');
   if (layout?.kind !== 0 || layout.type !== 'EasyLayout') return null;
@@ -39,6 +61,18 @@ function missionBindings(abc) {
       field(model, 'taskInfo', 'Array') && field(model, 'friArr', 'Array') && field(model, 'endTime', 'uint') &&
       field(remove, 'index', 'int') && ctor(remove) === 'int' &&
       field(give, 'index', 'int') && field(give, 'name', 'ProtoPlayerKey') && ctor(give) === 'ProtoPlayerKey,int') {
+    if (original) {
+      const init = body(view,'initUI','void');
+      const content = abc.names.findIndex(n => n?.kind === 7 && n.ns?.kind === 22 &&
+        n.ns.name === '' && n.name === 'content');
+      if (!init || !init.locals || content <= 0 || replies.includes(init)) return missionBindings(abc);
+      const helper = 'EasyMissionCards';
+      return [
+        {body:init, helper, action:'attach', fields:[0,content]},
+        ...replies.map((body,i) => ({body, helper, action:'reply', fields:[0], registers:[1],
+          consumeFull:i === 0}))
+      ];
+    }
     return [
       {body:refresh, helper:merchant, action:'refresh', fields:[layout.id,0,0], registers:[0,2,1]},
       {body:close, helper:merchant, action:'close', fields:[layout.id], before:true},
@@ -59,4 +93,4 @@ function missionHelper(batch = false) {
     Buffer.from(adapter.abc,'base64')]);
 }
 
-module.exports = {missionOwner, missionItem, missionDependencies, merchant, missionBindings, missionHelper};
+module.exports = {originalMerchant, missionOwner, missionItem, missionDependencies, merchant, missionBindings, missionHelper};

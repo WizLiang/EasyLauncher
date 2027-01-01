@@ -22,8 +22,8 @@ for (const variant of ['daMoTiaoZhan', 'yuanDanJi']) {
 }
 
 // Complete contracts only. An incompatible view must not disable unrelated views.
-function bindings(abc, owner, feature) {
-  if (feature === 'm') return missionBindings(abc);
+function bindings(abc, owner, feature, original) {
+  if (feature === 'm') return missionBindings(abc, !!original);
   if (feature === 'j') return jigsawBindings(abc);
   const members = abc.classes.get(owner);
   const calls = [];
@@ -99,7 +99,7 @@ function trainingHelper(profiles) {
   return null;
 }
 
-function patchViews(movie, features, training, damo, extendBase = false) {
+function patchViews(movie, features, training, damo, extendBase = false, original = null) {
   if (!movie || !/[cdjmw]/.test(features) || movie.code.length > 128) return null;
   const append = extendBase && features === 'c';
   if (movie.code.some(({data}) =>
@@ -120,7 +120,7 @@ function patchViews(movie, features, training, damo, extendBase = false) {
       if (!key || !features.includes(key) || (key === 'w' && !training)) continue;
       if (key === 'm' && (used.has('m') || block.data.includes('EasyMissionCards') || block.data.includes(merchant))) continue;
       if (key === 'j' && (block.data.includes('EasyJigsaw') || block.data.includes('easyJigsaw'))) continue;
-      const group = bindings(abc, owner, key);
+      const group = bindings(abc, owner, key, original);
       if (!group) continue;
       calls.push(...group);
       keys.add(key);
@@ -133,7 +133,8 @@ function patchViews(movie, features, training, damo, extendBase = false) {
       if (!used.has(key)) {
         const data = key === 'c' ? Buffer.concat([Buffer.alloc(4), Buffer.from('EasyLauncher.carnivalOdds\0'),
           Buffer.from(require('./carnivalodds-adapter.json').abc,'base64')]) :
-          key === 'm' ? missionHelper(calls.some(c => c.helper === merchant)) :
+          key === 'm' ? (original && calls.some(c => c.action === 'attach' && c.helper === 'EasyMissionCards')
+            ? original : missionHelper(calls.some(c => c.helper === merchant))) :
           key === 'j' ? jigsawHelper() : key === 'w' ? training : damo();
         output.push(tag(82, data));
       }
