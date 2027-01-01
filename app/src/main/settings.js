@@ -6,6 +6,7 @@ const { widths: renderWidths } = require('../renderer/viewport-layout');
 const { validRate } = require('./speed');
 const defaults = Object.freeze({ theme: 'light', followSystem: true, flashChoice: 'bundled', flashRenderMode: 'auto', flashQuality: 'low', renderWidth:'auto',
   batchInterval:'3', batchLimit:'2', startupAccount: '',
+  confirmGameClose: false,
   foregroundAudioOnly: true, diskCacheMiB:'1024',
   recordWeeklyPower: false, recordCurrencyChanges: false, rememberOfficialLogin: false,
   gameRenderDensity: 'auto', gameFrameRate: 0, reduceStreetEffects: false, isolateMapPlayers: true, mapPlayersHidden: false, speedMode: 'tab', speedToggleRate: 10, shortcuts: shortcutKeys.defaults, autoEightGates: true, autoDamo: false, carnivalOdds: false, carnivalThreshold: '',

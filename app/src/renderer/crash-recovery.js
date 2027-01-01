@@ -27,6 +27,11 @@ window.createCrashRecovery=function({clock=window,reload,render,valid,canAuto=()
   }
   function crash(kind){
     if(disposed || !valid())return;
+    if(kind==='trust-plugin'){
+      cancel();
+      show({text:'托管期间 Flash 已退出，未自动刷新。请手动重新加载。'});
+      return;
+    }
     if(kind==='renderer'){
       cancel();
       show({text:'游戏页面进程已退出，请尝试重新加载。'});
