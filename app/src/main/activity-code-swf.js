@@ -77,12 +77,15 @@ function damoHelper() {
 
 function patchActivityViews(bytes, features, movie = readActivityCode(bytes), extendBase = false) {
   const training = features.includes('w') && trainingHelper(assets.optional('activity-code-patches.json'));
-  return patchViews(movie, features, training, damoHelper, extendBase);
+  const original = features.includes('m') && require('./mission-cards-view')
+    .originalMerchant(assets.optional('activity-code-patches.json'));
+  return patchViews(movie, features, training, damoHelper, extendBase, original);
 }
 
 function attachDamoControls(bytes, withTraining = false, movie = readActivityCode(bytes)) {
   if (!movie || movie.code.some(b => b.data.toString('ascii', 4, 17) === 'EasyLauncher.' &&
       !(withTraining && b.data.includes('EasyLauncher.weaponTraining\0')) &&
+      !require('./mission-cards-view').originalMerchant(assets.optional('activity-code-patches.json'))?.equals(b.data) &&
       !b.data.equals(require('./mission-cards-view').missionHelper()) &&
       !b.data.equals(require('./mission-cards-view').missionHelper(true)) &&
       !b.data.equals(require('./jigsaw-view').jigsawHelper()))) return null;

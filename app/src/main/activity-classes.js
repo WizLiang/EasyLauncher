@@ -217,7 +217,7 @@ function activityClasses(data, owners, mailFilter=false) {
       }
       return references.get(text);
     }
-    for (const {body, helper, action, fields, before, registers, optionalCleanup, guard, afterInit} of calls) {
+    for (const {body, helper, action, fields, before, registers, consumeFull, optionalCleanup, guard, afterInit} of calls) {
       const args = fields.map((id,i) => {
         const local = registers?.[i] ?? 0;
         ensure(Number.isInteger(local) && local >= 0 && local < body.locals && local <= 3);
@@ -264,6 +264,19 @@ function activityClasses(data, owners, mailFilter=false) {
         continue;
       }
       ensure(!body.handlers.length);
+      if (consumeFull) {
+        // Keep the entire original control flow between the full-list guard
+        // and the normal reply callback. The first two bytes establish scope.
+        ensure(helper === 'EasyMissionCards' && action === 'reply' && !before &&
+          fields.length === 1 && fields[0] === 0 && registers[0] === 1 &&
+          body.signature.join() === 'void,SocketProtocol');
+        const prefix = Buffer.concat([Buffer.from([0x60]),ref(helper),args[0],
+          Buffer.from([0x46]),ref('consumeFull'),index(1),guardBranch('void')]);
+        edits.push({at,end,bytes:Buffer.concat([index(Math.max(stack,2)),data.subarray(rest,lengthAt),
+          index(code.length+prefix.length+invoke.length),code.subarray(0,2),prefix,
+          code.subarray(2,-1),invoke,code.subarray(-1)])});
+        continue;
+      }
       // Only after a verified straight-line local initializer, before any branches.
       if (afterInit !== undefined) ensure(helper === 'EasyJigsaw' && Number.isInteger(afterInit) &&
         afterInit > 2 && afterInit < code.length && (action === 'bind' || action === 'prepare'));

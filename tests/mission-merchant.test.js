@@ -10,7 +10,7 @@ const { missionOwner, missionDependencies, missionHelper } = require('../app/src
 const { tag } = require('../app/src/main/visibility-swf');
 
 // Empty synthetic methods and typed slots, no third-party code or resources.
-function merchantMovie({missing='', recipient='ProtoPlayerKey', ambiguous=false} = {}) {
+function merchantMovie({missing='', recipient='ProtoPlayerKey', ambiguous=false, init=false} = {}) {
   const root = 'com.tencent.morefun.naruto.plugin.operatingActivity.activitys.christmas';
   const strings = [root, root+'.item', root+'.command'], names = [], methods = [], classes = [];
   const b = (...values) => Buffer.from(values);
@@ -29,7 +29,9 @@ function merchantMovie({missing='', recipient='ProtoPlayerKey', ambiguous=false}
     }
     classes.push(Buffer.concat([b(name(key,ns),0,0,0,method([null,...args]),traits.length),...traits]));
   }
-  owner(2,'ChristmasTaskView',{m_layout:'EasyLayout'},{updateData:['uint','Array'],dispose:[]});
+  const publicName = init ? strings.push('') : 0;
+  if (init) name('content');
+  owner(2,'ChristmasTaskView',{m_layout:'EasyLayout'},{...(init ? {initUI:[]} : {}),updateData:['uint','Array'],dispose:[]});
   owner(2,'ChrisTaskItem',{}, {data:['Object'],_click:['MouseEvent'],conFirm:['int','Object','Boolean']});
   const firstReply = methods.length;
   owner(1,'ChristmasProtoExecuter',{}, {onGetTaskRet:['SocketProtocol'],deleteTaskRet:['SocketProtocol'],onSendTaskRet:['SocketProtocol']});
@@ -39,7 +41,7 @@ function merchantMovie({missing='', recipient='ProtoPlayerKey', ambiguous=false}
   const data = Buffer.concat([
     b(0,0,0,0,0,16,0,46,0,1,1,1,strings.length+1),
     ...strings.map(s=>Buffer.concat([b(s.length),Buffer.from(s)])),
-    b(5,22,1,22,2,22,3,22,0,1,names.length+1),...names,
+    b(5,22,1,22,2,22,3,22,publicName,1,names.length+1),...names,
     b(methods.length),...methods,b(0,classes.length),...classes,
     ...classes.map(()=>b(0,0)),b(0,methods.length),
     ...methods.map((_,i)=>ambiguous && i === firstReply ?
@@ -103,4 +105,36 @@ test('mission merchant bytecode is traceable to its Haxe source and has no netwo
 test('merchant verifies each receipt, stops on stale cards and protects gifted or completed cards', t => {
   if (spawnSync('haxe',['--version']).error?.code === 'ENOENT') return t.skip('requires Haxe');
   execFileSync('haxe',['-cp','scripts/activity','-main','MissionMerchantTest','--interp']);
+});
+
+test('merchant filtering runs without Haxe Boot extensions in the Flash host', () => {
+  const {abc} = require('../app/src/main/missionmerchant-adapter.json');
+  const bytes = Buffer.from(abc,'base64');
+  // Short ABC string constants use a single length byte. Match exact names
+  // so native removeChild and removeEventListener remain allowed.
+  for (const name of ['copy','remove']) {
+    assert.equal(bytes.includes(Buffer.from(String.fromCharCode(name.length)+name)),false,name);
+  }
+});
+
+test('original merchant attaches to content once and handles full list before the native claim reply', () => {
+  const {missionBindings, originalMerchant} = require('../app/src/main/mission-cards-view');
+  const owners = new Set([missionOwner,...missionDependencies]);
+  const read = init => activityClasses(readActivityCode(merchantMovie({init})).code[0].data,owners);
+  assert.equal(originalMerchant({bad:{variants:{m:[0,0,['A'.repeat(18732)]]}}}),null);
+  assert.equal(missionBindings(read(false),true),null);
+  const abc = read(true);
+  const calls = missionBindings(abc,true);
+  assert.deepEqual(calls.map(c=>c.action),['attach','reply','reply','reply']);
+  assert.equal(abc.names[calls[0].fields[1]].name,'content');
+  const patched = activityClasses(abc.assemble(calls),owners);
+  const body = (owner,name) => patched.methods.get(patched.classes.get(owner).get(name).value);
+  assert.ok(body(missionOwner,'initUI').code.includes(Buffer.from([0xd0,0xd0,0x66])));
+  assert.equal(body(missionOwner,'updateData').code.length,3);
+  const proto = missionDependencies.find(n=>n.endsWith('.ChristmasProtoExecuter'));
+  for (const name of ['onGetTaskRet','deleteTaskRet','onSendTaskRet']) {
+    const code = body(proto,name).code;
+    assert.equal(code.includes(Buffer.from([0x12,1,0,0,0x47])),name==='onGetTaskRet');
+    assert.deepEqual([...code.slice(-2)],[1,0x47]);
+  }
 });

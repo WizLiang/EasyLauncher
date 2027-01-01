@@ -314,11 +314,11 @@ import flash.utils.Timer;
 
  function save() {
   if (!validRules(draft)) { status.text = "至少勾选一种要保留的任务"; return; }
-  omitted = draft.copy();
+  omitted = draft.slice(0);
   hideMenu();
   try {
    var store = SharedObject.getLocal(roleKey);
-   store.data.excluded = omitted.copy();
+   store.data.excluded = omitted.slice(0);
    if (store.flush() == "flushed") { status.text = "筛选逻辑已保存"; return; }
   } catch (_:Dynamic) {}
   status.text = "本次已应用，未确认写入本地";
@@ -615,7 +615,12 @@ import flash.utils.Timer;
    try {
     if (ask != null || !mounted(this) || !bar.contains(control)) return;
     if (mode == "" && !ready()) { status.text = "角色或活动状态已变化，请重开任务卡页"; return; }
-    click();
+    if (control == rulesButton || (parent == menu && draft != null)) {
+     try { click(); } catch (_:Dynamic) {
+      hideMenu();
+      status.text = "筛选设置操作失败，请重新打开筛选逻辑";
+     }
+    } else click();
    } catch (_:Dynamic) { fail("无法确认任务卡状态，请重新打开"); }
   }
   if (click != null) {
@@ -640,6 +645,8 @@ import flash.utils.Timer;
   return control;
  }
 
+ var rulesButton:Sprite;
+
  function drawBar() {
   if (bar == null || status == null) return;
   while (bar.numChildren > 1) bar.removeChildAt(1);
@@ -647,6 +654,7 @@ import flash.utils.Timer;
   function action(x:Int,w:Int,caption:String,kind:String) {
    var allowed = (kind == "cycle" && mode == "cycle") || !busy;
    var b = button(bar,x,5,w,caption,allowed ? function(){ userAction(kind); } : null,true);
+   if (kind == "rules") rulesButton = b;
    if (!allowed) b.alpha = 0.55;
   }
   action(7,82,"领取任务","claim");
@@ -696,7 +704,7 @@ import flash.utils.Timer;
   hideMenu();
   if (showing) return;
   if (catalog.length == 0) { status.text = "无法读取任务目录"; return; }
-  draft = omitted.copy();
+  draft = omitted.slice(0);
   group = -1;
   page = 0;
   renderRules();
@@ -718,7 +726,11 @@ import flash.utils.Timer;
    if (group == id) entries.push(task);
   }
   if (group < 0) {
-   for (priority in [9,16,1]) if (groups.remove(priority)) groups.unshift(priority);
+   // The game loads this class without Haxe Boot's Array extensions.
+   for (priority in [9,16,1]) {
+    var index = groups.indexOf(priority);
+    if (index >= 0) groups.unshift(groups.splice(index,1)[0]);
+   }
    for (id in groups) entries.push({id:id});
   }
   var count = bounds(entries.length);
@@ -749,7 +761,8 @@ import flash.utils.Timer;
   var title:String = id == 1000 ? "喜从天降 · 可直接完成" : entry.name;
   if (id >= 16001 && id <= 16003) title += " · "+(70+50*(id-16001))+" 分";
   button(menu,8,y,396,(draft.indexOf(id) < 0 ? "[√]  " : "[  ]  ")+title,function(){
-   if (!draft.remove(id)) draft.push(id);
+   var index = draft.indexOf(id);
+   if (index < 0) draft.push(id); else draft.splice(index,1);
    renderRules();
   });
  }
