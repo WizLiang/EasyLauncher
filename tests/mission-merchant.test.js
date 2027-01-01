@@ -176,3 +176,19 @@ test('claim reply retains native branch to the final return through the reply ho
   assert.equal(patched.names[code[target+4]].name,'reply');
   assert.equal(code[target+6],0x47);
 });
+
+test('activity patch selects only the verified original helper and falls back without initUI', t => {
+  const view = require('../app/src/main/mission-cards-view');
+  // Simulate the output of the verified local loader with a distinct marker.
+  const marker = Buffer.from('local-merchant-fixture');
+  t.mock.method(view,'originalMerchant',()=>marker);
+  for (const init of [true,false]) {
+    const input = merchantMovie({init});
+    const result = patchActivityViews(input,'m');
+    const [helper,host,...extra] = readActivityCode(result.bytes).code;
+    assert.equal(extra.length,0);
+    assert.deepEqual(helper.data,init ? marker : missionHelper(true));
+    assert.equal(host.data.includes('consumeFull'),init);
+    assert.equal(host.data.includes('EasyMissionMerchant'),!init);
+  }
+});
