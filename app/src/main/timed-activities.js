@@ -111,6 +111,7 @@ class Activities{
      const next={...this.roles,[key]:role};
      atomicWrite(this.file,JSON.stringify(next));this.roles=next;
     };
+    controller.trusteeship?.bindScene?.(async()=>live()&&this.bindings.get(controller)===binding?ui.read():'unknown');
     binding.priority=new ActivityPriority(controller,ui,live);
     binding.priority.stopFox=()=>binding.markFox('stopped');
     binding.priority.foreground=environment.foreground||live;
@@ -206,6 +207,7 @@ class Activities{
   clearTimeout(binding?.foxTimer);
   clearTimeout(binding?.captureTimer);
   clearTimeout(binding?.escortTimer);
+  controller.trusteeship?.bindScene?.(null);
   binding?.priority?.close();
   controller.fairyActivity.priority=null;
   this.bindings.delete(controller);
