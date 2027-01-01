@@ -1,19 +1,49 @@
 'use strict';
 const {Wanted}=require('./wanted');
 class Trusteeship extends Wanted {
+ bindScene(read){
+  this.resetWatch();
+  this.readScene=read;
+ }
+ watchExit(){
+  if(!this.readScene||!this.entered||this.verifyFailed||this.exitTimer!=null)return;
+  const page=this.page;
+  this.exitTimer=this.clock.setTimeout(async()=>{
+   try{
+    if(!this.active&&!this.stopCount&&!this.verifyFailed&&this.entered&&page===this.page){
+     const epoch=this.epoch;
+     const scene=await this.readScene();
+     if(page===this.page&&epoch===this.epoch)this.observeScene(scene);
+    }
+   }catch{/* An unavailable scene cannot prove exit. */}
+   finally{
+    if(page===this.page){
+     this.exitTimer=null;
+     this.watchExit();
+    }
+   }
+  },5000);
+ }
  resetPage(){
+  this.verifyFailed=false;
+  this.resetWatch();
+ }
+ resetWatch(){
+  this.clock.clearTimeout(this.exitTimer);
+  this.exitTimer=null;
   this.page=(this.page||0)+1;
   this.entered=false;
-  this.verifyFailed=false;
  }
  observeScene(scene){
   if(this.active||this.stopCount)return;
   if(scene==='trust'||scene==='stop')this.entered=true;
   if(['ready','village','home','spring','escort'].includes(scene))this.entered=false;
+  this.watchExit();
  }
  get protectCrash(){return !!(this.active||this.stopCount||this.entered||this.verifyFailed);}
  done(){
   this.entered=true;
+  this.watchExit();
   return this.stop('已进入游戏托管');
  }
  trace(phase,status,startedAt=this.startedAt){

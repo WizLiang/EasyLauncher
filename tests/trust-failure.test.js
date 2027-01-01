@@ -79,3 +79,33 @@ for(const rejected of [true,false]){
   assert.match(x.notices[0],/1014/);
  });
 }
+test('a manual exit is detected without starting another activity',async()=>{
+ const x=setup([{status:'done'}]);
+ const scenes=['unknown','trust','ready'];
+ x.trust.bindScene(async()=>scenes.shift());
+ await x.trust.start();
+ for(const protectedTab of [true,true,false]){
+  assert.equal(x.jobs.size,1);
+  const [job]=x.jobs;
+  x.jobs.delete(job);
+  await job();
+  assert.equal(x.trust.protectCrash,protectedTab);
+ }
+ assert.equal(x.jobs.size,0);
+ assert.deepEqual(x.calls,['trustStart','trustCancel']);
+});
+test('release discards an outstanding scene and cannot clear verifier protection',async()=>{
+ const x=setup([{status:'done'}]);
+ let resolve;
+ x.trust.bindScene(()=>new Promise(done=>{resolve=done;}));
+ await x.trust.start();
+ const [job]=x.jobs;
+ const pending=job();
+ x.trust.verifyFailed=true;
+ x.trust.bindScene(null);
+ resolve('trust');
+ await pending;
+ assert.equal(x.jobs.size,0);
+ assert.equal(x.trust.entered,false);
+ assert.equal(x.trust.verifyFailed,true);
+});
