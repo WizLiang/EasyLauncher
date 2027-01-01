@@ -16,7 +16,12 @@ function sceneUI(c,eligible){
    expression:'('+flashPriority.toString()+')('+JSON.stringify(action)+','+JSON.stringify(value)+')'});
   return eligible()&&c.readyContexts.size===1&&c.readyContexts.has(contextId)?response?.result?.value:'unknown';
  }
- const read=()=>invoke('read',null);
+ async function read(){
+  const trust=c.trusteeship, epoch=trust?.epoch, page=trust?.page;
+  const scene=await invoke('read',null);
+  if(trust&&trust.epoch===epoch&&trust.page===page)trust.observeScene?.(scene);
+  return scene;
+ }
  async function click(state,valid){
   if(!valid()||!eligible())return false;
   return await invoke('exit',state)==='sent'&&valid();

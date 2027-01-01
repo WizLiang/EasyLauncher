@@ -51,3 +51,31 @@ test('trust logs elapsed phases without raw Flash messages',async()=>{
  assert.match(x.logs.join(' '),/启动 pending.*状态检查 error 耗时 800ms.*失败清理 stopped 耗时 800ms/);
  assert.doesNotMatch(x.logs.join(' '),/private-data/);
 });
+test('confirmed trusteeship retains crash protection until observed exit or navigation',async()=>{
+ const x=setup([{status:'pending'},{status:'done'}]);
+ await x.trust.start();
+ await x.trust.tick();
+ assert.equal(x.trust.active,false);
+ x.trust.observeScene('unknown');
+ assert.equal(x.trust.protectCrash,true);
+ x.trust.observeScene('village');
+ assert.equal(x.trust.protectCrash,false);
+ x.trust.observeScene('trust');
+ assert.equal(x.trust.protectCrash,true);
+ x.trust.resetPage();
+ assert.equal(x.trust.protectCrash,false);
+});
+for(const rejected of [true,false]){
+ test('cleanup #1014 pauses further starts and notifies once, throw='+rejected,async()=>{
+  const x=setup([]);
+  x.trust.call=async action=>{
+   if(action==='trustStart')return {status:'blocked'};
+   if(rejected)throw Error('#1014');
+   return {status:'error',message:'VerifyError #1014'};
+  };
+  await assert.rejects(x.trust.start());
+  await assert.rejects(x.trust.start(),/1014/);
+  assert.equal(x.notices.length,1);
+  assert.match(x.notices[0],/1014/);
+ });
+}

@@ -99,6 +99,7 @@ test('trust failure cancels plugin reload and keeps manual recovery available',(
  const clock={Date:{now:()=>1},setTimeout(fn){jobs.add(fn);return fn;},clearTimeout(fn){jobs.delete(fn);}};
  const r=window.createCrashRecovery({clock,reload:manual=>calls.push(manual),valid:()=>true,render(){}});
  r.crash('plugin');
+ assert.equal(jobs.size,1);
  r.crash('trust-plugin');
  r.crash('plugin');
  assert.equal(jobs.size,0);

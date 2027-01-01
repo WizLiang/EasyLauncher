@@ -409,7 +409,7 @@ function start({ app, paths, settings, resource }) {
       });
       guest.on('did-navigate', (_event, url) => {
         const trust=visibilityControllers.get(guest)?.trusteeship;
-        if(trust) trust.verifyFailed=false;
+        trust?.resetPage();
         if (!isReturnPage(url) && !gameLocation(url)) confirmedEntries.delete(guest);
         const previous = confirmedEntries.get(guest);
         if (previous && !previous.offered && isReturnPage(url) && loginContext.confirmed && !loginContext.revoked && !win.isDestroyed() &&
@@ -471,7 +471,7 @@ function start({ app, paths, settings, resource }) {
         if(guest.isDestroyed() || win.isDestroyed())return;
         const queue=visibilityControllers.get(guest)?.dailyQueue;
         const trust=queue?.services?.trusteeship;
-        if(kind==='plugin' && (trust?.verifyFailed || trust?.active)) kind='trust-plugin';
+        if(kind==='plugin' && trust?.protectCrash) kind='trust-plugin';
         rounds.cancel(guest,'游戏组件已退出，已停止活动，请刷新后核对剩余次数');
         if(queue?.active)queue.interrupted().catch(()=>log('异常退出后停止队列失败'));
         win.webContents.send('guest-crash',guest.id,kind);
