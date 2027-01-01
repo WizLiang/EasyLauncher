@@ -6,7 +6,7 @@ const warnings = {
   official: '官方尚未确认角色，关闭后可从账号卡重新尝试。'
 };
 
-function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
+function createGameCloseGuard({ app, dialog, guests, plans, quitting, enabled = () => false }) {
   const prompting = new Map(), exits = new Map(), closingTabs = new Map();
   let approvedQuit = false;
 
@@ -63,6 +63,7 @@ function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
   async function confirmTab(win, index, state, name, guestId) {
     if (!guests.has(win) || win.isDestroyed() || !Number.isSafeInteger(index) || index < 1 ||
         typeof state !== 'string' || !Object.prototype.hasOwnProperty.call(warnings, state)) return false;
+    if (!enabled()) return !quitting();
     const label = typeof name === 'string' ? Array.from(name.slice(0,128)
       .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069「」]/gu, '')
       .replace(/(\d{4})\d+/g, '$1…').trim()).slice(0,32).join('') : '';
@@ -76,7 +77,7 @@ function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
   function protect(win) {
     let approved = null;
     win.on('close', event => {
-      if (quitting()) return;
+      if (quitting() || !enabled()) return;
       const accepted = approved;
       approved = null;
       if (accepted && covers(accepted, win)) return;
@@ -117,7 +118,7 @@ function createGameCloseGuard({ app, dialog, guests, plans, quitting }) {
   // Intercept quit before the launcher disarms login state or stops services.
   // Once accepted, the individual window close events must not prompt again.
   function allowQuit(event) {
-    if (quitting() || approvedQuit || (!exits.size && !prompting.size && !pages().size)) return true;
+    if (quitting() || approvedQuit || !enabled() || (!exits.size && !prompting.size && !pages().size)) return true;
     event.preventDefault();
     void requestExit(false);
     return false;

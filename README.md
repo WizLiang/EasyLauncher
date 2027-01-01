@@ -36,7 +36,7 @@
 - **数据管理** · 账号备份、缓存管理、脱敏诊断与错误反馈、按标签查看 Flash 适配状态（开发者模式）、每周最高战力记录（实验）、铜币/点券变化日报。
 - **界面增强** · 周三更新前瞻、黑金主题、聊天框自动收起、忍者突破标注、碎片明细及战力变动详情。
 
-[详细功能说明与常见问题](docs/user-guide.md) · [v1.7.3 更新说明](docs/releases/v1.7.3.md) · [v1.7.2 更新说明](docs/releases/v1.7.2.md) · [v1.7.1 更新说明](docs/releases/v1.7.1.md) · [v1.7.0 更新说明](docs/releases/v1.7.0.md) · [v1.6.1 更新说明](https://github.com/WizLiang/EasyLauncher/releases/tag/v1.6.1) · [历史版本](https://github.com/WizLiang/EasyLauncher/releases) · [开发计划](docs/roadmap.md)
+[详细功能说明与常见问题](docs/user-guide.md) · [v1.7.4 更新说明](docs/releases/v1.7.4.md) · [v1.7.3 更新说明](docs/releases/v1.7.3.md) · [v1.7.2 更新说明](docs/releases/v1.7.2.md) · [v1.7.1 更新说明](docs/releases/v1.7.1.md) · [v1.7.0 更新说明](docs/releases/v1.7.0.md) · [v1.6.1 更新说明](https://github.com/WizLiang/EasyLauncher/releases/tag/v1.6.1) · [历史版本](https://github.com/WizLiang/EasyLauncher/releases) · [开发计划](docs/roadmap.md)
 
 ## 三步安装或更新
 

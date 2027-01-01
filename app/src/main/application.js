@@ -79,7 +79,7 @@ function start({ app, paths, settings, resource }) {
   }
   const selectedGuests = new Map();
   const visibleGuests = new WeakMap();
-  const backgroundRounds = new WeakSet();
+  const tabThrottle = require('./tab-throttle').createTabThrottle();
   const loginContexts = new WeakMap();
   const confirmedEntries = new WeakMap();
   const hostGeneration = new WeakMap();
@@ -181,6 +181,7 @@ function start({ app, paths, settings, resource }) {
   }
   let officialSessions, homeLaunch;
   const closeGuard = require('./game-close-guard').createGameCloseGuard({
+    enabled:() => settings.get('confirmGameClose'),
     app, dialog, guests, plans:win => officialSessions?.plans.get(win), quitting:() => quitting
   });
   let upgradeState, partitionLayout;
@@ -407,6 +408,8 @@ function start({ app, paths, settings, resource }) {
         if (isMainFrame && !inPage) log(`游戏标签 ${guest.id}：开始加载 ${pageHost(url)}`);
       });
       guest.on('did-navigate', (_event, url) => {
+        const trust=visibilityControllers.get(guest)?.trusteeship;
+        trust?.resetPage();
         if (!isReturnPage(url) && !gameLocation(url)) confirmedEntries.delete(guest);
         const previous = confirmedEntries.get(guest);
         if (previous && !previous.offered && isReturnPage(url) && loginContext.confirmed && !loginContext.revoked && !win.isDestroyed() &&
@@ -467,6 +470,8 @@ function start({ app, paths, settings, resource }) {
       const reportCrash=kind=>{
         if(guest.isDestroyed() || win.isDestroyed())return;
         const queue=visibilityControllers.get(guest)?.dailyQueue;
+        const trust=queue?.services?.trusteeship;
+        if(kind==='plugin' && trust?.protectCrash) kind='trust-plugin';
         rounds.cancel(guest,'游戏组件已退出，已停止活动，请刷新后核对剩余次数');
         if(queue?.active)queue.interrupted().catch(()=>log('异常退出后停止队列失败'));
         win.webContents.send('guest-crash',guest.id,kind);
@@ -522,6 +527,7 @@ function start({ app, paths, settings, resource }) {
         festivalGiftsEnabled: () => settings.get('autoFestivalGifts'),
         merchantPurchasesEnabled: () => settings.get('autoMerchantPotions'),
         meowQuizChanged: state => {
+          tabThrottle.quiz(guest, state.active);
           if (!win.isDestroyed() && !guest.isDestroyed()) win.webContents.send('meow-quiz-changed', guest.id, state);
         },
         meowQuizBank: meowQuizBank.forRun,
@@ -548,6 +554,7 @@ function start({ app, paths, settings, resource }) {
         if(roleActive && !guest.isDestroyed() && !win.isDestroyed() && !win.webContents.isDestroyed())
           win.webContents.send('daily-incomplete',guest.id,message);
       };
+      replayController.trusteeship.onFailure=replayController.dailyQueue.onIncomplete;
       replayController.battleReplays=new (require('./battle-replay-capture').BattleReplayCapture)(replayController,replayStore,()=>settings.get('battleReplayCapture'),log);
       guest.once('destroyed', () => qualityControllers.delete(guest));
       guest.once('destroyed', () => {rounds.cancel(guest);activities.release(replayController);copperMarket.release(replayController);visibilityControllers.delete(guest);});
@@ -892,8 +899,7 @@ function start({ app, paths, settings, resource }) {
         }:undefined;
         // A skipped entry must not hold the activity queue for a 30-minute map exit.
         if(action==='auto'){
-          backgroundRounds.add(guest);
-          guest.setBackgroundThrottling(false);
+          tabThrottle.round(guest, true);
         }
         const result=await rounds.run({reserve,guest,controller,binding,service,valid,action,kind,
           backgroundFlash:action==='auto',focused,layoutRevision:()=>revision,
@@ -909,8 +915,7 @@ function start({ app, paths, settings, resource }) {
       }
       finally{
         win.removeListener('resize',resizeBattle);
-        if(action==='auto'&&backgroundRounds.delete(guest)&&!guest.isDestroyed())
-          guest.setBackgroundThrottling(selectedGuests.get(win)!==id);
+        if(action==='auto') tabThrottle.round(guest, false);
       }
   }
   function registerIpc() {
@@ -1821,7 +1826,7 @@ function start({ app, paths, settings, resource }) {
       if(!data || !Number.isInteger(data.webContentsId) || typeof data.throttled!=='boolean')return;
       const win = BrowserWindow.fromWebContents(event.sender); const guest = webContents.fromId(data.webContentsId);
       if ((guests.get(win) || new Set()).has(guest) && !guest.isDestroyed()) {
-        guest.setBackgroundThrottling(data.throttled&&!backgroundRounds.has(guest));
+        tabThrottle.request(guest, data.throttled);
         const visible = typeof data.selected === 'boolean' ? data.selected : !data.throttled;
         if (!visible || data.throttled) escortSearch.cancel(visibilityControllers.get(guest));
         if (visible) {

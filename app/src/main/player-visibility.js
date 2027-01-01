@@ -170,7 +170,9 @@ class PlayerVisibility {
     this.escort = new Escort(this.api, () => [...this.readyContexts], dailyLog('escort'));
     this.weekendPursuit = new WeekendPursuit(this.api, () => [...this.readyContexts], dailyLog('weekend-pursuit'));
     this.wanted = new Wanted(this.api, () => [...this.readyContexts], dailyLog('wanted'));
-    this.trusteeship = new (require('./trusteeship').Trusteeship)(this.api, () => [...this.readyContexts], log);
+    const trustTabId = contents.id;
+    this.trusteeship = new (require('./trusteeship').Trusteeship)(this.api, () => [...this.readyContexts],
+      message => log('游戏标签 ' + trustTabId + '：' + message));
     this.meowQuiz = new MeowQuiz(this.api, () => [...this.readyContexts], options.meowQuizChanged, options.meowQuizRecord, options.meowQuizBank);
     this.dailyQueue = new DailyQueue({sealedNinja:this.sealedNinja,teamDungeon:this.teamDungeon,treasure:this.treasure,abundance:this.abundance,ninjaQuiz:this.ninjaQuiz,survival:this.survival,rankedBattle:this.rankedBattle,befall:this.befall,wanted:this.wanted,weekendPursuit:this.weekendPursuit,escort:this.escort,arena:this.arena,trusteeship:this.trusteeship});
     this.fairyActivity = new FairyActivity(this.api, () => [...this.readyContexts], log);

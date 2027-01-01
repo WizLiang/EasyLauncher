@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const { createGameCloseGuard } = require('../app/src/main/game-close-guard');
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
-function setup() {
+function setup(enabled = () => true) {
   const guests = new Map(), pending = new Map(), dialogs = [];
   const event = () => ({preventDefault(){this.cancelled = true;}});
   let quitting = false, relaunches = 0, stops = 0;
@@ -29,7 +29,7 @@ function setup() {
       }));
     }
   };
-  const guard = createGameCloseGuard({app,dialog,guests,plans:win=>pending.get(win),quitting:()=>quitting});
+  const guard = createGameCloseGuard({enabled,app,dialog,guests,plans:win=>pending.get(win),quitting:()=>quitting});
   function open(count=1){
     const win = new EventEmitter();
     win.isDestroyed = () => !!win.closed;
@@ -294,4 +294,21 @@ test('empty login pickers and verified reentry retire without prompting, live ta
   assert.equal(f.dialogs.length,1);
   f.dialogs[0].resolve(false);await action;
   assert.deepEqual(f.tabs,[c]);
+});
+
+test('close confirmation is opt-in and follows live preference across windows',async()=>{
+  let enabled = false;
+  const f=setup(()=>enabled), win=f.open(), other=f.open();
+  assert.equal(await f.guard.confirmTab(win,1,'game'),true);
+  win.close();
+  assert.equal(win.closed,true);
+  enabled=true;
+  other.close();
+  assert.equal(f.dialogs.length,1);
+  f.dialogs[0].answer(0);
+  await flush();
+  enabled=false;
+  f.app.quit();
+  assert.equal(f.stops(),1);
+  assert.equal(f.dialogs.length,1);
 });

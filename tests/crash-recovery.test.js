@@ -93,3 +93,18 @@ test('unsettled task is flagged per role after a crash',async()=>{
  assert.equal(q.active,false);
  assert.equal(store.interrupted.get('role').type,'escort');
 });
+
+test('trust failure cancels plugin reload and keeps manual recovery available',()=>{
+ const calls=[],jobs=new Set();
+ const clock={Date:{now:()=>1},setTimeout(fn){jobs.add(fn);return fn;},clearTimeout(fn){jobs.delete(fn);}};
+ const r=window.createCrashRecovery({clock,reload:manual=>calls.push(manual),valid:()=>true,render(){}});
+ r.crash('plugin');
+ assert.equal(jobs.size,1);
+ r.crash('trust-plugin');
+ r.crash('plugin');
+ assert.equal(jobs.size,0);
+ assert.equal(calls.length,0);
+ assert.match(r.state.text,/未自动刷新/);
+ r.refresh();
+ assert.deepEqual(calls,[true]);
+});
