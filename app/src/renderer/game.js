@@ -93,24 +93,21 @@
     const reminders=document.createElement('div');
     reminders.className='activity-reminders';
     document.body.appendChild(reminders);
-    const roundToasts=new Map();
-    function clearActivityReminders(id,warOnly=false){
-      if(!warOnly)roundToasts.get(id)?.();
+    function clearActivityReminders(id){
       for(const item of Array.from(reminders.children)){
-        if(item.dataset.guest===String(id)&&(!warOnly||item.dataset.war)){
+        if(item.dataset.guest===String(id)){
           item.cancelCarnival?.();
           item.remove();
         }
       }
     }
-    function showReminder(id,text,war=false){
+    function showReminder(id,text){
       if(!text)return;
       const tab=tabs.find(item=>guestIdFor(item)===id);
       if(!tab)return;
       const toast=document.createElement('button');
       toast.className='activity-toast';
       toast.dataset.guest=String(id);
-      if(war)toast.dataset.war='1';
       toast.textContent=(tab.name||'标签 '+id)+' · '+text+'　×';
       toast.onclick=()=>toast.remove();
       reminders.appendChild(toast);
@@ -163,27 +160,7 @@
         toast.onclick=toast.onblur=null;
       };
     });
-    window.easyIPC.on('gvg-status',(_event,id,text)=>text?showReminder(id,text,true):clearActivityReminders(id,true));
-    window.easyIPC.on('daily-incomplete',(_event,id,text)=>showReminder(id,text));
-    window.easyIPC.on('activity-round-status',(_event,id,message,running)=>{
-      roundToasts.get(id)?.();
-      const toast=document.createElement('button');
-      toast.className='activity-toast';
-      toast.dataset.guest=String(id);
-      const source=tabs.find(t=>guestIdFor(t)===id);
-      toast.textContent=(source&&tabs.length>1?source.name+' · ':'')+message+(running?' · 点击停止':' · 点击关闭');
-      function dismiss(){
-        clearTimeout(timer);
-        if(roundToasts.get(id)===dismiss)roundToasts.delete(id);
-        toast.remove();
-      }
-      // Keep Stop available throughout fox preparation. New status or a tab close
-      // dismisses the old toast immediately. Use the job limit as a final fallback.
-      const timer=setTimeout(dismiss,running===true?725000:48000);
-      toast.onclick=()=>{if(running)ipcRenderer.invoke('activity-round',id,{action:'stop'}).catch(()=>{});dismiss();};
-      reminders.appendChild(toast);
-      roundToasts.set(id,dismiss);
-    });
+    window.easyIPC.on('activity-round-status',(_event,id,message)=>showReminder(id,message));
     let dailyEnabled = false;
     function setDailyEnabled(enabled) {
       dailyEnabled = enabled !== false; btnDaily.hidden = false;

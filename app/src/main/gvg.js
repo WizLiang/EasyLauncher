@@ -82,7 +82,9 @@ class Gvg {
       entry.message=label+(reason==='full'?'人满，退出本轮自动进场，请手动鼓舞。目前鼓舞未开发。':
         reason==='uncertain'?'匹配结果待核对，本轮不重复进场，请检查战场。':
         '进场失败，重试 '+MAX_RETRIES+' 次后仍未确认进场，已停止本轮尝试。请手动检查战场。');
-      this.controller.log?.(entry.message);
+      const tab=this.controller.contents;
+      const id=tab&&!tab.isDestroyed()?tab.id:null;
+      this.controller.log?.(Number.isInteger(id)?'游戏标签 '+id+'：'+entry.message:entry.message);
       this.notify?.({message:entry.message});
     }
     this.message=entry.message;
