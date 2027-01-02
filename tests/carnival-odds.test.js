@@ -115,9 +115,9 @@ function toastFixture(){
     for(const [fn,at] of timers)if(at<=time){timers.delete(fn);fn();}
   }
   const script=fs.readFileSync(require.resolve('../app/src/renderer/game'),'utf8');
-  const block=script.slice(script.indexOf('    const roundToasts='),script.indexOf("    window.easyIPC.on('activity-round-status'"));
-  vm.runInNewContext(block,{
-    window:{easyIPC:{on:(name,fn)=>{callbacks[name]=fn;}}},
+  const block=script.slice(script.indexOf('    function clearActivityReminders('),script.indexOf("    window.easyIPC.on('activity-round-status'"));
+  vm.runInNewContext(block+";callbacks.notice=showReminder;",{
+    callbacks,window:{easyIPC:{on:(name,fn)=>{callbacks[name]=fn;}}},
     document,Date:{now:()=>time},
     setTimeout:(fn,ms)=>{timers.set(fn,time+ms);return fn;},clearTimeout:fn=>timers.delete(fn),
     tabs,guestIdFor:tab=>tab.guest,reminders,switchTab:id=>visited.push(id)
@@ -128,7 +128,7 @@ function toastFixture(){
 
 test('a reminder can only visit its original live tab and never dismisses other activities',()=>{
   const {callbacks,show,tabs,children,visited}=toastFixture();
-  callbacks['daily-incomplete']({},11,'未完成');
+  callbacks.notice(11,'未完成');
   show(11,60);
   show(12,5);
   show(55,5);

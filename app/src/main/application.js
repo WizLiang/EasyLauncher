@@ -84,6 +84,7 @@ function start({ app, paths, settings, resource }) {
   const confirmedEntries = new WeakMap();
   const hostGeneration = new WeakMap();
   let recorder;
+  const {activityLog}=require('./activity-log');
   const rounds=new (require('./activity-round').ActivityRounds)(path.join(paths.root,'activity-taps.json'));
   function getRecorder(){
     return recorder || (recorder=require('./operation-recorder')(paths.root,
@@ -550,11 +551,12 @@ function start({ app, paths, settings, resource }) {
         }
       };
       replayController.dailyQueue.recordFailure=diagnostic.record;
-      replayController.dailyQueue.onIncomplete=message=>{
-        if(roleActive && !guest.isDestroyed() && !win.isDestroyed() && !win.webContents.isDestroyed())
-          win.webContents.send('daily-incomplete',guest.id,message);
+      const reportActivity=label=>message=>{
+        if(roleActive && !guest.isDestroyed() && !win.isDestroyed())
+          activityLog(replayController.dailyQueue,log,guest.id,label,message);
       };
-      replayController.trusteeship.onFailure=replayController.dailyQueue.onIncomplete;
+      replayController.dailyQueue.onIncomplete=reportActivity('日常');
+      replayController.trusteeship.onFailure=reportActivity('托管');
       replayController.battleReplays=new (require('./battle-replay-capture').BattleReplayCapture)(replayController,replayStore,()=>settings.get('battleReplayCapture'),log);
       guest.once('destroyed', () => qualityControllers.delete(guest));
       guest.once('destroyed', () => {rounds.cancel(guest);activities.release(replayController);copperMarket.release(replayController);visibilityControllers.delete(guest);});
@@ -651,7 +653,8 @@ function start({ app, paths, settings, resource }) {
               if(!live())return;
               return runActivity(win,guest.id,{kind:'beast',action:'auto',token},!retry);
             },notice=>{
-              if(!guest.isDestroyed()&&!win.isDestroyed())win.webContents.send('gvg-status',guest.id,notice?.message);
+              // Gvg already writes the result to the file log.
+              if(notice?.message&&live())controller.dailyQueue.add(notice.message);
             },()=>rounds.jobs.has(guest),{
               fox:(token,retreat,manual)=>live()&&runActivity(win,guest.id,{kind:'fox',action:'auto',token,retreat},true,false,manual),
               roleLabel:[zoneId+'区',card?.windowName?.trim()].filter(Boolean).join(' · '),
@@ -805,9 +808,13 @@ function start({ app, paths, settings, resource }) {
         guests.get(win)?.has(guest) && visibilityControllers.get(guest)===controller &&
         (action==='auto'?binding.priority?.foreground():focused()) &&
         activities.bindings.get(controller)===binding && binding.token===token && controller.hasAuthenticatedPlayer();
-      const notify=(message,running=false)=>{
-        if(capture&&/^[\u4e00-\u9fff0-9 ，。、：]+$/.test(message))log('组织通灵兽：'+message);
-        if(!win.isDestroyed())win.webContents.send('activity-round-status',id,message,running);
+      const notify=message=>{
+        if(!guest.isDestroyed()&&activities.bindings.get(controller)===binding)
+          activityLog(controller.dailyQueue,log,id,kind==='beast'?'组织通灵兽':'九尾',message);
+      };
+      const progress=message=>{
+        if(action==='auto')notify(message);
+        else if(!win.isDestroyed())win.webContents.send('activity-round-status',id,message);
       };
       const confirmCapture=async allowed=>{
         const ready=()=>allowed()&&!rounds.jobs.has(guest)&&service.state(guest).mode==='idle'&&
@@ -903,7 +910,7 @@ function start({ app, paths, settings, resource }) {
         }
         const result=await rounds.run({reserve,guest,controller,binding,service,valid,action,kind,
           backgroundFlash:action==='auto',focused,layoutRevision:()=>revision,
-          notify:message=>notify(message,action==='auto'),
+          notify:progress,
           scheduledFox:fox,retreat:options.retreat===true,onEntered:scene=>{entered=true;foxScene=scene;}});
         if(capture&&entered&&result.includes('剩余攻击次数为 0'))activities.finishCapture(binding);
         notify(result);

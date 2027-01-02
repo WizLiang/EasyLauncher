@@ -3,59 +3,43 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-test('fox Stop survives the countdown, war expiry and status replacement, then returns to normal expiry',async()=>{
- const source=fs.readFileSync(require.resolve('../app/src/renderer/game'),'utf8');
- const start=source.indexOf('const reminders=document.createElement(');
- const end=source.indexOf('let dailyEnabled',start);
- assert.ok(start>=0&&end>start);
- const events={},timers=new Set(),calls=[];
- const body={appendChild(){}};
- const document={body,createElement:()=>({dataset:{},children:[],appendChild(toast){
-  this.children.push(toast);
-  toast.remove=()=>{this.children=this.children.filter(t=>t!==toast);};
- }})};
- const state=vm.runInNewContext(source.slice(start,end)+';({reminders,clearActivityReminders,roundToasts})',{
-  document,tabs:[{name:'test'}],guestIdFor:()=>8,
-  window:{easyIPC:{on:(name,handler)=>{events[name]=handler;}}},
-  ipcRenderer:{invoke:async(channel,id,data)=>calls.push([channel,id,data.action])},
-  setTimeout:(fn,ms)=>{const t={fn,ms};timers.add(t);return t;},clearTimeout:t=>timers.delete(t)
- });
- const status=events['activity-round-status'];
- status(null,8,'waiting',true);
- assert.ok([...timers][0].ms>600000);
- events['gvg-status'](null,8,'');
- assert.equal(state.reminders.children.length,1);
- status(null,8,'entered',true);
- assert.equal(timers.size,1);
- state.reminders.children[0].onclick();
- assert.deepEqual(calls,[['activity-round',8,'stop']]);
- assert.equal(timers.size,0);
- assert.equal(state.roundToasts.size,0);
- status(null,8,'done',false);
- assert.equal([...timers][0].ms,48000);
- state.reminders.children[0].onclick();
- assert.equal(calls.length,1);
- status(null,8,'done',false);
- [...timers][0].fn();
- assert.equal(state.reminders.children.length,0);
- status(null,8,'waiting',true);
- state.clearActivityReminders(8);
- assert.equal(timers.size,0);
- assert.equal(state.reminders.children.length,0);
- status(null,8,'waiting',true);
- events['daily-incomplete'](null,9,'other role');
- events['daily-incomplete'](null,8,'封印忍者未完成');
- events['gvg-status'](null,8,'');
- assert.equal(state.reminders.children.length,2);
- const notice=state.reminders.children[1];
- assert.match(notice.textContent,/test · 封印忍者未完成/);
- notice.onclick();
- assert.equal(calls.length,1);
- assert.equal(state.roundToasts.size,1);
- assert.equal(state.reminders.children.length,1);
- const expiry=[...timers].find(t=>t.ms===15000);
- assert.ok(expiry);
- expiry.fn();
- assert.equal(state.reminders.children.length,1);
- state.clearActivityReminders(8);
+const {activityLog}=require('../app/src/main/activity-log');
+
+test('auto progress and final results go only to the matching feed and tagged log',()=>{
+ const source=fs.readFileSync(require.resolve('../app/src/main/application'),'utf8');
+ const block=source.slice(source.indexOf('      const notify=message=>{',source.indexOf('async function runActivity')),source.indexOf('      const confirmCapture='));
+ const calls=[],logs=[],current=new Map();
+ function setup(id,kind){
+  const messages=[],controller={dailyQueue:{add:m=>messages.push(m)}},binding={};
+  current.set(controller,binding);
+  const api=vm.runInNewContext(block+';({notify,progress})',{
+   id,kind,action:'auto',activityLog,log:m=>logs.push(m),controller,binding,
+   activities:{bindings:current},guest:{isDestroyed:()=>false},
+   win:{isDestroyed:()=>false,webContents:{send:(...a)=>calls.push(a)}}
+  });
+  return {...api,controller,messages};
+ }
+ const a=setup(8,'fox'),b=setup(9,'beast');
+ a.progress('等待开战');
+ b.notify('通灵兽奖励弹窗或剩余攻击次数未确认，已重试 2 次，已停止');
+ assert.deepEqual(calls,[]);
+ assert.deepEqual(a.messages,['九尾：等待开战']);
+ assert.match(b.messages[0],/已重试 2 次/);
+ assert.deepEqual(logs,['游戏标签 8：'+a.messages[0],'游戏标签 9：'+b.messages[0]]);
+ current.delete(b.controller);
+ b.notify('旧角色');
+ assert.equal(logs.length,2);
+});
+test('untrusted exception text is not copied to the activity feed or file',()=>{
+ const lines=[];
+ activityLog({add:m=>lines.push(m)},m=>lines.push(m),7,'九尾','https://invalid.test/?token=private');
+ assert.equal(lines.length,2);
+ for(const line of lines)assert.doesNotMatch(line,/token|private/);
+});
+test('log keeps scheduled times, Flash prompts and daily completion fractions',()=>{
+ const lines=[];
+ for(const text of ['等待 20:20 开战','未确认 Flash 控件操作，已停止','封印忍者未完成，今日已领奖 1/2 次']){
+  activityLog({add:m=>lines.push(m)},()=>{},11,'活动',text);
+  assert.equal(lines.pop(),'活动：'+text);
+ }
 });
